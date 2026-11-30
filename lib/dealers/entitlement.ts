@@ -1,3 +1,7 @@
+import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
+import { firstChargeDate, localBillingDay } from "./billing/schedule";
+import { termsSchema } from "./billing/types";
+import { history } from "./billing/repository";
 import { db } from "@/lib/db";
 import type {
   DealerTier,
@@ -227,6 +231,8 @@ export async function grantAdminDealerAccess(
   input: GrantAccessInput
 ) {
   const now = input.now ?? new Date();
+  const staging = isStagingOnlyFeatureEnabled();
+  if (staging) await tx.$queryRaw`SELECT id FROM "DealerProfile" WHERE id = ${input.dealerId} FOR UPDATE`;
   const paidSubscription = await tx.subscription.findFirst({
     where: {
       dealerId: input.dealerId,
@@ -240,6 +246,7 @@ export async function grantAdminDealerAccess(
 
   const existingGrant = await tx.subscription.findFirst({
     where: {
+      ...(staging && { NOT: { id: { startsWith: "billing-bridge-" } } }),
       dealerId: input.dealerId,
       source: "ADMIN_GRANT",
       status: "ACTIVE",
@@ -282,6 +289,26 @@ export async function grantAdminDealerAccess(
         },
       });
 
+  if (staging) {
+    const scheduled = await tx.dealerBillingOffer.findFirst({
+      where: { dealerId: input.dealerId, paidCount: 0, status: { in: ["ARRANGED", "FAILED"] }, nextDue: { lt: endsAt } },
+    });
+    if (scheduled) {
+      const due = firstChargeDate(termsSchema.parse(scheduled.terms), "grant", endsAt, now);
+      await tx.dealerBillingOffer.update({
+        where: { id: scheduled.id },
+        data: {
+          status: "ARRANGED", firstDue: due, nextDue: due,
+          history: [...history(scheduled.history), { at: now.toISOString(), message: "Manual grant extended; first collection moved to " + localBillingDay(due) + "." }],
+        },
+      });
+      const bridge = { dealerId: input.dealerId, source: "ADMIN_GRANT" as const, paymentProvider: "DEV" as const,
+        status: "ACTIVE" as const, grantStartsAt: now, grantEndsAt: due, currentPeriodEnd: due, revokedAt: null };
+      const id = "billing-bridge-" + scheduled.id;
+      await tx.subscription.upsert({ where: { id }, create: { id, ...bridge }, update: bridge });
+    }
+  }
+
   return {
     kind: isExtending ? ("extended" as const) : ("granted" as const),
     subscription,
@@ -293,8 +320,11 @@ export async function revokeAdminDealerAccess(
   dealerId: string,
   now = new Date()
 ) {
+  const staging = isStagingOnlyFeatureEnabled();
+  if (staging) await tx.$queryRaw`SELECT id FROM "DealerProfile" WHERE id = ${dealerId} FOR UPDATE`;
   return tx.subscription.updateMany({
     where: {
+      ...(staging && { NOT: { id: { startsWith: "billing-bridge-" } } }),
       dealerId,
       source: "ADMIN_GRANT",
       status: "ACTIVE",

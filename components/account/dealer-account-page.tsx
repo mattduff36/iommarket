@@ -1,3 +1,4 @@
+import { BillingContinuation } from "@/components/account/billing-continuation";
 import { ListingTableTitle } from "@/components/account/listing-table-title";
 import { AdminColumnMenu, AdminColumnVisibility } from "@/components/admin/admin-column-visibility";
 import { AdminTable, adminNumericCellClass } from "@/components/admin/admin-table";
@@ -758,9 +759,9 @@ export async function DealerAccountPage({
   const user = await requireDealerAccount(route);
   if (redirectTo) redirect(redirectTo);
 
-  if (section === "overview") return OverviewSection({ user });
+  if (section === "overview") return <>{await BillingContinuation({dealerId:user.dealerProfile!.id})}{await OverviewSection({ user })}</>;
   if (section === "listings") return ListingsSection({ user, searchParams });
   if (section === "reviews") return ReviewsSection({ user });
   if (section === "email") return EmailSection({ user });
-  return SubscriptionSection({ user });
+  return <>{await BillingContinuation({dealerId:user.dealerProfile!.id})}{await SubscriptionSection({ user })}</>;
 }

@@ -1,3 +1,5 @@
+import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
+import { STAGING_ORIGIN } from "@/lib/deployment/staging-origin";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import {
   assertRecoveryRedirectTarget,
@@ -51,10 +53,18 @@ export async function generateDealerRecoveryLink(input: {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!supabaseUrl) throw new Error("Authentication is not configured.");
   const admin = createSupabaseAdminClient();
+  // The isolated preview auth project registers the hosted staging callback.
+  // A local simulator consumes the verified OTP on its configured loopback origin.
+  const callback = new URL(input.redirectTo);
+  const localSimulation = process.env.NODE_ENV === "development" && isStagingOnlyFeatureEnabled()
+    && (callback.hostname === "localhost" || callback.hostname === "127.0.0.1")
+    && callback.origin === process.env.NEXT_PUBLIC_APP_URL && callback.pathname === "/auth/callback";
+  const providerRedirect = localSimulation
+    ? new URL(callback.pathname + callback.search, STAGING_ORIGIN).href : input.redirectTo;
   const { data, error } = await admin.auth.admin.generateLink({
     type: "recovery",
     email: input.email,
-    options: { redirectTo: input.redirectTo },
+    options: { redirectTo: providerRedirect },
   });
   if (
     error ||
@@ -69,7 +79,7 @@ export async function generateDealerRecoveryLink(input: {
     data.properties.action_link,
     supabaseUrl,
   );
-  assertRecoveryRedirectTarget(actionLink, input.redirectTo);
+  assertRecoveryRedirectTarget(actionLink, providerRedirect);
   return {
     actionLink: buildOnboardingRecoveryVerificationUrl(
       input.redirectTo,

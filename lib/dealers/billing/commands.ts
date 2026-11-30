@@ -1,0 +1,377 @@
+import { Prisma, type DealerBillingOffer } from "@prisma/client";
+import { db } from "@/lib/db";
+import { z } from "zod";
+import { assertBillingSimulation, history } from "./repository";
+import {
+  billingDate,
+  firstChargeDate,
+  localBillingDay,
+  priceAt,
+} from "./schedule";
+import { termsSchema, type BillingMode } from "./types";
+import { RIPPLE_CANONICAL_PRODUCTS } from "@/lib/payments/ripple-config";
+import {
+  createOnboardingToken,
+  hashOnboardingToken,
+  ONBOARDING_INVITE_TTL_MS,
+} from "@/lib/dealers/onboarding/tokens";
+import { isPlaceholderAuthUserId } from "@/lib/listings/sample-visibility";
+import { isPreviewSystemAuthUserId } from "@/lib/preview-packs/safety";
+import { findAuthUserByEmail } from "@/lib/dealers/onboarding/auth-admin";
+import { LIVE_ONBOARDING_STATUSES } from "@/lib/dealers/onboarding/statuses";
+
+type Tx = Prisma.TransactionClient;
+export class OfferError extends Error {
+  constructor(readonly publicMessage: string) { super(publicMessage); }
+}
+function reject(message: string): never {
+  throw new OfferError(message);
+}
+export function event(message: string, at = new Date()) {
+  return { at: at.toISOString(), message };
+}
+export async function lockDealer(tx: Tx, id: string) {
+  await tx.$queryRaw`SELECT id FROM "DealerProfile" WHERE id = ${id} FOR UPDATE`;
+  const d = await tx.dealerProfile.findUnique({
+    where: { id },
+    include: { user: true },
+  });
+  if (
+    !d ||
+    d.isAdminPreview ||
+    d.user.role !== "DEALER" ||
+    d.user.disabledAt ||
+    d.user.deletedAt ||
+    isPlaceholderAuthUserId(d.user.authUserId) ||
+    isPreviewSystemAuthUserId(d.user.authUserId)
+  )
+    reject("Prepare an active dealer account before issuing an offer.");
+  return d;
+}
+async function endOfGrant(tx: Tx, dealerId: string, now: Date) {
+  const grant = await tx.subscription.findFirst({
+    where: {
+      dealerId,
+      source: "ADMIN_GRANT",
+      status: "ACTIVE",
+      revokedAt: null,
+      grantStartsAt: { lte: now },
+      grantEndsAt: { gt: now },
+      NOT: { id: { startsWith: "billing-bridge-" } },
+    },
+    orderBy: { grantEndsAt: "desc" },
+  });
+  return grant?.grantEndsAt ?? null;
+}
+export async function checkPaid(tx: Tx, dealerId: string, now: Date) {
+  if (
+    await tx.subscription.count({
+      where: {
+        dealerId,
+        source: "PAYMENT",
+        status: "ACTIVE",
+        currentPeriodEnd: { gt: now },
+      },
+    })
+  )
+    reject("This dealer already has a paid subscription.");
+}
+export function editableClaim(
+  id: string,
+  now: Date,
+): Prisma.DealerOnboardingInviteWhereInput {
+  return {
+    id,
+    status: { in: ["SENT", "SEND_FAILED", "EXPIRED", "CLAIMING"] },
+    OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lte: now } }],
+  };
+}
+
+export async function revokeClaim(tx: Tx, o: DealerBillingOffer) {
+  if (!o.claimId) return;
+  const invite = await tx.dealerOnboardingInvite.findUnique({
+    where: { id: o.claimId },
+  });
+  if (invite?.status === "COMPLETED" || invite?.status === "REVOKED") return;
+  const now = new Date();
+  const revoked = await tx.dealerOnboardingInvite.updateMany({
+    where: editableClaim(o.claimId, now),
+    data: {
+      status: "REVOKED",
+      revokedAt: now,
+      leaseToken: null,
+      leaseExpiresAt: null,
+    },
+  });
+  if (!revoked.count) reject("Account activation is in progress.");
+}
+export async function issueOffer(data: FormData, adminId: string) {
+  assertBillingSimulation();
+  const dealerId = String(data.get("dealerId")),
+    now = new Date();
+  const terms = termsSchema.parse(JSON.parse(String(data.get("terms"))));
+  const mode = z.enum(["signup", "fixed", "grant"]).parse(data.get("mode"));
+  const contact = z
+    .string()
+    .trim()
+    .email()
+    .parse(data.get("contact"))
+    .toLowerCase();
+  const ownerContact = z
+    .string()
+    .trim()
+    .email()
+    .parse(data.get("ownerEmail") || contact)
+    .toLowerCase();
+  const prepared = await db.dealerProfile.findUnique({
+    where: { id: dealerId },
+    select: { user: { select: { email: true, authUserId: true } } },
+  });
+  if (prepared?.user.email.endsWith(".preview")) {
+    const ownerAuth = await findAuthUserByEmail(ownerContact);
+    if (ownerAuth && ownerAuth.id !== prepared.user.authUserId)
+      reject("Choose a unique owner email for account activation.");
+  }
+  return db.$transaction(async (tx) => {
+    const dealer = await lockDealer(tx, dealerId);
+    await checkPaid(tx, dealerId, now);
+    const old = await tx.dealerBillingOffer.findFirst({
+      where: { dealerId },
+      orderBy: { createdAt: "desc" },
+    });
+    if (old && ["ARRANGED", "ACTIVE", "FAILED"].includes(old.status))
+      reject("This dealer already accepted an offer.");
+    if (old && ["INVITED", "DRAFT"].includes(old.status)) {
+      if (old.status === "INVITED") await revokeClaim(tx, old);
+      await tx.dealerBillingOffer.update({
+        where: { id: old.id },
+        data: {
+          status: "WITHDRAWN",
+          history: [
+            ...history(old.history),
+            event("Replaced by a revised invitation."),
+          ],
+        },
+      });
+    }
+    const grant = await endOfGrant(tx, dealerId, now);
+    const end =
+      mode === "grant"
+        ? grant
+        : mode === "fixed"
+          ? z.coerce.date().parse(data.get("fixedEnd"))
+          : null;
+    const first = firstChargeDate(terms, mode, end, now);
+    if (grant && first < grant)
+      reject("The first payment must honour the existing grant.");
+    const expiresAt = new Date(
+      Math.min(
+        now.getTime() + ONBOARDING_INVITE_TTL_MS,
+        end?.getTime() ?? Infinity,
+      ),
+    );
+    let claimId: string | null = null,
+      claimPath = "/dealer/billing-offer";
+    if (dealer.user.email.endsWith(".preview")) {
+      const owner = ownerContact;
+      if (
+        await tx.user.count({
+          where: {
+            email: { equals: owner, mode: "insensitive" },
+            NOT: { id: dealer.userId },
+          },
+        })
+      )
+        reject(
+          "Choose a unique account owner email. Billing contacts may be shared.",
+        );
+      if (
+        await tx.dealerOnboardingInvite.count({
+          where: { dealerId, status: { in: [...LIVE_ONBOARDING_STATUSES] } },
+        })
+      )
+        reject("Resolve the existing account invitation first.");
+      const campaign = await tx.dealerPromotionCampaign.upsert({
+        where: { key: "staging-billing-offers" },
+        update: {},
+        create: {
+          key: "staging-billing-offers",
+          timezone: "Europe/Isle_of_Man",
+          startsAt: now,
+          endsAt: expiresAt,
+          tier: "PRO",
+          createdByAdminId: adminId,
+        },
+      });
+      const token = createOnboardingToken();
+      const invite = await tx.dealerOnboardingInvite.create({
+        data: {
+          dealerId,
+          userId: dealer.userId,
+          targetAuthUserId: dealer.user.authUserId,
+          originalEmail: dealer.user.email,
+          recipientEmailNorm: owner,
+          tokenHash: hashOnboardingToken(token),
+          campaignId: campaign.id,
+          status: "SENT",
+          expiresAt,
+          campaignStartsAt: now,
+          campaignEndsAt: first,
+          campaignTier: terms.tier,
+          sentAt: now,
+          createdByAdminId: adminId,
+        },
+      });
+      claimId = invite.id;
+      claimPath = "/dealer/onboarding/claim?token=" + encodeURIComponent(token);
+    }
+    await tx.dealerBillingOffer.create({
+      data: {
+        dealerId,
+        createdBy: adminId,
+        claimId,
+        terms,
+        contact,
+        mode,
+        fixedEnd: end,
+        expiresAt,
+        status: "INVITED",
+        history: [
+          event("Invitation prepared for " + contact + " (simulated)."),
+        ],
+      },
+    });
+    return { claimPath };
+  });
+}
+export async function arrange(tx: Tx, o: DealerBillingOffer, now: Date) {
+  if (o.status !== "INVITED" || o.expiresAt <= now)
+    reject("This invitation is no longer available. Request a new one.");
+  await checkPaid(tx, o.dealerId, now);
+  const previousBridge = await tx.subscription.findFirst({
+    where: {
+      dealerId: o.dealerId,
+      source: "ADMIN_GRANT",
+      paymentProvider: "DEV",
+      id: { startsWith: "billing-bridge-" },
+      status: "ACTIVE",
+    },
+  });
+  const grant = await endOfGrant(tx, o.dealerId, now);
+  if (o.mode === "grant" && grant?.getTime() !== o.fixedEnd?.getTime())
+    reject("Your grant changed. Ask for an updated invitation.");
+  const terms = termsSchema.parse(o.terms);
+  const due = firstChargeDate(terms, o.mode as BillingMode, o.fixedEnd, now);
+  if (previousBridge?.grantEndsAt && previousBridge.grantEndsAt > due)
+    reject(
+      "Your existing free access runs past this payment date. Ask for an updated invitation.",
+    );
+  if (previousBridge)
+    await tx.subscription.update({
+      where: { id: previousBridge.id },
+      data: { status: "CANCELLED", revokedAt: now },
+    });
+  if (grant && grant > due)
+    reject("Your grant changed. Ask for an updated invitation.");
+  await tx.dealerProfile.update({
+    where: { id: o.dealerId },
+    data: { tier: terms.tier },
+  });
+  const arranged = await tx.dealerBillingOffer.update({
+    where: { id: o.id },
+    data: {
+      status: "ARRANGED",
+      acceptedAt: now,
+      firstDue: due,
+      nextDue: due,
+      history: [
+        ...history(o.history),
+        event("Dealer accepted the terms and arranged simulated billing.", now),
+      ],
+    },
+  });
+  if (due <= now) {
+    await collect(tx, arranged, true, now);
+    return;
+  }
+  await tx.subscription.create({
+    data: {
+      id: "billing-bridge-" + o.id,
+      dealerId: o.dealerId,
+      paymentProvider: "DEV",
+      source: "ADMIN_GRANT",
+      status: "ACTIVE",
+      grantStartsAt: now,
+      grantEndsAt: due,
+      currentPeriodEnd: due,
+    },
+  });
+}
+export async function collect(
+  tx: Tx,
+  o: DealerBillingOffer,
+  success: boolean,
+  now: Date,
+) {
+  if (
+    !o.firstDue ||
+    !o.nextDue ||
+    !["ARRANGED", "ACTIVE", "FAILED"].includes(o.status)
+  )
+    reject("No scheduled collection is available.");
+  const terms = termsSchema.parse(o.terms);
+  const amount = priceAt(terms, o.paidCount);
+  const next = billingDate(o.firstDue, o.paidCount + 1);
+  const subscriptionId = "billing-payment-" + o.id;
+  // The admin simulator may advance the billing cycle; preserve the original admin grant.
+  await tx.subscription.updateMany({
+    where: { id: "billing-bridge-" + o.id },
+    data: { revokedAt: now, status: "CANCELLED" },
+  });
+  const status = success ? "ACTIVE" : "PAST_DUE";
+  const subscription = await tx.subscription.upsert({
+    where: { id: subscriptionId },
+    create: {
+      id: subscriptionId,
+      dealerId: o.dealerId,
+      paymentProvider: "DEV",
+      source: "PAYMENT",
+      status,
+      currentPeriodEnd: success ? next : now,
+      providerPlanId:
+        RIPPLE_CANONICAL_PRODUCTS[terms.tier === "PRO" ? "pro" : "starter"]
+          .code,
+    },
+    update: { status, currentPeriodEnd: success ? next : now },
+  });
+  if (success)
+    await tx.subscriptionCharge.create({
+      data: {
+        subscriptionId: subscription.id,
+        paymentReference: "sim-" + o.id + "-" + o.paidCount,
+        amount,
+        currency: "gbp",
+        eventTimestamp: o.nextDue,
+      },
+    });
+  await tx.dealerBillingOffer.update({
+    where: { id: o.id },
+    data: {
+      status: success ? "ACTIVE" : "FAILED",
+      paidCount: o.paidCount + (success ? 1 : 0),
+      nextDue: success ? next : o.nextDue,
+      history: [
+        ...history(o.history),
+        event(
+          "Simulated " +
+            (success ? "collection" : "failure") +
+            " of £" +
+            (amount / 100).toFixed(2) +
+            " for " +
+            localBillingDay(o.nextDue),
+          now,
+        ),
+      ],
+    },
+  });
+}

@@ -1,5 +1,6 @@
 "use server";
 
+import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -15,6 +16,7 @@ import {
   OnboardingClaimError,
 } from "@/lib/dealers/onboarding/activate";
 import {
+  findAuthUserByEmail,
   generateDealerRecoveryLink,
   invalidateDealerAuthSessions,
   revokeAuthUserSessions,
@@ -62,7 +64,7 @@ export async function beginDealerOnboardingClaim(input: { token: string }) {
     const displayed = displayOnboardingStatus(invite.status, invite.expiresAt, now);
     if (displayed === "EXPIRED") {
       await db.dealerOnboardingInvite.updateMany({
-        where: { id: invite.id, status: invite.status },
+        where: { id: invite.id, tokenHash, status: invite.status, expiresAt: { lte: now } },
         data: { status: "EXPIRED" },
       });
       return { error: "This invitation has expired. Ask iTrader to send a new one." };
@@ -79,13 +81,14 @@ export async function beginDealerOnboardingClaim(input: { token: string }) {
     if (recovery.authUserId !== invite.targetAuthUserId) {
       return { error: "This invitation does not match the dealer account." };
     }
-    await writeOnboardingClaimCookie(parsed.data.token);
     if (invite.status !== "FINALIZING_AUTH") {
-      await db.dealerOnboardingInvite.updateMany({
+      const claim = await db.dealerOnboardingInvite.updateMany({
         where: { id: invite.id, status: { in: ["SENT", "CLAIMING"] }, tokenHash },
         data: { status: "CLAIMING", claimedAt: invite.claimedAt ?? now },
       });
+      if (claim.count !== 1) return { error: "This invitation is no longer valid." };
     }
+    await writeOnboardingClaimCookie(parsed.data.token);
     return { data: { actionLink: recovery.actionLink } };
   } catch (error) {
     await captureException({
@@ -142,6 +145,12 @@ export async function completeDealerOnboardingClaim(input: {
   const now = new Date();
   const leaseToken = invite.status === "COMPLETED" ? null : createLeaseToken();
   try {
+    if (leaseToken && isStagingOnlyFeatureEnabled() && await db.dealerBillingOffer.count({ where: { claimId: invite.id } })) {
+      const owner = await findAuthUserByEmail(invite.recipientEmailNorm);
+      if (owner && owner.id !== invite.targetAuthUserId) {
+        throw new OnboardingClaimError("That email address is already used by another account.");
+      }
+    }
     if (leaseToken) {
       const outcome = await runSerializable((tx) =>
         commitOnboardingClaim(tx, {

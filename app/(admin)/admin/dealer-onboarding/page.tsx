@@ -1,6 +1,11 @@
 export const dynamic = "force-dynamic";
 
+import { DealerBillingManager } from "@/components/admin/dealer-billing-manager";
+import { processBillingSchedule } from "@/lib/dealers/billing/run-due";
+import { loadDealers, loadSettings } from "@/lib/dealers/billing/repository";
+import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
 import type { Metadata } from "next";
+import { requireRole } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
   formatIsleOfManDateTime,
@@ -39,6 +44,10 @@ interface Props {
 export default async function AdminDealerOnboardingPage({
   searchParams,
 }: Props) {
+  await requireRole("ADMIN");
+  const stagingBilling = isStagingOnlyFeatureEnabled();
+  if (stagingBilling) await processBillingSchedule();
+  const billing = stagingBilling ? await Promise.all([loadDealers(), loadSettings()]) : null;
   const params = await searchParams;
   const now = new Date();
   const [enabledPacks, invites, campaign] = await Promise.all([
@@ -47,6 +56,7 @@ export default async function AdminDealerOnboardingPage({
       select: { dealerKey: true },
     }),
     db.dealerOnboardingInvite.findMany({
+      ...(stagingBilling && { where: { campaign: { key: { not: "staging-billing-offers" } } } }),
       orderBy: { createdAt: "desc" },
       take: 50,
       include: { dealer: { select: { name: true } } },
@@ -126,6 +136,7 @@ export default async function AdminDealerOnboardingPage({
         title="Dealer onboarding"
         description="Send one email that lets a dealer claim an existing account, set a password, and accept the account and dealer documents. The profile and listings stay on the same account."
       />
+      {billing && <DealerBillingManager dealers={billing[0]} settings={billing[1]}/>}
       <OnboardingManager
         selectedDealerId={
           params.dealer &&

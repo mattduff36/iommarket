@@ -154,6 +154,7 @@ model DealerProfile {
 
   user                    User                          @relation(fields: [userId], references: [id], onDelete: Cascade)
   listings                Listing[]
+  billingOffers           DealerBillingOffer[]
   subscriptions           Subscription[]
   paymentCheckoutAttempts PaymentCheckoutAttempt[]
   reviews                 DealerReview[]
@@ -2683,4 +2684,26 @@ model StockReviewDraftReceipt {
   @@unique([reportId, actionKey])
   @@index([listingId, revisionId])
   @@index([dealerId, sourceIdentityKey])
+}
+model DealerBillingOffer {
+  id String @id @default(cuid())
+  dealerId String
+  dealer DealerProfile @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  contact String
+  status String
+  terms Json
+  mode String
+  fixedEnd DateTime?
+  expiresAt DateTime
+  firstDue DateTime?
+  nextDue DateTime?
+  acceptedAt DateTime?
+  paidCount Int @default(0)
+  history Json
+  createdBy String
+  claimId String? @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([dealerId, createdAt])
+  @@index([status, nextDue])
 }

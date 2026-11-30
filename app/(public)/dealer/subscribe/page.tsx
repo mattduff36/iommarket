@@ -1,6 +1,9 @@
 export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
+import { continuationGrant } from "@/lib/dealers/billing/self-service";
+import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
+import { BillingContinuation } from "@/components/account/billing-continuation";
 import { redirect } from "next/navigation";
 import { isRipplePreviewRuntime } from "@/lib/payments/ripple-config";
 import { isSampleCheckoutEnabled } from "@/lib/payments/sample-checkout-config";
@@ -63,6 +66,7 @@ export default async function DealerSubscribePage({ searchParams }: Props) {
   if (dealerProfile) {
     const entitlement = await getCurrentDealerEntitlement(user);
     if (entitlement) {
+      if(isStagingOnlyFeatureEnabled() && await continuationGrant(dealerProfile.id)) redirect("/dealer/billing-offer");
       redirect("/dealer/dashboard");
     }
   }
@@ -73,6 +77,7 @@ export default async function DealerSubscribePage({ searchParams }: Props) {
 
   return (
     <div className="mx-auto max-w-lg">
+      {dealerProfile && <BillingContinuation dealerId={dealerProfile.id}/>}
       {dealerProfile && (
         <div role="status" className="mb-8 rounded-lg border border-border bg-surface p-4 text-sm text-text-secondary">
           <p className="font-semibold text-text-primary">Your dealer membership is not active</p>

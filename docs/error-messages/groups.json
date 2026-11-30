@@ -5,8 +5,8 @@
   "semantic_display_verified_count": 469,
   "deferred_e_candidate_rows": 0,
   "classification_counts": {
-    "displayed": 1127,
-    "internal-only": 1306,
+    "displayed": 1128,
+    "internal-only": 1305,
     "duplicate": 793,
     "irrelevant": 143
   },
@@ -16,9 +16,9 @@
     "exact-source-repeat": 793,
     "ast-value-reaches-return": 16,
     "ast-throw-forwarded": 51,
-    "ast-throw-caller-sink": 101,
+    "ast-throw-caller-sink": 102,
     "ast-binding": 20,
-    "ast-throw-unrendered": 348,
+    "ast-throw-unrendered": 347,
     "ast-diagnostic-call": 71,
     "ast-signature": 6,
     "ast-throw-replaced": 9,
@@ -34,8 +34,8 @@
   "exception_rows": 711,
   "implementation_status_counts": {
     "journey-c-public-boundary": 153,
-    "deferred-c": 2354,
-    "journey-c-destructive-boundary": 111,
+    "deferred-c": 2355,
+    "journey-c-destructive-boundary": 110,
     "listings-b-public-boundary": 198,
     "payments-b-public-boundary": 125,
     "deferred-c-payment-internals": 236,
@@ -76,9 +76,9 @@
   },
   "family_counts": {
     "public-sink": 1222,
-    "raw-message": 169,
+    "raw-message": 170,
     "fragment": 587,
-    "static-literal": 306,
+    "static-literal": 305,
     "thrown": 891,
     "monitoring": 80,
     "rate-limit": 13,
@@ -94,7 +94,7 @@
     },
     {
       "id": "internal-only:ast-throw-unrendered:deferred-c:thrown",
-      "count": 264,
+      "count": 263,
       "example": "actions/dealer-reviews.ts:61",
       "rule_id": "ast-throw-unrendered",
       "classification": "internal-only"
@@ -157,7 +157,7 @@
     },
     {
       "id": "displayed:ast-throw-caller-sink:deferred-c:thrown",
-      "count": 89,
+      "count": 90,
       "example": "actions/dealer-onboarding.ts:256",
       "rule_id": "ast-throw-caller-sink",
       "classification": "displayed"
@@ -227,7 +227,7 @@
     },
     {
       "id": "internal-only:ast-no-public-sink:deferred-c:raw-message",
-      "count": 36,
+      "count": 37,
       "example": "actions/admin.ts:168",
       "rule_id": "ast-no-public-sink",
       "classification": "internal-only"
@@ -534,13 +534,6 @@
       "classification": "duplicate"
     },
     {
-      "id": "internal-only:ast-no-public-sink:journey-c-destructive-boundary:static-literal",
-      "count": 7,
-      "example": "actions/admin.ts:134",
-      "rule_id": "ast-no-public-sink",
-      "classification": "internal-only"
-    },
-    {
       "id": "internal-only:ast-no-public-sink:uploads-b-public-boundary:field-errors",
       "count": 7,
       "example": "lib/forms/action-error.ts:18",
@@ -580,6 +573,13 @@
       "count": 6,
       "example": "actions/payments.ts:191",
       "rule_id": "ast-diagnostic-call",
+      "classification": "internal-only"
+    },
+    {
+      "id": "internal-only:ast-no-public-sink:journey-c-destructive-boundary:static-literal",
+      "count": 6,
+      "example": "actions/admin.ts:134",
+      "rule_id": "ast-no-public-sink",
       "classification": "internal-only"
     },
     {

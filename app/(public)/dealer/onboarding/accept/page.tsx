@@ -1,3 +1,5 @@
+import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
+import { offerView } from "@/lib/dealers/billing/repository";
 import type { Metadata } from "next";
 import Link from "@/components/navigation/link";
 import { db } from "@/lib/db";
@@ -48,6 +50,8 @@ export default async function DealerOnboardingAcceptPage() {
     );
   }
 
+  const billing = isStagingOnlyFeatureEnabled() ? await db.dealerBillingOffer.findUnique({where:{claimId:invite.id}}) : null;
+  const offer = billing ? offerView(billing) : null;
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
@@ -65,12 +69,12 @@ export default async function DealerOnboardingAcceptPage() {
     <div className="mx-auto max-w-xl px-4 py-12">
       <h1 className="text-2xl font-bold text-text-primary">Activate {invite.dealer.name}</h1>
       <p className="mt-3 text-sm text-text-secondary">
-        {resolveOnboardingOfferTerms(invite.originalEmail) === "calendar-month"
+        {offer ? `After account activation, review and accept your ${offer.terms.name} offer in the billing simulator. No payment details are required.` : resolveOnboardingOfferTerms(invite.originalEmail) === "calendar-month"
           ? "Complimentary Dealer Pro starts when you accept and lasts for one calendar month. After that month, Dealer Pro requires paid checkout."
           : `Complimentary Dealer Pro starts when you accept and ends at ${ONBOARDING_PRO_END_LABEL}.`} Your existing dealer profile and listings stay on this account.
       </p>
       <div className="mt-6">
-        <OnboardingAcceptForm />
+        <OnboardingAcceptForm billing={Boolean(offer)} />
       </div>
     </div>
   );
