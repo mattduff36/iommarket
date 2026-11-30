@@ -12,6 +12,7 @@ import {
 export const PLACEHOLDER_AUTH_PREFIX = "00000000-0000-0000-0000-";
 
 export interface SampleVisibility extends Partial<DatabaseSyncVisibility> {
+  excludePreviewPacks?: boolean;
   privateListings: boolean;
   dealerListings: boolean;
 }
@@ -84,7 +85,7 @@ export function applySampleListingVisibility(
   return andWhere([
     where,
     ...sampleListingNotFilters(sample).map((filter) => ({ NOT: filter })),
-    ...productionPreviewFilters(excludePreviewPackListingsWhere(), env),
+    ...previewPackFilters(excludePreviewPackListingsWhere(), env, sample),
   ]);
 }
 
@@ -99,7 +100,7 @@ export function applySampleDealerVisibility(
   return andWhere([
     where,
     ...hidden,
-    ...productionPreviewFilters(excludePreviewPackDealersWhere(), env),
+    ...previewPackFilters(excludePreviewPackDealersWhere(), env, sample),
   ]);
 }
 
@@ -114,15 +115,16 @@ export function applySampleUserVisibility(
   return andWhere([
     where,
     ...hidden,
-    ...productionPreviewFilters(excludePreviewPackUsersWhere(), env),
+    ...previewPackFilters(excludePreviewPackUsersWhere(), env, sample),
   ]);
 }
 
-function productionPreviewFilters<T extends object>(
+function previewPackFilters<T extends object>(
   exclusion: T,
   env: NodeJS.ProcessEnv,
+  sample: SampleVisibility,
 ): T[] {
-  return previewPacksVisibleOnFrontend(env) ? [] : [exclusion];
+  return !sample.excludePreviewPacks && previewPacksVisibleOnFrontend(env) ? [] : [exclusion];
 }
 
 function andWhere<T extends object>(parts: T[]): T {

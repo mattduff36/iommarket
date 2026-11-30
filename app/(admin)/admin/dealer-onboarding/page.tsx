@@ -6,6 +6,7 @@ import { loadDealers, loadSettings } from "@/lib/dealers/billing/repository";
 import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
 import type { Metadata } from "next";
 import { requireRole } from "@/lib/auth";
+import { excludePreviewPackDealersWhere } from "@/lib/preview-packs/frontend-visibility";
 import { db } from "@/lib/db";
 import {
   formatIsleOfManDateTime,
@@ -56,7 +57,7 @@ export default async function AdminDealerOnboardingPage({
       select: { dealerKey: true },
     }),
     db.dealerOnboardingInvite.findMany({
-      ...(stagingBilling && { where: { campaign: { key: { not: "staging-billing-offers" } } } }),
+      where: { dealer: excludePreviewPackDealersWhere(), ...(stagingBilling && { campaign: { key: { not: "staging-billing-offers" } } }) },
       orderBy: { createdAt: "desc" },
       take: 50,
       include: { dealer: { select: { name: true } } },

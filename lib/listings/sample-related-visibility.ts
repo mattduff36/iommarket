@@ -13,10 +13,11 @@ function hidesAnySamples(sample: SampleVisibility) {
 }
 
 function keepsRelatedRows(
+  sample: SampleVisibility,
   sampleScoped: boolean,
   env: NodeJS.ProcessEnv,
 ) {
-  return !sampleScoped && previewPacksVisibleOnFrontend(env);
+  return !sample.excludePreviewPacks && !sampleScoped && previewPacksVisibleOnFrontend(env);
 }
 
 export function applySamplePaymentVisibility(
@@ -24,7 +25,7 @@ export function applySamplePaymentVisibility(
   sample: SampleVisibility = DEFAULT_SAMPLE_VISIBILITY,
   env: NodeJS.ProcessEnv = process.env,
 ): Prisma.PaymentWhereInput {
-  if (keepsRelatedRows(hidesAnySamples(sample), env)) return where;
+  if (keepsRelatedRows(sample, hidesAnySamples(sample), env)) return where;
   return {
     AND: [
       where,
@@ -38,7 +39,7 @@ export function applySampleReportVisibility(
   sample: SampleVisibility = DEFAULT_SAMPLE_VISIBILITY,
   env: NodeJS.ProcessEnv = process.env,
 ): Prisma.ReportWhereInput {
-  if (keepsRelatedRows(hidesAnySamples(sample), env)) return where;
+  if (keepsRelatedRows(sample, hidesAnySamples(sample), env)) return where;
   return {
     AND: [
       where,
@@ -52,7 +53,7 @@ export function applySampleListingImageVisibility(
   sample: SampleVisibility = DEFAULT_SAMPLE_VISIBILITY,
   env: NodeJS.ProcessEnv = process.env,
 ): Prisma.ListingImageWhereInput {
-  if (keepsRelatedRows(hidesAnySamples(sample), env)) return where;
+  if (keepsRelatedRows(sample, hidesAnySamples(sample), env)) return where;
   return {
     AND: [
       where,
@@ -66,7 +67,7 @@ export function applySampleSubscriptionVisibility(
   sample: SampleVisibility = DEFAULT_SAMPLE_VISIBILITY,
   env: NodeJS.ProcessEnv = process.env,
 ): Prisma.SubscriptionWhereInput {
-  if (keepsRelatedRows(!sample.dealerListings, env)) return where;
+  if (keepsRelatedRows(sample, !sample.dealerListings, env)) return where;
   return {
     AND: [
       where,
@@ -80,7 +81,7 @@ export function applySampleDealerReviewVisibility(
   sample: SampleVisibility = DEFAULT_SAMPLE_VISIBILITY,
   env: NodeJS.ProcessEnv = process.env,
 ): Prisma.DealerReviewWhereInput {
-  if (keepsRelatedRows(hidesAnySamples(sample), env)) return where;
+  if (keepsRelatedRows(sample, hidesAnySamples(sample), env)) return where;
   return {
     AND: [
       where,
@@ -100,7 +101,7 @@ export function applySampleReviewResponseRevisionVisibility(
   sample: SampleVisibility = DEFAULT_SAMPLE_VISIBILITY,
   env: NodeJS.ProcessEnv = process.env,
 ): Prisma.DealerReviewResponseRevisionWhereInput {
-  if (keepsRelatedRows(hidesAnySamples(sample), env)) return where;
+  if (keepsRelatedRows(sample, hidesAnySamples(sample), env)) return where;
   return {
     AND: [
       where,
@@ -118,7 +119,7 @@ export function applySampleReviewDisputeVisibility(
   sample: SampleVisibility = DEFAULT_SAMPLE_VISIBILITY,
   env: NodeJS.ProcessEnv = process.env,
 ): Prisma.DealerReviewDisputeWhereInput {
-  if (keepsRelatedRows(hidesAnySamples(sample), env)) return where;
+  if (keepsRelatedRows(sample, hidesAnySamples(sample), env)) return where;
   return {
     AND: [
       where,
@@ -132,7 +133,7 @@ export function applySampleCancellationVisibility(
   sample: SampleVisibility = DEFAULT_SAMPLE_VISIBILITY,
   env: NodeJS.ProcessEnv = process.env,
 ): Prisma.DealerCancellationRequestWhereInput {
-  if (keepsRelatedRows(!sample.dealerListings, env)) return where;
+  if (keepsRelatedRows(sample, !sample.dealerListings, env)) return where;
   return {
     AND: [
       where,
@@ -146,7 +147,7 @@ export function applySampleFavouriteVisibility(
   sample: SampleVisibility = DEFAULT_SAMPLE_VISIBILITY,
   env: NodeJS.ProcessEnv = process.env,
 ): Prisma.FavouriteWhereInput {
-  if (keepsRelatedRows(hidesAnySamples(sample), env)) return where;
+  if (keepsRelatedRows(sample, hidesAnySamples(sample), env)) return where;
   return {
     AND: [
       where,
@@ -161,7 +162,7 @@ export function applySampleListingViewVisibility(
   sample: SampleVisibility = DEFAULT_SAMPLE_VISIBILITY,
   env: NodeJS.ProcessEnv = process.env,
 ): Prisma.ListingViewWhereInput {
-  if (keepsRelatedRows(hidesAnySamples(sample), env)) return where;
+  if (keepsRelatedRows(sample, hidesAnySamples(sample), env)) return where;
   return {
     AND: [
       where,
@@ -181,7 +182,7 @@ export function applySampleSavedSearchVisibility(
   sample: SampleVisibility = DEFAULT_SAMPLE_VISIBILITY,
   env: NodeJS.ProcessEnv = process.env,
 ): Prisma.SavedSearchWhereInput {
-  if (keepsRelatedRows(hidesAnySamples(sample), env)) return where;
+  if (keepsRelatedRows(sample, hidesAnySamples(sample), env)) return where;
   return {
     AND: [
       where,

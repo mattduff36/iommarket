@@ -56,7 +56,7 @@ export default async function AdminDashboardPage() {
   await expireStaleLiveListings();
 
   const now = new Date();
-  const sampleVisibility = await getSampleVisibility();
+  const sampleVisibility = { ...await getSampleVisibility(), excludePreviewPacks: true };
   // Count the public visitor view, including seller eligibility but no admin preview packs.
   const publicWhere = marketplaceListingWhere({ viewer: null, now, sampleVisibility });
   const catalogWhere = applySampleListingVisibility({}, sampleVisibility);

@@ -1,3 +1,4 @@
+import { excludePreviewPackDealersWhere } from "@/lib/preview-packs/frontend-visibility";
 import { db } from "@/lib/db";
 import type { DealerBillingOffer, Prisma } from "@prisma/client";
 import {
@@ -53,7 +54,7 @@ export function currentOffer(dealerId: string) {
 export async function loadDealers(): Promise<BillingDealer[]> {
   const now = new Date();
   const rows = await db.dealerProfile.findMany({
-    where: { user: { deletedAt: null, role: "DEALER" } },
+    where: { AND: [excludePreviewPackDealersWhere(), { user: { deletedAt: null, role: "DEALER" } }] },
     orderBy: { name: "asc" },
     select: {
       id: true,
