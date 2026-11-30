@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const entitlement = vi.hoisted(() => vi.fn().mockResolvedValue({ tier: "PRO" }));
-vi.mock("@/lib/dealers/entitlement", () => ({ getDealerEntitlement: entitlement }));
+vi.mock("@/lib/dealers/entitlement", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/dealers/entitlement")>(), getDealerEntitlement: entitlement }));
 vi.mock("@/actions/admin/stock-result-history", () => ({ changeStockResultHistory: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 const requireRole = vi.fn();
@@ -23,6 +23,7 @@ vi.mock("@/lib/auth", () => ({
 
 vi.mock("@/lib/db", () => ({
   db: {
+    siteSetting: { findMany: vi.fn().mockResolvedValue([]) },
     stockReviewDraftReceipt: { findMany: receiptFindMany },
     dealerStockSyncAudit: { findMany: vi.fn().mockResolvedValue([]) },
     dealerProfile: { findMany: profileFindMany },
@@ -312,14 +313,14 @@ it("excludes preview profiles from unavailable dealers and preserves real reason
     {id:"disabled",name:"Disabled dealer",tier:"PRO",isAdminPreview:false,user:{disabledAt:when},stockSourceBinding:null},
   ]);
   await renderPage([]);
-  const dealers = [{id:"ready",name:"Franklin’s Ltd",logoUrl:"https://example.com/franklins.png"}];
+  const dealers = [{stockHiddenFromPublic:true,id:"ready",name:"Franklin’s Ltd",logoUrl:"https://example.com/franklins.png"}];
   expect(pickerProps).toHaveBeenLastCalledWith(expect.objectContaining({dealers, unavailable:[
     {id:"setup",name:"Setup dealer",reason:"Scraper not configured"},
     {id:"unverified",name:"Unverified dealer",reason:"Source awaiting verification"},
     {id:"disabled",name:"Disabled dealer",reason:"Dealer account disabled"},
   ]}));
   expect(dashboardProps).toHaveBeenLastCalledWith(expect.objectContaining({dealers}));
-  expect(profileFindMany).toHaveBeenLastCalledWith(expect.objectContaining({select: expect.objectContaining({
+  expect(profileFindMany).toHaveBeenCalledWith(expect.objectContaining({select: expect.objectContaining({
     stockSourceBinding: {select: {verifiedAt: true}},
   })}));
 });
@@ -328,9 +329,9 @@ it("includes verified Pro dealers regardless of subscription and excludes Starte
   entitlement.mockImplementation(async (id: string) => id === "pro" || id === "grant" ? { tier: "PRO" } : id === "starter" ? { tier: "STARTER" } : null);
   profileFindMany.mockResolvedValueOnce(["pro", "grant", "starter", "expired", "none"].map(id => ({
     id, name: id, tier: id === "starter" ? "STARTER" : "PRO", isAdminPreview: false, user: { disabledAt: null }, stockSourceBinding: { verifiedAt: when },
-  })));
+  }))).mockResolvedValueOnce([{ id: "pro" }, { id: "grant" }]);
   await renderPage([]);
-  const dealers = ["pro", "grant", "expired", "none"].map(id => ({ id, name: id }));
+  const dealers = ["pro", "grant", "expired", "none"].map(id => ({ id, name: id, ...(["expired", "none"].includes(id) && { stockHiddenFromPublic: true }) }));
   expect(pickerProps).toHaveBeenLastCalledWith(expect.objectContaining({ dealers, unavailable: ["starter"].map(id => ({
     id, name: id, reason: "Starter account",
   })) }));

@@ -1,6 +1,7 @@
 import { foundingManagedSlug, oceanManagedSlug } from "./legacy-identity";
 import { ownedImagesOrNull } from "./images";
 import { decorateStockDraftActions } from "./draft-handoff";
+import { canCorrectStockReviewToCreate } from "./review-edit-eligibility";
 import {
   UNPUBLISH_AFTER_ABSENCES,
   type IdentityPatch,
@@ -57,7 +58,8 @@ function absencePatch(identity: SyncIdentity, scrapeRunId: string, seen: boolean
       sourceIdentityKey: identity.sourceIdentityKey,
       listingId: identity.listingId,
       absenceCount: 0,
-      lastAbsenceRunId: null,
+      // Retain the last absence so a new appearance can reopen an earlier dismissal.
+      lastAbsenceRunId: identity.lastAbsenceRunId,
       lastSeenRunId: scrapeRunId,
       baselinePricePence: identity.baselinePricePence,
       baselineMileage: identity.baselineMileage,
@@ -79,7 +81,6 @@ function unpublishBlock(listing: SyncListing | null) {
   if (!listing) return "unmapped";
   if (listing.previewPackId) return "preview-listing";
   if (listing.status === "SOLD" || listing.soldAt) return "sold-preserved";
-  if (listing.status === "TAKEN_DOWN") return "manual-taken-down";
   if (listing.openRevision) return "pending-revision";
   if (listing.status !== "LIVE") return "status-preserved";
   return null;
@@ -87,7 +88,8 @@ function unpublishBlock(listing: SyncListing | null) {
 
 function absentAction(identity: SyncIdentity, patch: IdentityPatch, listings: SyncListing[]): PlanAction {
   const listing = listingById(listings, identity.listingId);
-  if (listing?.status === "EXPIRED" && listing.automaticallyExpired && !listing.openRevision && !listing.soldAt && !listing.previewPackId) {
+  if (listing?.status === "TAKEN_DOWN" || (listing?.status === "EXPIRED" && listing.automaticallyExpired &&
+    !listing.openRevision && !listing.soldAt && !listing.previewPackId)) {
     return { kind: "unchanged", sourceIdentityKey: identity.sourceIdentityKey, listingId: listing.id };
   }
   const block = unpublishBlock(listing);
@@ -147,26 +149,36 @@ function presentListingAction(
     return { action: hold("manual-taken-down", "other"), patch };
   }
   if (vehicle.availability === "sold") return { action: hold("source-sold", "change"), patch };
+  const changes = [
+    vehicle.pricePence != null && vehicle.pricePence !== listing.price
+      ? { field: "price" as const, before: listing.price, after: vehicle.pricePence }
+      : null,
+    vehicle.mileage != null &&
+    listing.mileage != null &&
+    vehicle.mileage !== listing.mileage
+      ? { field: "mileage" as const, before: listing.mileage, after: vehicle.mileage }
+      : null,
+  ].filter((change) => change != null);
+  const conditionChange = vehicle.condition && listing.condition && vehicle.condition !== listing.condition
+    ? { before: listing.condition, after: vehicle.condition } : undefined;
   if (listing.openRevision) {
+    if (listing.status === "LIVE" && !listing.stockDraft && !listing.stockReviewHeld && !listing.previewPackId &&
+      vehicle.availability === "available" && vehicle.importable && !vehicle.isPoa && vehicle.pricePence === listing.price &&
+      (vehicle.mileage == null || vehicle.mileage === listing.mileage) && !conditionChange) {
+      return { action: { kind: "unchanged", sourceIdentityKey: base.sourceIdentityKey, listingId: listing.id }, patch };
+    }
     return { action: hold("pending-revision", "change"), patch };
   }
-  if (listing.status === "EXPIRED" && listing.automaticallyExpired && !listing.stockReviewHeld &&
-    !listing.previewPackId && vehicle.availability === "available" && identity?.listingId === listing.id) {
-    return { action: { kind: "update", renewal: true, listingId: listing.id, sourceIdentityKey: identity.sourceIdentityKey,
-      changes: [], lifecycleRevision: listing.lifecycleRevision, photoRevision: listing.photoRevision, featured: listing.featured }, patch };
-  }
-  if (listing.previewPackId || listing.status !== "LIVE") {
+  const renewal = listing.status === "EXPIRED" && listing.automaticallyExpired && !listing.stockReviewHeld &&
+    vehicle.availability === "available" && identity?.listingId === listing.id;
+  if (listing.previewPackId || (listing.status !== "LIVE" && !renewal)) {
     return { action: hold(listing.previewPackId ? "preview-listing" : "status-preserved", "change"), patch };
   }
-  if (vehicle.availability === "reserved" || vehicle.isPoa) {
-    return {
-      action: {
-        kind: "unchanged",
-        sourceIdentityKey: vehicle.sourceIdentityKey ?? "",
-        listingId: listing.id,
-      },
-      patch,
-    };
+  if (vehicle.availability === "reserved") {
+    return { action: { kind: "unchanged", sourceIdentityKey: base.sourceIdentityKey, listingId: listing.id }, patch };
+  }
+  if (vehicle.isPoa || vehicle.pricePence == null || vehicle.pricePence <= 0) {
+    return { action: hold(vehicle.isPoa ? "poa" : vehicle.skipReason ?? "missing-price", "change"), patch };
   }
   if (!vehicle.importable) return { action: hold(vehicle.skipReason ?? "not-importable", "change"), patch };
   if (patch.baselinePricePence == null) {
@@ -197,19 +209,7 @@ function presentListingAction(
       patch,
     };
   }
-  const changes = [
-    vehicle.pricePence != null && vehicle.pricePence !== listing.price
-      ? { field: "price" as const, before: listing.price, after: vehicle.pricePence }
-      : null,
-    vehicle.mileage != null &&
-    listing.mileage != null &&
-    vehicle.mileage !== listing.mileage
-      ? { field: "mileage" as const, before: listing.mileage, after: vehicle.mileage }
-      : null,
-  ].filter((change) => change != null);
-  const conditionChange = vehicle.condition && listing.condition && vehicle.condition !== listing.condition
-    ? { before: listing.condition, after: vehicle.condition } : undefined;
-  if (changes.length === 0 && !conditionChange) {
+  if (!renewal && changes.length === 0 && !conditionChange) {
     return {
       action: {
         kind: "unchanged",
@@ -222,6 +222,7 @@ function presentListingAction(
   return {
     action: {
       kind: "update",
+      ...(renewal ? { renewal: true } : {}),
       ...(conditionChange ? { conditionChange } : {}),
       sourceIdentityKey: vehicle.sourceIdentityKey ?? "",
       listingId: listing.id,
@@ -238,23 +239,24 @@ function normalizeStockTitle(value: string | null | undefined) {
   return (value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
-export function soldListingForNewVehicle(vehicle: Pick<InventoryVehicle, "title">, listings: SyncListing[]) {
-  const title = normalizeStockTitle(vehicle.title);
-  if (!title) return null;
-  return (
-    listings.find(
-      (listing) =>
-        (listing.status === "SOLD" || Boolean(listing.soldAt)) &&
-        normalizeStockTitle(listing.title) === title,
-    ) ?? null
-  );
+// A model/trim title can belong to many cars. Use it only to request a
+// duplicate check, never to assign an identity or infer that a car was sold.
+export function possibleStockDuplicates(title: string | null, listings: SyncListing[], identities: SyncIdentity[], registryKey: string) {
+  const normalized = normalizeStockTitle(title);
+  if (!normalized) return [];
+  return listings.filter(listing => {
+    if (normalizeStockTitle(listing.title) !== normalized) return false;
+    if (listing.status === "SOLD" || listing.soldAt) return true;
+    return ["LIVE", "APPROVED", "PENDING", "DRAFT"].includes(listing.status) &&
+      !listing.reviewSourceIdentity && !identities.some(identity => identity.listingId === listing.id) &&
+      !listing.slug?.startsWith(`fd-${registryKey}-`) && !(registryKey === "ocean-motor-village" && listing.slug?.startsWith("omv-"));
+  });
 }
 
 function newVehicleAction(
   vehicle: InventoryVehicle,
   regionId: string | null,
   scrapeRunId: string,
-  listings: SyncListing[],
 ): { action: PlanAction; patch: IdentityPatch } {
   const key = vehicle.sourceIdentityKey ?? "";
   const patch: IdentityPatch = {
@@ -273,19 +275,6 @@ function newVehicleAction(
     reason,
     section: "new",
   });
-  const sold = soldListingForNewVehicle(vehicle, listings);
-  if (sold) {
-    return {
-      action: {
-        kind: "blocked",
-        sourceIdentityKey: key,
-        listingId: sold.id,
-        reason: "sold-preserved",
-        section: "new",
-      },
-      patch,
-    };
-  }
   if (vehicle.availability === "sold") return { action: blocked("source-sold"), patch };
   if (!vehicle.importable || !vehicle.title || !vehicle.description || !vehicle.categorySlug) {
     return { action: blocked(vehicle.skipReason ?? "not-importable"), patch };
@@ -368,12 +357,11 @@ export function buildStockSyncPlan(input: BuildPlanInput): StockSyncPlan {
       patches.push(present.patch);
       continue;
     }
-    const created = newVehicleAction(vehicle, input.regionId, input.scrapeRunId, input.listings);
-    const unmatched = input.listings.some(listing => ["LIVE", "APPROVED", "PENDING", "DRAFT"].includes(listing.status) &&
-      !listing.reviewSourceIdentity && !input.identities.some(identity => identity.listingId === listing.id) &&
-      !listing.slug?.startsWith(`fd-${input.registryKey}-`) && !(input.registryKey === "ocean-motor-village" && listing.slug?.startsWith("omv-")));
-    actions.push(unmatched && created.action.kind === "create" ? {
-      kind: "blocked", sourceIdentityKey: key, listingId: null, section: "new", reason: "unmapped-existing-stock",
+    const created = newVehicleAction(vehicle, input.regionId, input.scrapeRunId);
+    const possibleDuplicate = canCorrectStockReviewToCreate(created.action) &&
+      possibleStockDuplicates(vehicle.title, input.listings, input.identities, input.registryKey).length > 0;
+    actions.push(possibleDuplicate ? {
+      kind: "blocked", sourceIdentityKey: key, listingId: null, section: "new", reason: "possible-duplicate-listing",
     } : created.action);
     patches.push(created.patch);
   }

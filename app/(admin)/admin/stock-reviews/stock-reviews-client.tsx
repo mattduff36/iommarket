@@ -171,7 +171,7 @@ export function StockReviewsClient({ initial, query, pairing, offlineStatus, ora
       : !profile.stockSourceBinding.verifiedAt ? "Source awaiting verification" : null,
   }));
   const availableProfiles = classified.filter(profile => !profile.reason);
-  const selectableDealers = availableProfiles.map(({ id, name, logoUrl }) => ({ id, name, logoUrl }));
+  const selectableDealers = availableProfiles.map(({ id, name, logoUrl, stockHiddenFromPublic }) => ({ id, name, logoUrl, stockHiddenFromPublic }));
   const unavailableProfiles = classified.filter(profile => profile.reason).map(profile => ({
     id: profile.id, name: profile.name, reason: profile.reason!,
   }));

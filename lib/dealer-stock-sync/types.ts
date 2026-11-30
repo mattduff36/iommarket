@@ -117,6 +117,7 @@ interface PlanBase {
 }
 
 export interface CreatePlanAction extends PlanBase {
+  confirmedDistinctFrom?: string[];
   condition?: "NEW" | "USED";
   kind: "create";
   sourceIdentityKey: string;

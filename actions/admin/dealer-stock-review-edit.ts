@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { getDealerStockSyncAvailability } from "@/lib/deployment/dealer-stock-sync";
 import { dealerSyncBlockReason } from "@/lib/dealer-stock-sync/eligibility";
 import { fingerprintSnapshot, matchesStockFingerprint } from "@/lib/dealer-stock-sync/fingerprint";
-import { soldListingForNewVehicle } from "@/lib/dealer-stock-sync/plan";
+import { resolveManagedListing, possibleStockDuplicates } from "@/lib/dealer-stock-sync/plan";
 import {
   correctStockReviewActions,
   planAfterCorrection,
@@ -220,15 +220,29 @@ export async function saveStockReviewVehicle(input: unknown): Promise<
       const correctedInput = { ...parsed.data, attributes: attributes.attributes };
       const corrected = correctStockReviewActions(actions, correctedInput);
       if (!corrected.ok) return { error: corrected.error };
-      if (corrected.corrected.kind === "create" && soldListingForNewVehicle({ title: corrected.corrected.title }, snapshot.listings)) {
-        return { error: "This title matches a sold listing and cannot be added." };
+      const original = actions.find((action) => action.sourceIdentityKey === parsed.data.sourceIdentityKey) as PlanAction;
+      if (corrected.corrected.kind === "create") {
+        const { listings, binding } = snapshot;
+        const exact = resolveManagedListing({
+          registryKey: binding.registryKey, sourceIdentityKey: parsed.data.sourceIdentityKey, identity: identities[0] ?? null, listings,
+        });
+        if (exact.kind !== "none") return { error: "This website vehicle already matches an existing listing." };
+        const candidates = possibleStockDuplicates(corrected.corrected.title, listings, snapshot.identities, binding.registryKey);
+        if (candidates.length) {
+          const reviewedIds = original.kind === "blocked" && original.reason === "possible-duplicate-listing"
+            ? possibleStockDuplicates(original.review?.displayTitle ?? original.displayTitle ?? null, listings, snapshot.identities, binding.registryKey).map(listing => listing.id)
+            : original.kind === "create" ? original.confirmedDistinctFrom ?? [] : [];
+          if (candidates.some(listing => !reviewedIds.includes(listing.id))) {
+            return { error: "This title matches another dealer listing. Review the possible duplicate before adding it." };
+          }
+          corrected.corrected.confirmedDistinctFrom = candidates.map(listing => listing.id);
+        }
       }
       const creates = corrected.actions.filter((action) => action.kind === "create").length;
       if (corrected.corrected.kind === "create" && snapshot.activeListingCount + creates > snapshot.listingCap) {
         return { error: "This correction would exceed the dealer listing limit." };
       }
       const nextFingerprint = fingerprintSnapshot({ ...snapshot, actions: corrected.actions });
-      const original = actions.find((action) => action.sourceIdentityKey === parsed.data.sourceIdentityKey) as PlanAction;
       const saved = await tx.dealerStockSyncReport.updateMany({
         where: { id: report.id, status: "PENDING_REVIEW", fingerprint: parsed.data.fingerprint },
         data: {

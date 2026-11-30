@@ -16,6 +16,7 @@ const guidance: Record<string, string> = {
   "images-not-owned": "The scrape did not provide usable photos for this vehicle. Check the source listing and supply valid photos through the available editor before importing. Do not assume a missing photo means the vehicle has sold.",
   "missing-region": "The dealer has no configured location for new listings. Set the dealer location, then run a fresh check to produce a valid import proposal.",
   "source-transmission-conflict": "The title and specification describe different transmissions. Check the original advert and confirm with the dealer, then correct the review details before approving an import.",
+  "possible-duplicate-listing": "Compare the dealer advert with the same-title listing on iTrader. If this is a different vehicle, use Edit / override to confirm it and save the correction for approval.",
   "unmapped-existing-stock": "Existing dealer listings have not been reliably linked to website references. Adding these vehicles could create duplicates. Compare existing listings with the website and resolve the matching before running another check.",
   "duplicate-source": "Multiple website records use the same vehicle identity with conflicting information. Check the source adverts and have the duplicate or incorrect reference corrected before retrying.",
   "duplicate-managed-listing": "More than one managed listing uses this vehicle reference. Review those listings and resolve the duplicate mapping before retrying; the check cannot safely choose one.",

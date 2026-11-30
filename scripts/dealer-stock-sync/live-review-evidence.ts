@@ -32,7 +32,7 @@ function evidenceFor(vehicle: CanonicalVehicle, capturedAt: string): ReviewedAct
     transmission: textOrNull(vehicle.transmission),
     flags: vehicle.availability === "sold" ? ["sold-exclude-from-live-import"] :
       hasSourceTransmissionConflict(vehicle) ? ["source-transmission-conflict"] : [],
-    pricePence: integerOrNull(vehicle.pricePence),
+    pricePence: vehicle.isPoa ? null : integerOrNull(vehicle.pricePence),
     mileage: integerOrNull(vehicle.mileage, true),
     year: integerOrNull(vehicle.year),
     categorySlug: resolveCategorySlug(vehicle),

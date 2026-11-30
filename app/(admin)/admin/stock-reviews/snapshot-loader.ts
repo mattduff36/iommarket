@@ -1,4 +1,5 @@
 import "server-only";
+import { getMarketplaceDealerWhereWithSettings } from "@/lib/dealers/access";
 import { db } from "@/lib/db";
 import { decorateStockDraftReports } from "@/lib/dealer-stock-sync/draft-handoff-store";
 import { decorateStockApplyRecovery } from "@/lib/dealer-stock-sync/apply-recovery-store";
@@ -76,13 +77,15 @@ async function loadHandoffReports(loadedIds: string[]) {
 
 export async function loadStockReviewSnapshot() {
   await requireRole("ADMIN");
-  const [outstanding, recentReports, jobs, profiles, dashboard] = await Promise.all([
+  const [outstanding, recentReports, jobs, profiles, dashboard, publicDealers] = await Promise.all([
     loadReports(["PENDING_REVIEW", "APPROVED", "SUPERSEDED"]),
     loadReports(["APPLIED", "FAILED", "REJECTED"], RECENT_LIMIT),
     loadJobs(),
     db.dealerProfile.findMany({ where: { user: { deletedAt: null, role: "DEALER" } }, select: { id: true, name: true, logoUrl: true, tier: true, isAdminPreview: true, stockSourceBinding: { select: { verifiedAt: true } }, user: { select: { disabledAt: true } } }, orderBy: { name: "asc" } }),
     getWorkerDashboard(),
+    getMarketplaceDealerWhereWithSettings(null).then(where => db.dealerProfile.findMany({ where, select: { id: true } })),
   ]);
+  const publicDealerIds = new Set(publicDealers.map(dealer => dealer.id));
   const legacy = await loadHandoffReports([...outstanding, ...recentReports].map(report => report.id));
   const savedReports = [...recentReports, ...legacy];
   const enriched = await decorateStockApplyRecovery(await decorateStockDraftReports([...outstanding, ...savedReports]));
@@ -95,7 +98,7 @@ export async function loadStockReviewSnapshot() {
   return {
     outstanding: outstanding.map(report => serializeReport(decorated.get(report.id)!)), recentReports: savedReports.map(report => serializeReport(decorated.get(report.id)!)),
     jobs: jobs.map(job => ({ ...job, binding: { ...job.binding, dealer: scrapePageDealer(job.binding.dealer) }, createdAt: job.createdAt.toISOString(), startedAt: job.startedAt?.toISOString() ?? null })),
-    profiles: profiles.map(profile => ({ ...scrapePageDealer(profile), stockSourceBinding: profile.stockSourceBinding ? { verifiedAt: profile.stockSourceBinding.verifiedAt?.toISOString() ?? null } : null, user: { disabledAt: profile.user.disabledAt?.toISOString() ?? null } })),
+    profiles: profiles.map(profile => ({ ...scrapePageDealer(profile), ...(!publicDealerIds.has(profile.id) && { stockHiddenFromPublic: true }), stockSourceBinding: profile.stockSourceBinding ? { verifiedAt: profile.stockSourceBinding.verifiedAt?.toISOString() ?? null } : null, user: { disabledAt: profile.user.disabledAt?.toISOString() ?? null } })),
     ...(batchStatuses.size ? { batchStatuses: Object.fromEntries(batchStatuses) } : {}),
     dashboard, historyEntries, desktopEnabled: resolveDesktopGate(process.env).ok, now: Date.now(),
   };

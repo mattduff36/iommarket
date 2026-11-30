@@ -1,4 +1,4 @@
-import { soldListingForNewVehicle } from "./plan";
+import { resolveManagedListing, possibleStockDuplicates } from "./plan";
 import { createHash } from "node:crypto";
 import { calculateExpiryDate } from "../listing-status";
 import { dealerSyncBlockReason } from "./eligibility";
@@ -68,14 +68,17 @@ function mileageChange(action: UpdatePlanAction) {
   return action.changes.find((change) => change.field === "mileage") ?? null;
 }
 
-async function applyUpdate(client: ApplyWriter, action: UpdatePlanAction) {
+async function applyUpdate(client: ApplyWriter, action: UpdatePlanAction,
+  renewal?: { dealerId: string; userId: string; expiresAt: Date }) {
   const price = priceChange(action);
   const mileage = mileageChange(action);
   const nextPrice = price?.after ?? null;
   const updated = await client.listing.updateMany({
     where: {
       id: action.listingId,
-      status: "LIVE",
+      status: renewal ? "EXPIRED" : "LIVE",
+      ...(renewal ? { dealerId: renewal.dealerId, userId: renewal.userId, soldAt: null, stockReviewHeld: false,
+        ownerArchivedAt: null, retentionPurgedAt: null, previewPackId: null } : {}),
       featured: action.featured,
       lifecycleRevision: action.lifecycleRevision,
       photoRevision: action.photoRevision,
@@ -83,6 +86,7 @@ async function applyUpdate(client: ApplyWriter, action: UpdatePlanAction) {
       ...(action.conditionChange ? { condition: action.conditionChange.before } : {}),
     },
     data: {
+      ...(renewal ? { status: "LIVE", expiresAt: renewal.expiresAt, featured: false } : {}),
       ...(price && nextPrice != null ? { price: nextPrice } : {}),
       ...(action.conditionChange ? { condition: action.conditionChange.after, conditionReviewRequired: false } : {}),
       lifecycleRevision: { increment: 1 },
@@ -100,6 +104,7 @@ async function applyUpdate(client: ApplyWriter, action: UpdatePlanAction) {
     });
     if (mileageWrite.count !== 1) throw new StalePlanError();
   }
+  if (!price && !mileage) return;
   const baseline = await client.dealerStockSourceIdentity.updateMany({
     where: { listingId: action.listingId, sourceIdentityKey: action.sourceIdentityKey },
     data: {
@@ -219,8 +224,14 @@ export async function applyFrozenPlan(input: {
   if (block) throw new StalePlanError("The dealer account can no longer be synced.");
   if (!matchesStockFingerprint(input.snapshot, input.stockFingerprint ?? input.storedFingerprint)) throw new StalePlanError();
   const creates = input.snapshot.actions.filter((action) => action.kind === "create");
-  if (creates.some(action => soldListingForNewVehicle(action, input.snapshot.listings))) {
-    throw new StalePlanError("Sold stock is protected. Generate a fresh review plan.");
+  for (const action of creates) {
+    const { identities, listings, binding } = input.snapshot;
+    const identity = identities.find(row => row.sourceIdentityKey === action.sourceIdentityKey) ?? null;
+    const exact = resolveManagedListing({ registryKey: binding.registryKey, sourceIdentityKey: action.sourceIdentityKey, identity, listings });
+    if (exact.kind !== "none" || possibleStockDuplicates(action.title, listings, identities, binding.registryKey)
+      .some(listing => !action.confirmedDistinctFrom?.includes(listing.id))) {
+      throw new StalePlanError("A possible duplicate listing must be reviewed before adding this vehicle.");
+    }
   }
   const renewals = input.snapshot.actions.filter(action => action.kind === "update" && action.renewal);
   if (input.snapshot.activeListingCount + creates.length + renewals.length > input.snapshot.listingCap) {
@@ -235,14 +246,11 @@ export async function applyFrozenPlan(input: {
       const capturedAt = Date.parse(evidence?.capturedAt ?? "");
       const expiresAt = calculateExpiryDate(new Date(Math.min(capturedAt, input.now.getTime())));
       if (!listing?.automaticallyExpired || listing.openRevision || listing.stockReviewHeld ||
-        evidence?.availability !== "available" || !(expiresAt.getTime() > input.now.getTime())) throw new StalePlanError();
-      const result = await input.client.listing.updateMany({
-        where: { id: action.listingId, dealerId: input.snapshot.dealer.id, userId: input.snapshot.dealer.userId,
-          status: "EXPIRED", soldAt: null, stockReviewHeld: false, ownerArchivedAt: null, retentionPurgedAt: null,
-          previewPackId: null, lifecycleRevision: action.lifecycleRevision, photoRevision: action.photoRevision },
-        data: { status: "LIVE", expiresAt, featured: false, lifecycleRevision: { increment: 1 } },
-      });
-      if (result.count !== 1) throw new StalePlanError();
+        evidence?.availability !== "available" || evidence.pricePence == null || evidence.pricePence <= 0 ||
+        evidence.flags.includes("price-on-application") ||
+        evidence.pricePence !== (priceChange(action)?.after ?? listing.price) ||
+        !(expiresAt.getTime() > input.now.getTime())) throw new StalePlanError();
+      await applyUpdate(input.client, action, { dealerId: input.snapshot.dealer.id, userId: input.snapshot.dealer.userId, expiresAt });
       await input.client.listingStatusEvent.create({ data: { listingId: action.listingId, fromStatus: "EXPIRED",
         toStatus: "LIVE", action: "REINSTATE_LIVE", source: "ADMIN", changedByUserId: input.actorId,
         notes: "Renewed from an approved dealer website stock check." } });

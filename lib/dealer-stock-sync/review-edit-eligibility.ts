@@ -1,6 +1,7 @@
 import type { PlanAction } from "./types";
 
 const CORRECTABLE_BLOCK_REASONS = new Set([
+  "possible-duplicate-listing",
   "review-flag",
   "source-conflict",
   "unmatched-archive",

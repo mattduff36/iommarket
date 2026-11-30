@@ -8,7 +8,7 @@ export const MAX_STOCK_DRAFT_SELECTION = 100;
 
 const PROTECTED_DRAFT_REASONS = new Set([
   "duplicate-managed-listing", "duplicate-source", "unstable-identity", "unmapped-existing-stock",
-  "pending-revision", "preview-listing", "manual-taken-down", "sold-preserved", "source-sold",
+  "possible-duplicate-listing", "pending-revision", "preview-listing", "manual-taken-down", "sold-preserved", "source-sold",
   "status-preserved", "source-conflict", "unmatched-archive", "ambiguous-archive", "title-conflict",
 ]);
 

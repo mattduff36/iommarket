@@ -390,7 +390,7 @@ export function ListingEditDialog({
 
             {data.stockReview ? <fieldset disabled={isPending || confirming} className="space-y-4">
               <label className="block text-sm">Photo URLs, one per line<AdminActionTextarea value={photos} onChange={event => setPhotos(event.target.value)} rows={4} /></label>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={confirmAvailable} onChange={event => setConfirmAvailable(event.target.checked)} />This vehicle is available</label>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={confirmAvailable} onChange={event => setConfirmAvailable(event.target.checked)} />{data.stockReview.draft.warning === "possible-duplicate-listing" ? "I checked the matching listing and confirm this is a different, available vehicle" : "This vehicle is available"}</label>
               <label className="block text-sm">Correction reason<AdminActionTextarea value={reason} onChange={event => setReason(event.target.value)} minLength={10} maxLength={1000} rows={3} /></label>
             </fieldset> : <p className="rounded-md border border-border bg-canvas/40 p-3 text-xs leading-5 text-text-secondary">
               Photos are read-only here ({data.listing.photoCount}). This editor cannot add, remove, or reorder listing images.

@@ -80,6 +80,8 @@ export async function expireStaleLiveListings(options?: {
         AND u."disabledAt" IS NULL AND u."deletedAt" IS NULL AND i."absenceCount" = 0
         AND r.status <> 'FAILED' AND a->>'listingId' = i."listingId"
         AND a->>'sourceIdentityKey' = i."sourceIdentityKey" AND a->'review'->>'availability' = 'available'
+        AND jsonb_typeof(a->'review'->'pricePence') = 'number' AND (a->'review'->'pricePence') > '0'::jsonb
+        AND NOT (COALESCE(a->'review'->'flags','[]'::jsonb) ? 'price-on-application')
         AND (a->>'kind' IN ('unchanged','update') OR
           (a->>'kind' = 'conflict' AND a->>'reason' IN ('dealer-edited','absent-baseline')))
     ) sightings
