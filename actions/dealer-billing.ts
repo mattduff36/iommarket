@@ -25,6 +25,7 @@ import {
   hashOnboardingToken,
   ONBOARDING_INVITE_TTL_MS,
 } from "@/lib/dealers/onboarding/tokens";
+import { updateOutreachHold } from "@/lib/dealers/billing/outreach-hold";
 import { prepareContinuation } from "@/lib/dealers/billing/self-service";
 import { reminderFor } from "@/lib/dealers/billing/reminders";
 
@@ -69,7 +70,11 @@ export async function adminBilling(
         id = String(form.get("offerId"));
       const settings = await loadSettings();
       const result = await db.$transaction(async (tx) => {
-        await lockDealer(tx, dealerId);
+        await lockDealer(tx, dealerId, op === "hold" || op === "resume");
+        if (op === "hold" || op === "resume") {
+          await updateOutreachHold(tx, dealerId, admin.id, form, settings);
+          return {};
+        }
         const o = await tx.dealerBillingOffer.findFirstOrThrow({
           where: { id, dealerId },
         });

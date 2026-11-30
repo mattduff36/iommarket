@@ -36,6 +36,8 @@ export default async function DealerOnboardingAcceptPage() {
       />
     );
   }
+  const billing = isStagingOnlyFeatureEnabled() ? await db.dealerBillingOffer.findUnique({where:{claimId:invite.id}}) : null;
+  const offer = billing ? offerView(billing) : null;
   if (invite.status === "COMPLETED") {
     return (
       <div className="mx-auto max-w-xl space-y-4 px-4 py-12">
@@ -44,14 +46,12 @@ export default async function DealerOnboardingAcceptPage() {
           Sign in with the owner email and the password you chose.
         </p>
         <Button asChild>
-          <Link href="/sign-in">Sign in</Link>
+          <Link href={offer ? "/sign-in?next=%2Fdealer%2Fbilling-offer" : "/sign-in"}>{offer ? "Sign in and arrange simulated billing" : "Sign in"}</Link>
         </Button>
       </div>
     );
   }
 
-  const billing = isStagingOnlyFeatureEnabled() ? await db.dealerBillingOffer.findUnique({where:{claimId:invite.id}}) : null;
-  const offer = billing ? offerView(billing) : null;
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },

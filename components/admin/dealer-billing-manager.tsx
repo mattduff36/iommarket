@@ -31,6 +31,7 @@ import { BillingSettingsView, type SubmitBilling } from "./billing-settings";
 
 type View = "Dealers" | "Offers" | "Settings";
 const labels: Record<string, string> = {
+  ON_HOLD: "Outreach on hold",
   DRAFT: "Draft offer",
   INVITED: "Invited",
   ARRANGED: "Billing arranged",
@@ -43,14 +44,25 @@ function usableEmail(value: string) {
   return value && !/\.preview$/i.test(value) ? value : "";
 }
 function matchesFilter(d: BillingDealer, filter: string) {
+  if (
+    d.offer?.status === "ON_HOLD" &&
+    ["missing", "available", "expiring"].includes(filter)
+  )
+    return false;
   if (filter === "missing")
-    return !d.preview && !d.paid && !usableEmail(d.offer?.contact || d.email);
+    return (
+      !d.paused &&
+      !d.preview &&
+      !d.paid &&
+      !usableEmail(d.offer?.contact || d.email)
+    );
   if (filter === "expiring") {
     const remaining = d.grantEnd ? Date.parse(d.grantEnd) - Date.now() : -1;
     return remaining >= 0 && remaining <= 14 * 86400000;
   }
   if (filter === "available")
     return (
+      !d.paused &&
       !d.preview &&
       !d.paid &&
       (!d.offer || ["CANCELLED", "WITHDRAWN"].includes(d.offer.status))
@@ -137,7 +149,9 @@ function IssueOffer({
               ).toISOString(),
             });
           } catch {
-            setError("Check the prices, billing terms and free-access end date.");
+            setError(
+              "Check the prices, billing terms and free-access end date.",
+            );
           }
         }}
       >
@@ -427,6 +441,11 @@ export function DealerBillingManager({
                         >
                           {d.name}
                         </button>
+                        {d.paused && (
+                          <span className="block text-xs">
+                            Account disabled
+                          </span>
+                        )}
                       </td>
                       <td className="p-2">
                         {d.preview
@@ -465,24 +484,108 @@ export function DealerBillingManager({
               <Link href={dealerAdminHref(selected.id)} className="underline">
                 Manage dealer profile and grant
               </Link>
+              {!selected.paid &&
+                !selected.preview &&
+                (!offer ||
+                  ["DRAFT", "CANCELLED", "WITHDRAWN", "ON_HOLD"].includes(
+                    offer.status,
+                  )) && (
+                  <details className={panel}>
+                    <summary>
+                      {offer?.status === "ON_HOLD"
+                        ? "Manage outreach hold"
+                        : "Put dealer outreach on hold"}
+                    </summary>
+                    <p>
+                      Pause invitations, reminders and automatic continuation.
+                      Existing free access ends on the grant date shown.
+                    </p>
+                    <form
+                      className="space-y-3"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const data = new FormData(e.currentTarget);
+                        data.set("op", "hold");
+                        data.set("dealerId", selected.id);
+                        data.set("offerId", offer?.id ?? "");
+                        const local = data.get("endLocal");
+                        if (local) {
+                          try {
+                            data.set(
+                              "grantEnd",
+                              wallTimeToUtc(
+                                parseLaunchLocalDateTime(String(local)),
+                                LAUNCH_PROMOTION_TIMEZONE,
+                              ).toISOString(),
+                            );
+                          } catch {
+                            setError(
+                              "Enter a valid Isle of Man date and time.",
+                            );
+                            return;
+                          }
+                        }
+                        submit(data, "Outreach hold saved.");
+                      }}
+                    >
+                      <Input
+                        label="Reason for the hold"
+                        name="note"
+                        maxLength={500}
+                        required
+                      />
+                      {selected.grantEnd && (
+                        <Input
+                          label="Change free-access end (optional, Isle of Man time)"
+                          type="datetime-local"
+                          name="endLocal"
+                          helperText="Leave blank to keep the current end date."
+                        />
+                      )}
+                      <Button disabled={busy} type="submit">
+                        Save outreach hold
+                      </Button>
+                    </form>
+                    {offer?.status === "ON_HOLD" && (
+                      <Button
+                        disabled={busy}
+                        variant="ghost"
+                        onClick={() =>
+                          act(
+                            "resume",
+                            "Outreach resumed. Review the draft before issuing an invitation.",
+                          )
+                        }
+                      >
+                        Resume outreach
+                      </Button>
+                    )}
+                  </details>
+                )}
               {offer && (
                 <div className="space-y-3">
                   <p>
                     <strong>{labels[offer.status] ?? offer.status}</strong> ·{" "}
-                    {offer.terms.name}
+                    {offer.status === "ON_HOLD"
+                      ? offer.history.at(-1)?.message
+                      : offer.terms.name}
                   </p>
-                  <p>
-                    {termsText(
-                      offer.mode === "signup"
-                        ? offer.terms
-                        : { ...offer.terms, freeMonths: 0 },
-                    )}
-                  </p>
-                  <p>
-                    First collection {dateLabel(offer.firstDue)} · Next
-                    collection {dateLabel(offer.nextDue)} · Successful
-                    collections {offer.paidCount}
-                  </p>
+                  {offer.status !== "ON_HOLD" && (
+                    <>
+                      <p>
+                        {termsText(
+                          offer.mode === "signup"
+                            ? offer.terms
+                            : { ...offer.terms, freeMonths: 0 },
+                        )}
+                      </p>
+                      <p>
+                        First collection {dateLabel(offer.firstDue)} · Next
+                        collection {dateLabel(offer.nextDue)} · Successful
+                        collections {offer.paidCount}
+                      </p>
+                    </>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     {offer.status === "INVITED" && (
                       <>
@@ -559,6 +662,10 @@ export function DealerBillingManager({
               {selected.preview ? (
                 <p>
                   Prepare a claimable dealer account before issuing an offer.
+                </p>
+              ) : selected.paused ? (
+                <p>
+                  This dealer account is disabled. Outreach can be held here.
                 </p>
               ) : selected.paid ? (
                 <p>This dealer already has paid membership.</p>

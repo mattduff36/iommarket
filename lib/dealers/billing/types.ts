@@ -54,6 +54,7 @@ export interface BillingDealer {
   email: string;
   paid: boolean;
   preview: boolean;
+  paused: boolean;
   grantEnd: string | null;
   offer: BillingOffer | null;
 }

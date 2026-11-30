@@ -7,7 +7,7 @@ export async function BillingContinuation({ dealerId }: { dealerId: string }) {
   const offer = await currentOffer(dealerId);
   if (
     offer
-      ? ["DRAFT", "WITHDRAWN"].includes(offer.status)
+      ? ["DRAFT", "WITHDRAWN","ON_HOLD"].includes(offer.status)
       : !(await continuationGrant(dealerId))
   )
     return null;

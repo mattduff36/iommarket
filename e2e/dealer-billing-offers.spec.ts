@@ -122,6 +122,19 @@ for (const kind of ["continuation", "half", "month"] as const) {
       if (kind !== "continuation") {
         await db.subscription.delete({ where: { id: grant.id, dealerId } });
       }
+      if (kind === "continuation") {
+        const review = await buyer.newPage();
+        await login(review, actor.email, actor.password, dealerRoute);
+        await review
+          .getByRole("button", { name: "Review my continuation offer" })
+          .click();
+        await expect(
+          review.getByRole("heading", { name: "Review your offer" }),
+        ).toBeVisible({ timeout: 30_000 });
+        await review.close();
+        // Start the invitation review below from the dealer's signed-out state.
+        await buyer.clearCookies({ name: /^sb-/ });
+      }
       const selectDealer = async () => {
         await page.reload();
         await admin.getByLabel("Search dealers").fill(name);
@@ -171,10 +184,8 @@ for (const kind of ["continuation", "half", "month"] as const) {
           dealer.getByRole("heading", { name: `Activate ${name}` }),
         ).toBeVisible({ timeout: 60_000 });
         const chosen = actor.password + "-claimed";
-        await dealer.getByLabel("New password", { exact: true }).fill(chosen);
-        await dealer
-          .getByLabel("Confirm new password", { exact: true })
-          .fill(chosen);
+        await dealer.getByLabel(/^New password/).fill(chosen);
+        await dealer.getByLabel(/^Confirm new password/).fill(chosen);
         await dealer.getByRole("checkbox", { name: /18 or over/ }).check();
         await dealer
           .getByRole("checkbox", { name: /acknowledge and accept/ })
@@ -182,12 +193,18 @@ for (const kind of ["continuation", "half", "month"] as const) {
         await dealer
           .getByRole("button", { name: "Accept and activate account" })
           .click();
-        await expect(
-          dealer.getByRole("link", {
-            name: "Sign in and arrange simulated billing",
-          }),
-        ).toBeVisible({ timeout: 60_000 });
-        await login(dealer, actor.email, chosen, dealerRoute);
+        await expect(dealer).toHaveURL(
+          (url) =>
+            url.pathname === "/sign-in" &&
+            url.searchParams.get("next") === dealerRoute,
+          { timeout: 30_000 },
+        );
+        await dealer.getByLabel(/^email/i).fill(actor.email);
+        await dealer.getByLabel(/^password/i).fill(chosen);
+        await dealer.getByRole("button", { name: /^sign in$/i }).click();
+        await expect(dealer).toHaveURL((url) => url.pathname === dealerRoute, {
+          timeout: 30_000,
+        });
       } else {
         await expect(invitation).toHaveAttribute("href", dealerRoute);
         await login(dealer, actor.email, actor.password, dealerRoute);
@@ -253,20 +270,25 @@ for (const kind of ["continuation", "half", "month"] as const) {
           dealer.getByRole("heading", { name: "Payments active" }),
         ).toBeVisible({ timeout: 30_000 });
         await selectDealer();
-        await expect(selected).toContainText("Successful collections 1", {timeout: 30_000});
+        await expect(selected).toContainText("Successful collections 1", {
+          timeout: 30_000,
+        });
         await selected
           .getByRole("button", { name: "Simulate failed collection" })
           .click();
         await expect(
           selected.getByText("Payment needs attention", { exact: true }),
         ).toBeVisible({ timeout: 30_000 });
-        await expect(selected).toContainText("Successful collections 1", {timeout: 30_000});
+        await expect(selected).toContainText("Successful collections 1", {
+          timeout: 30_000,
+        });
         for (let count = 2; count <= 7; count++) {
           await selected
             .getByRole("button", { name: "Simulate successful collection" })
             .click();
           await expect(selected).toContainText(
-            `Successful collections ${count}`, {timeout: 30_000},
+            `Successful collections ${count}`,
+            { timeout: 30_000 },
           );
         }
         const offer = await db.dealerBillingOffer.findFirstOrThrow({
@@ -281,8 +303,19 @@ for (const kind of ["continuation", "half", "month"] as const) {
           2499, 2499, 2499, 2499, 2499, 2499, 4999,
         ]);
       }
+    } catch (error) {
+      for (const tab of buyer.pages())
+        console.log(
+          "Dealer screen:",
+          new URL(tab.url()).pathname,
+          await tab
+            .locator("h1, [role=alert]")
+            .allTextContents()
+            .catch(() => []),
+        );
+      throw error;
     } finally {
-      await buyer.close();
+      await buyer.close().catch(() => undefined);
       if (preparedAccount) {
         const { dealerId, userId, authUserId, email } = preparedAccount;
         if (!dealerId || !isDisposableE2EEmail(email))

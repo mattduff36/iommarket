@@ -1,5 +1,6 @@
 "use client";
 
+import { isOnboardingSessionStale } from "@/lib/dealers/onboarding/session-cutoff";
 import { useState } from "react";
 import Link from "@/components/navigation/link";
 import { useSearchParams } from "next/navigation";
@@ -76,6 +77,21 @@ export function SignInForm({ adminOnly = false }: { adminOnly?: boolean }) {
         return;
       }
 
+      if (next === "/dealer/billing-offer" && !adminOnly) {
+        // The recovery session was invalidated during activation. When a fresh
+        // password login shares its JWT issue second, wait for a newer token.
+        let session: typeof data.session | null = data.session;
+        for(let attempt=0;session && isOnboardingSessionStale(data.user?.app_metadata,session.access_token) && attempt<3;attempt++){
+          await new Promise(resolve=>setTimeout(resolve,1100));
+          session=(await supabase.auth.refreshSession()).data.session;
+        }
+        if(!session || isOnboardingSessionStale(data.user?.app_metadata,session.access_token)){
+          setError("Your account was just activated. Please sign in again.");
+          return;
+        }
+        window.location.assign(next);
+        return;
+      }
       if (next && !adminOnly) {
         router.push(next);
         router.refresh();

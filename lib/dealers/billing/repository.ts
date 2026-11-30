@@ -53,13 +53,13 @@ export function currentOffer(dealerId: string) {
 export async function loadDealers(): Promise<BillingDealer[]> {
   const now = new Date();
   const rows = await db.dealerProfile.findMany({
-    where: { user: { deletedAt: null, disabledAt: null, role: "DEALER" } },
+    where: { user: { deletedAt: null, role: "DEALER" } },
     orderBy: { name: "asc" },
     select: {
       id: true,
       name: true,
       isAdminPreview: true,
-      user: { select: { email: true } },
+      user: { select: { email: true, disabledAt: true } },
       correspondenceSettings: { select: { verifiedEmail: true } },
       billingOffers: { orderBy: { createdAt: "desc" }, take: 1 },
       subscriptions: {
@@ -81,6 +81,7 @@ export async function loadDealers(): Promise<BillingDealer[]> {
       d.correspondenceSettings?.verifiedEmail ??
       (d.user.email.endsWith(".preview") ? "" : d.user.email),
     preview: d.isAdminPreview,
+    paused: Boolean(d.user.disabledAt),
     paid: d.subscriptions.some(
       (s) =>
         s.source === "PAYMENT" &&

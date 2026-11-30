@@ -35,7 +35,7 @@ export default async function BillingOfferPage() {
         <BillingButtons />
       </main>
     );
-  if (!o || o.status === "DRAFT")
+  if (!o || ["DRAFT","ON_HOLD"].includes(o.status))
     return (
       <main className="mx-auto max-w-xl p-6">
         <h1>No billing invitation yet</h1>

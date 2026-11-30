@@ -22,7 +22,9 @@ import { LIVE_ONBOARDING_STATUSES } from "@/lib/dealers/onboarding/statuses";
 
 type Tx = Prisma.TransactionClient;
 export class OfferError extends Error {
-  constructor(readonly publicMessage: string) { super(publicMessage); }
+  constructor(readonly publicMessage: string) {
+    super(publicMessage);
+  }
 }
 function reject(message: string): never {
   throw new OfferError(message);
@@ -30,7 +32,7 @@ function reject(message: string): never {
 export function event(message: string, at = new Date()) {
   return { at: at.toISOString(), message };
 }
-export async function lockDealer(tx: Tx, id: string) {
+export async function lockDealer(tx: Tx, id: string, allowPausedHold = false) {
   await tx.$queryRaw`SELECT id FROM "DealerProfile" WHERE id = ${id} FOR UPDATE`;
   const d = await tx.dealerProfile.findUnique({
     where: { id },
@@ -40,7 +42,7 @@ export async function lockDealer(tx: Tx, id: string) {
     !d ||
     d.isAdminPreview ||
     d.user.role !== "DEALER" ||
-    d.user.disabledAt ||
+    (d.user.disabledAt && !allowPausedHold) ||
     d.user.deletedAt ||
     isPlaceholderAuthUserId(d.user.authUserId) ||
     isPreviewSystemAuthUserId(d.user.authUserId)
@@ -139,6 +141,8 @@ export async function issueOffer(data: FormData, adminId: string) {
       where: { dealerId },
       orderBy: { createdAt: "desc" },
     });
+    if (old?.status === "ON_HOLD")
+      reject("Resume dealer outreach before issuing an invitation.");
     if (old && ["ARRANGED", "ACTIVE", "FAILED"].includes(old.status))
       reject("This dealer already accepted an offer.");
     if (old && ["INVITED", "DRAFT"].includes(old.status)) {

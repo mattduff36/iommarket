@@ -1,6 +1,7 @@
 "use server";
 
 import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
+import { redirect } from "next/navigation";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -145,7 +146,8 @@ export async function completeDealerOnboardingClaim(input: {
   const now = new Date();
   const leaseToken = invite.status === "COMPLETED" ? null : createLeaseToken();
   try {
-    if (leaseToken && isStagingOnlyFeatureEnabled() && await db.dealerBillingOffer.count({ where: { claimId: invite.id } })) {
+    const billing = isStagingOnlyFeatureEnabled() && await db.dealerBillingOffer.count({ where: { claimId: invite.id } });
+    if (leaseToken && billing) {
       const owner = await findAuthUserByEmail(invite.recipientEmailNorm);
       if (owner && owner.id !== invite.targetAuthUserId) {
         throw new OnboardingClaimError("That email address is already used by another account.");
@@ -212,7 +214,7 @@ export async function completeDealerOnboardingClaim(input: {
         }),
       );
     }
-    return { data: { completed: true as const } };
+    if (!billing) return { data: { completed: true as const } };
   } catch (error) {
     const known = onboardingPublicMessage(error);
     if (known) return { error: known };
@@ -238,6 +240,7 @@ export async function completeDealerOnboardingClaim(input: {
       tags: { inviteId: invite.id },
     });
   }
+  redirect("/sign-in?next=%2Fdealer%2Fbilling-offer");
 }
 
 async function generateRecoveryForInvite(invite: {
