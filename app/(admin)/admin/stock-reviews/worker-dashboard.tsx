@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { canRefreshStockPage } from "./refresh-guard";
 export { canRefreshStockPage } from "./refresh-guard";
 import { StockWorkerCommandButton } from "./worker-command-button";
 import type { WorkerDashboardDevice, WorkerDashboardResult } from "@/lib/dealer-stock-sync/worker-control";
 import { getWorkerDashboard } from "./worker-actions";
-import { stockJobFinished, stockJobOutcome } from "./worker-completion";
+import { StockWorkerCompletion, stockJobFinished, stockJobOutcome } from "./worker-completion";
 import { StockWorkerControlProvider, stockWorkerIsRunning, useStockWorkerCommands } from "./worker-context";
 import { StockWorkerPageLock } from "./worker-page-lock";
 import { StockDealerSelectionProvider, useDealerSelection, type StockDealer } from "./worker-selection";
@@ -76,7 +77,8 @@ export function StockWorkerDashboard({ initial, jobs, readyCount, children, head
   const selection = useDealerSelection(dealers, controls, queued > 0, jobs.filter(job => job.status === "QUEUED").map(job => job.id));
   // A disconnected queue may require pairing or the Windows launch dialog before it can run.
   const queuedHere = queued > 0 && online && controls.online;
-  const pageLocked = activeJobs.some(job => job.kind === "SCRAPE");
+  const scrapes = useMemo(() => jobs.filter(job => job.kind === "SCRAPE"), [jobs]);
+  const pageLocked = scrapes.some(job => job.status === "LEASED" || (queuedHere && job.status === "QUEUED"));
   const active = activeJobs.at(0);
   const latestFinished = jobs.filter(stockJobFinished).sort((left, right) => (right.startedAt ?? "").localeCompare(left.startedAt ?? ""))[0];
   const phase = device?.activity.at(-1)?.text ?? "Connected and ready";
@@ -197,7 +199,8 @@ export function StockWorkerDashboard({ initial, jobs, readyCount, children, head
     </footer>
     </div>
     </div>
-    {pageLocked && <StockWorkerPageLock footer={footer} />}
+    <StockWorkerCompletion jobs={scrapes} canShow={canRefreshStockPage} blocked={pageLocked}
+      liveQueue={(current, dismiss) => <StockWorkerPageLock dismiss={dismiss} footer={footer} jobs={current} badge={badge} status={title} />} />
     {lifecycle.dialog}
   </StockDealerSelectionProvider></StockWorkerControlProvider>;
 }
