@@ -81,13 +81,15 @@ function unpublishBlock(listing: SyncListing | null) {
   if (listing.status === "SOLD" || listing.soldAt) return "sold-preserved";
   if (listing.status === "TAKEN_DOWN") return "manual-taken-down";
   if (listing.openRevision) return "pending-revision";
-  if (listing.featured) return "paid-feature";
   if (listing.status !== "LIVE") return "status-preserved";
   return null;
 }
 
 function absentAction(identity: SyncIdentity, patch: IdentityPatch, listings: SyncListing[]): PlanAction {
   const listing = listingById(listings, identity.listingId);
+  if (listing?.status === "EXPIRED" && listing.automaticallyExpired && !listing.openRevision && !listing.soldAt && !listing.previewPackId) {
+    return { kind: "unchanged", sourceIdentityKey: identity.sourceIdentityKey, listingId: listing.id };
+  }
   const block = unpublishBlock(listing);
   if (block) {
     return {

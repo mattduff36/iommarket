@@ -122,7 +122,7 @@ describe("dealer stock sync rules", () => {
     expect(twice.actions.some((action) => action.kind === "unpublish")).toBe(true);
   });
 
-  it("resets absence when the vehicle reappears and preserves sold, revisions, edits, and features", () => {
+  it("resets absence when the vehicle reappears and preserves sold listings, revisions and dealer edits", () => {
     const back = plan({ vehicles: [vehicle()] });
     expect(back.patches[0]?.absenceCount).toBe(0);
     expect(back.actions.some((action) => action.kind === "unpublish")).toBe(false);
@@ -139,11 +139,18 @@ describe("dealer stock sync rules", () => {
     const edited = plan({ vehicles: [vehicle({ pricePence: 900_000 })], listings: [listing({ price: 800_000 })] });
     expect(edited.actions).toContainEqual(expect.objectContaining({ kind: "conflict", reason: "dealer-edited" }));
 
+  });
+
+  it("requires the normal absence threshold for a featured live listing", () => {
+    const expired = plan({ listings: [listing({ featured: true, status: "EXPIRED", automaticallyExpired: true })] });
+    expect(expired.actions).toContainEqual(expect.objectContaining({ kind: "unchanged" }));
+    const first = plan({ listings: [listing({ featured: true })] });
+    expect(first.actions).toContainEqual(expect.objectContaining({ kind: "missing_once" }));
     const featured = plan({
       identities: [identity({ absenceCount: 1, lastAbsenceRunId: "run-0" })],
       listings: [listing({ featured: true })],
     });
-    expect(featured.actions).toContainEqual(expect.objectContaining({ reason: "paid-feature" }));
+    expect(featured.actions).toContainEqual(expect.objectContaining({ kind: "unpublish", absenceCount: 2 }));
   });
 
   it("records a field change only against the imported baseline and blocks a missing baseline", () => {
