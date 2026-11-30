@@ -58,6 +58,19 @@ describe("confirmed dealer public stock sources", () => {
     expect(result).toMatchObject({ pagesFetched: 2, advertisedCount: 2, paginationUncertain: false });
     expect((await vanMosselConnector.fetchList({ ...ctx, source: { ...ctx.source, maxPages: 1 }, fetchImpl })).paginationUncertain).toBe(true);
   });
+  it("uses Motor Mall's price order on every page and rejects short coverage", async () => {
+    const ctx = context("van-mossel-motor-mall");
+    let repeat = false;
+    const fetchImpl: typeof fetch = async input => {
+      const url = new URL(String(input));
+      expect(url.searchParams.get("sorting")).toBe("price");
+      const id = repeat ? "first" : url.searchParams.get("page") ?? "first";
+      return new Response(nuxtHtml({ amount: 2, vehicles: [{ ...listed, id, advertiser: { id: "VMV0495" } }] }));
+    };
+    expect(await vanMosselConnector.fetchList({ ...ctx, fetchImpl })).toMatchObject({ pagesFetched: 2, rawCount: 2, paginationUncertain: false });
+    repeat = true;
+    expect((await vanMosselConnector.fetchList({ ...ctx, fetchImpl })).paginationUncertain).toBe(true);
+  });
   it("parses used H&H stock and isolates its own gallery from recommendations", () => {
     const models = [{ title: "GB350", "brand:label": "Honda" }, { title: "CRF250 RALLY", "brand:label": "Honda" },
       { title: "890 DUKE R", "brand:label": "KTM" }, { title: "Neo's", "brand:label": "Yamaha" }];

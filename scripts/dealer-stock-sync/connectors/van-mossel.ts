@@ -60,7 +60,11 @@ async function fetchList(context: ConnectorContext): Promise<SourceListResult> {
   const sourceIds = new Set<string>();
   let pagesFetched = 0, advertisedCount: number | null = null, uncertain = false;
   for (let page = 1; page <= (context.source.maxPages ?? 30); page++) {
-    const html = await fetchPageHtml(`${startUrl}${page === 1 ? "" : `?page=${page}`}`, context.fetchImpl);
+    const pageUrl = new URL(startUrl);
+    // Motor Mall's default relevance order repeats vehicles across page boundaries.
+    if (context.dealer.key === "van-mossel-motor-mall") pageUrl.searchParams.set("sorting", "price");
+    if (page > 1) pageUrl.searchParams.set("page", String(page));
+    const html = await fetchPageHtml(pageUrl.href, context.fetchImpl);
     const batch = vanMosselStockPage(html);
     advertisedCount ??= batch.count;
     if (batch.count !== advertisedCount) uncertain = true;
