@@ -356,7 +356,7 @@ describe("dealer stock sync rules", () => {
     });
 
     const matched = plan({ vehicles: [vehicle({ availability: "sold" })] });
-    expect(matched.actions[0]).toMatchObject({ kind: "blocked", reason: "source-sold", listingId: "listing-1" });
+    expect(matched.actions[0]).toMatchObject({ kind: "unpublish", absenceCount: 0, reason: "source-sold", listingId: "listing-1" });
     expect(matched.patches[0]).toMatchObject({ absenceCount: 0, lastSeenRunId: "run-1", listingId: "listing-1" });
 
     const absent = plan({ vehicles: [] });

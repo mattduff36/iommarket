@@ -260,7 +260,7 @@ export async function applyFrozenPlan(input: {
         listingId: action.listingId,
         expectedRevision: action.lifecycleRevision,
         actorId: input.actorId,
-        notes: "Absent from two complete website stock scrapes.",
+        notes: action.reason === "source-sold" ? "Marked sold on the dealer website." : "Absent from two complete website stock scrapes.",
       });
     }
     if (action.kind === "create") {

@@ -148,7 +148,11 @@ function presentListingAction(
   if (listing.status === "TAKEN_DOWN") {
     return { action: hold("manual-taken-down", "other"), patch };
   }
-  if (vehicle.availability === "sold") return { action: hold("source-sold", "change"), patch };
+  if (vehicle.availability === "sold") {
+    if (unpublishBlock(listing)) return { action: hold("source-sold", "change"), patch };
+    return { action: { kind: "unpublish", reason: "source-sold", sourceIdentityKey: base.sourceIdentityKey,
+      listingId: listing.id, absenceCount: 0, lifecycleRevision: listing.lifecycleRevision }, patch };
+  }
   const changes = [
     vehicle.pricePence != null && vehicle.pricePence !== listing.price
       ? { field: "price" as const, before: listing.price, after: vehicle.pricePence }

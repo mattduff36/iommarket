@@ -25,7 +25,7 @@ const action = z.discriminatedUnion("kind", [
   base.extend({ kind: z.literal("conflict"), reason: z.string(), changes }),
   base.extend({ kind: z.literal("blocked"), reason: z.string() }),
   base.extend({ kind: z.literal("missing_once"), absenceCount: z.number() }),
-  base.extend({ kind: z.literal("unpublish"), absenceCount: z.number() }),
+  base.extend({ kind: z.literal("unpublish"), reason: z.literal("source-sold").optional(), absenceCount: z.number() }),
   base.extend({ kind: z.literal("unchanged") }),
 ]);
 const applyRecovery = z.object({

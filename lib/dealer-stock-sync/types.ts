@@ -151,6 +151,7 @@ export interface MissingPlanAction extends PlanBase {
 }
 
 export interface UnpublishPlanAction extends PlanBase {
+  reason?: "source-sold";
   kind: "unpublish";
   sourceIdentityKey: string;
   listingId: string;
