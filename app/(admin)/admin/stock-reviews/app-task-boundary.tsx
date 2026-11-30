@@ -39,6 +39,7 @@ function StandaloneStockAppTasks({ children }: { children: ReactNode }) {
   const connectedLaunch = devices.filter(row => row.launchId).sort((a, b) => (b.lastSeenAt ?? "").localeCompare(a.lastSeenAt ?? ""))[0]?.launchId;
   const lifecycle = useStockAppLifecycle(controls, connectedLaunch);
   const value = { ...controls, requestRun: snapshot?.ok ? lifecycle.requestRun : undefined,
+    requestResultRun: snapshot?.ok ? lifecycle.requestResultRun : undefined,
     pending: !snapshot || controls.pending || lifecycle.pending };
   return <StockWorkerControlProvider value={value}>
     {children}

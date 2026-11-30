@@ -1,3 +1,5 @@
+import { selectionParent } from "./selection-batches";
+import { loadSelectionBatchForApply } from "./selection-batch-store";
 import { dealerPlaceholderBytes } from "@/lib/images/dealer-placeholder-bytes";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
@@ -133,7 +135,9 @@ export async function runDesktopApplyStep(
     if (!report || report.id !== input.reportId || report.bindingId !== input.bindingId ||
         report.dealerId !== input.dealerId || report.fingerprint !== payload.fingerprint ||
         !plan || !Array.isArray(plan.actions)) throw new Error(SAFE_FAILURE);
-    const snapshot = await loadStockSyncSnapshot(input.dealerId, plan.actions as FingerprintSnapshot["actions"]);
+    const isBatch = Boolean(selectionParent(report.plan));
+    const actions = plan.actions as FingerprintSnapshot["actions"];
+    const snapshot = isBatch ? await loadSelectionBatchForApply(report, actions) : await loadStockSyncSnapshot(input.dealerId, actions);
     if (!snapshot || snapshot.dealer.id !== input.dealerId || snapshot.binding.id !== input.bindingId ||
         !snapshot.binding.verifiedAt) throw new Error(SAFE_FAILURE);
     const tasks = photoTasks(snapshot);
@@ -141,7 +145,7 @@ export async function runDesktopApplyStep(
     persisted = progress.photos.map(photo => photo.image);
     if (report.status !== "APPROVED" || !report.approvedById ||
         dealerSyncBlockReason({ ...snapshot.dealer, role: snapshot.dealer.role as "USER" | "DEALER" | "ADMIN" }) ||
-        !matchesStockFingerprint(snapshot, report.fingerprint)) throw new Error(SAFE_FAILURE);
+        (!isBatch && !matchesStockFingerprint(snapshot, report.fingerprint))) throw new Error(SAFE_FAILURE);
     const actor = await db.user.findUnique({
       where: { id: report.approvedById }, select: { role: true, disabledAt: true, deletedAt: true },
     });

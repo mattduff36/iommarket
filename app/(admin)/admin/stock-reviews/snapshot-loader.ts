@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { decorateStockDraftReports } from "@/lib/dealer-stock-sync/draft-handoff-store";
 import { decorateStockApplyRecovery } from "@/lib/dealer-stock-sync/apply-recovery-store";
+import { loadReviewBatchStatuses } from "@/lib/dealer-stock-sync/selection-batch-status";
 import { requireRole } from "@/lib/auth";
 import { loadResultHistory } from "@/lib/dealer-stock-sync/result-history-store";
 import { resolveDesktopGate } from "@/lib/dealer-stock-sync/desktop-config";
@@ -85,13 +86,17 @@ export async function loadStockReviewSnapshot() {
   const legacy = await loadHandoffReports([...outstanding, ...recentReports].map(report => report.id));
   const savedReports = [...recentReports, ...legacy];
   const enriched = await decorateStockApplyRecovery(await decorateStockDraftReports([...outstanding, ...savedReports]));
-  const historyEntries = await loadResultHistory(enriched, jobs);
+  const [historyEntries, batchStatuses] = await Promise.all([
+    loadResultHistory(enriched, jobs),
+    loadReviewBatchStatuses(enriched.map(report => report.plan)),
+  ]);
   const decorated = new Map(enriched.map(report => [report.id, report]));
   const serializeReport = (report: (typeof enriched)[number]) => ({ ...report, binding: { ...report.binding, dealer: scrapePageDealer(report.binding.dealer) }, createdAt: report.createdAt.toISOString() });
   return {
     outstanding: outstanding.map(report => serializeReport(decorated.get(report.id)!)), recentReports: savedReports.map(report => serializeReport(decorated.get(report.id)!)),
     jobs: jobs.map(job => ({ ...job, binding: { ...job.binding, dealer: scrapePageDealer(job.binding.dealer) }, createdAt: job.createdAt.toISOString(), startedAt: job.startedAt?.toISOString() ?? null })),
     profiles: profiles.map(profile => ({ ...scrapePageDealer(profile), stockSourceBinding: profile.stockSourceBinding ? { verifiedAt: profile.stockSourceBinding.verifiedAt?.toISOString() ?? null } : null, user: { disabledAt: profile.user.disabledAt?.toISOString() ?? null } })),
+    ...(batchStatuses.size ? { batchStatuses: Object.fromEntries(batchStatuses) } : {}),
     dashboard, historyEntries, desktopEnabled: resolveDesktopGate(process.env).ok, now: Date.now(),
   };
 }

@@ -1,5 +1,5 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useStockReviewLayout } from "./use-review-layout";
 import type { StockReviewSnapshot } from "./snapshot-loader";
 import { isStockReviewSnapshot } from "./snapshot-validation";
@@ -22,6 +22,7 @@ import { DownloadStockWorker } from "./download-worker";
 import { StockWorkerDashboard } from "./worker-dashboard";
 import type { DesktopEnvironment } from "@/lib/dealer-stock-sync/desktop-config";
 import { stockReviewListingCount } from "./worker-review-summary";
+import { readQueuedReviewBatches, readSelectionKeys } from "@/lib/dealer-stock-sync/selection-batches";
 import { StockSyncReviewPanel } from "../dealers/[dealerId]/stock-sync/review-panel";
 
 function actionsOf(plan: unknown, key: "actions" | "pendingReviewActions" = "actions"): PlanAction[] {
@@ -119,7 +120,7 @@ function dealerGroups(outstanding: ReportRow[], recentReports: ReportRow[], jobs
   return [...groups.values()].sort((left, right) => left.name.localeCompare(right.name));
 }
 
-function ReportCard({ report, open, onToggle, detail }: { report: ReportRow; open: boolean; onToggle: () => void; detail?: ReactNode }) {
+function ReportCard({ report, progress, open, onToggle, detail }: { report: ReportRow; progress?: string; open: boolean; onToggle: () => void; detail?: ReactNode }) {
   const allActions = [...actionsOf(report.plan), ...actionsOf(report.plan, "pendingReviewActions")];
   const actions = allActions.filter(action => !isSoldStockReviewAction(action));
   const visibleCount = Math.max(0, report.inventoryCount - allActions.filter(isSoldStockReviewAction).length);
@@ -129,7 +130,7 @@ function ReportCard({ report, open, onToggle, detail }: { report: ReportRow; ope
   const handoffs = actions.filter(action => action.stockDraft).length;
   const removals = removalLabel(report.status, actions);
   const processingOutcome = report.status === "APPROVED" ? stockApplyOutcome(report.applyRecovery) : null;
-  const outcome = processingOutcome ?? reportOutcome(report.status, actions);
+  const outcome = processingOutcome ?? (progress && !needsReview(actions) ? "Approval in progress" : reportOutcome(report.status, actions));
   const badgeStatus = outcome === "No change" ? "no_change" : processingOutcome
     ? report.applyRecovery?.activeJob?.status ?? report.applyRecovery?.attempt?.status ?? report.status : report.status;
   const when = new Date(report.createdAt).toLocaleString("en-GB", { timeZone: "Europe/London" });
@@ -141,6 +142,7 @@ function ReportCard({ report, open, onToggle, detail }: { report: ReportRow; ope
       <p className="text-text-secondary">
         {actionable} actionable · {blocked} blocked{handoffs ? ` · ${handoffs} tracked drafts` : ""}{removals ? ` · ${removals}` : ""}
       </p>
+      {progress && <p className="text-text-primary">{progress}</p>}
       <time className="block text-xs text-text-tertiary" dateTime={new Date(report.createdAt).toISOString()}>{when}</time>
       {outcome === "No change" ? <p className="text-text-secondary">Nothing to approve. Listings were not changed.</p> : null}
       {report.status === "APPROVED" ? <p className="text-text-secondary">{report.applyRecovery?.retryable ? "Open this review to retry the approved changes or run a fresh check." : report.applyRecovery?.activeJob ? "This dealer has a stock task queued or processing." : "Open this review to check processing status or run a fresh check."}</p> : null}
@@ -176,18 +178,42 @@ export function StockReviewsClient({ initial, query, pairing, offlineStatus, ora
   const reports = [...outstanding, ...recentReports];
   const reportsById = new Map(reports.map(report => [report.id, report]));
   const reportsByRun = new Map(reports.map(report => [report.scrapeRunId, report]));
-  const dealers = dealerGroups(outstanding, recentReports, jobs);
+  // A partial approval has its own report and job for execution. Its parent
+  // already renders the selected vehicles and their live processing state.
+  const parentByResult = new Map<string, string>();
+  const progressByReport = new Map<string, string>();
+  for (const report of reports) {
+    let queued = 0;
+    let processing = 0;
+    for (const batch of readQueuedReviewBatches(report.plan)) {
+      const status = snapshot.batchStatuses?.[batch.reportId];
+      if (status !== "QUEUED" && status !== "LEASED") continue;
+      if (status === "QUEUED") queued += batch.actions.length;
+      else processing += batch.actions.length;
+      parentByResult.set(batch.reportId, report.id);
+      parentByResult.set(batch.jobId, report.id);
+    }
+    const progress = [queued && `${queued} queued`, processing && `${processing} processing`].filter(Boolean).join(", ");
+    if (progress) progressByReport.set(report.id, progress);
+  }
+  for (const job of jobs) {
+    if (job.kind === "APPLY" && (job.status === "QUEUED" || job.status === "LEASED") && job.reportId && reportsById.has(job.reportId)) {
+      parentByResult.set(job.id, parentByResult.get(job.reportId) ?? job.reportId);
+    }
+  }
+  const dealers = dealerGroups(outstanding.filter(report => !parentByResult.has(report.id)),
+    recentReports.filter(report => !parentByResult.has(report.id)), jobs.filter(job => !parentByResult.has(job.id)));
   const linkedId = typeof query.report === "string" ? query.report.replace(/^job:/, "") : undefined;
-  const linkedState = historyEntries.find(entry => entry.id === linkedId)?.state;
+  const linkedState = historyEntries.find(entry => entry.id === (linkedId && (parentByResult.get(linkedId) ?? linkedId)))?.state;
   const historyView: ResultHistoryState = query.history === "archived" || query.history === "deleted" ? query.history : linkedState ?? "active";
   const visibleJobs = dealers.flatMap(dealer => dealer.jobs);
   const visibleJobIds = new Set(visibleJobs.map(job => job.id));
-  const shownHistory = historyEntries.filter(entry => entry.kind === "report" || visibleJobIds.has(entry.id));
+  const shownHistory = historyEntries.filter(entry => !parentByResult.has(entry.id) && (entry.kind === "report" || visibleJobIds.has(entry.id)));
 
   const liveJobs = jobs.map(job => {
     const reportId = job.reportId ?? job.report?.id;
     const report = reportId ? reportsById.get(reportId) : job.kind === "SCRAPE" ? reportsByRun.get(job.id) : undefined;
-    const entry = shownHistory.find(entry => entry.kind === "report" && entry.id === report?.id)
+    const entry = shownHistory.find(entry => entry.kind === "report" && entry.id === (parentByResult.get(job.id) ?? report?.id))
       ?? shownHistory.find(entry => entry.kind === "job" && entry.id === job.id);
     const resultId = entry?.kind === "job" ? `job:${entry.id}` : entry?.id;
     return {
@@ -198,16 +224,18 @@ export function StockReviewsClient({ initial, query, pairing, offlineStatus, ora
       startedAt: job.startedAt,
     };
   });
-  const { wide, selectedId, toggle } = useStockReviewLayout(typeof query.report === "string" ? query.report : null, historyView);
+  const { wide, selectedId, toggle } = useStockReviewLayout(typeof query.report === "string" ? parentByResult.get(linkedId!) ?? query.report : null, historyView);
   const selectedJob = visibleJobs.find(job => `job:${job.id}` === selectedId && historyEntries.some(entry => entry.id === job.id && entry.state === historyView));
   const selectedReport = [...outstanding, ...recentReports].find(report => report.id === (selectedJob ? selectedJob.reportId ?? selectedJob.report?.id ?? reportsByRun.get(selectedJob.id)?.id : selectedId) && historyEntries.some(entry => entry.id === report.id && entry.state === historyView));
   const selectedResult = selectedJob ?? selectedReport;
-  const [chosen, setChosen] = useState<{ key: string; indexes: number[] }>({ key: "", indexes: [] });
-  const selectionKey = selectedReport ? `${selectedReport.id}:${selectedReport.fingerprint}` : "";
+  const selectedActions = actionsOf(selectedReport?.plan);
   const detail = selectedResult ? <section id="stock-review-detail" tabIndex={-1} aria-label={`${selectedResult.binding.dealer.name} stock review`} className="flex h-[min(80dvh,calc(100cqh-4rem))] min-h-0 flex-col gap-4 scroll-mt-6">
     <div className="flex shrink-0 items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-widest text-neon-blue-400">Stock review</p><h2 className="text-xl font-semibold text-text-primary">{selectedResult.binding.dealer.name}</h2></div><button type="button" onClick={() => { toggle(selectedId!); document.getElementById(`review-toggle-${selectedId}`)?.focus(); }} className="min-h-11 rounded-md border border-border px-3 text-sm">Close review</button></div>
     {selectedJob && <div className="space-y-2 rounded-lg border border-border p-4 text-sm"><p className="font-semibold">{jobOutcome(selectedJob)}</p>{selectedJob.error && <ReportableError as="p" className="text-text-error">{selectedJob.error}</ReportableError>}{!selectedReport && <p>No saved review is available for this task yet. Check processing status above, or run a fresh check after a failure.</p>}</div>}
-    {selectedReport && <StockSyncReviewPanel embedded capturedAt={selectedReport.createdAt} key={selectionKey} reportId={selectedReport.id} status={selectedReport.status} fingerprint={selectedReport.fingerprint} failureReason={selectedReport.failureReason} applyRecovery={selectedReport.applyRecovery} actions={actionsOf(selectedReport.plan)} pendingActions={actionsOf(selectedReport.plan, "pendingReviewActions")} selection={{ indexes: chosen.key === selectionKey ? chosen.indexes : [], setIndexes: indexes => setChosen({ key: selectionKey, indexes }) }} />}
+    {selectedReport && <StockSyncReviewPanel embedded capturedAt={selectedReport.createdAt} key={selectedReport.id} reportId={selectedReport.id} dealerId={selectedReport.dealerId} status={selectedReport.status} fingerprint={selectedReport.fingerprint} failureReason={selectedReport.failureReason} applyRecovery={selectedReport.applyRecovery} actions={selectedActions}
+      selectionKeys={readSelectionKeys(selectedReport.plan, selectedReport.fingerprint, selectedActions.length)}
+      queuedReviewBatches={readQueuedReviewBatches(selectedReport.plan).map(batch => ({ ...batch, status: snapshot.batchStatuses?.[batch.reportId] }))}
+      pendingActions={actionsOf(selectedReport.plan, "pendingReviewActions")} />}
   </section> : null;
   const readyCount = outstanding.filter(report => report.status === "PENDING_REVIEW" && needsReview(actionsOf(report.plan).filter(action => !isSoldStockReviewAction(action)))).length;
 
@@ -240,7 +268,7 @@ export function StockReviewsClient({ initial, query, pairing, offlineStatus, ora
             {dealer.outstanding.length > 0 ? (
               <ul className="space-y-2">
                 {dealer.outstanding.map((report) => (
-                  <StockResultVisibility key={report.id} ids={[report.id]}><ReportCard report={report} open={selectedId === report.id} onToggle={() => toggle(report.id)} detail={!wide && selectedId === report.id ? detail : undefined} /></StockResultVisibility>
+                  <StockResultVisibility key={report.id} ids={[report.id]}><ReportCard report={report} progress={progressByReport.get(report.id)} open={selectedId === report.id} onToggle={() => toggle(report.id)} detail={!wide && selectedId === report.id ? detail : undefined} /></StockResultVisibility>
                 ))}
               </ul>
             ) : null}
@@ -248,7 +276,7 @@ export function StockReviewsClient({ initial, query, pairing, offlineStatus, ora
               <StockResultVisibility ids={[...dealer.recentReports.map(report => report.id), ...dealer.jobs.map(job => job.id)]}><div className="space-y-2">
                 <ul className="space-y-2">
                   {dealer.recentReports.map((report) => (
-                    <StockResultVisibility key={report.id} ids={[report.id]}><ReportCard report={report} open={selectedId === report.id} onToggle={() => toggle(report.id)} detail={!wide && selectedId === report.id ? detail : undefined} /></StockResultVisibility>
+                    <StockResultVisibility key={report.id} ids={[report.id]}><ReportCard report={report} progress={progressByReport.get(report.id)} open={selectedId === report.id} onToggle={() => toggle(report.id)} detail={!wide && selectedId === report.id ? detail : undefined} /></StockResultVisibility>
                   ))}
                   {dealer.jobs.map((job) => (
                     <StockResultVisibility key={job.id} ids={[job.id]}><li id={`stock-review-result-job:${job.id}`} className="relative isolate rounded-md border border-border px-4 py-3 text-sm">

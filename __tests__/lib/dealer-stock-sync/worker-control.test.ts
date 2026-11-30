@@ -116,7 +116,7 @@ describe("worker presence and control", () => {
   it("delivers only an explicitly scoped, owned Preview VM task to its paired instance", async () => {
     const { deps, now } = harness();
     const session = await issue(deps.desktop, "Oracle Stock Update VM", "1.1.15-linux.1");
-    const beat = () => handleWorkerHeartbeat(deps, {body: heartbeatBody(now()), authorization: session.authorization});
+    const beat = (state = "connected", acknowledgedCommandId: string | null = null) => handleWorkerHeartbeat(deps, {body: heartbeatBody(now(), {state, acknowledgedCommandId}), authorization: session.authorization});
     await beat();
     const ids = ["cjob000000000000000000001"];
     const command = { action: "start", deviceId: session.deviceId, instanceId: INSTANCE_A };
@@ -126,7 +126,21 @@ describe("worker presence and control", () => {
     deps.jobsOwned = async (admin, scope) => admin === ADMIN_A && scope[0] === ids[0];
     expect(await commandWorkerDevice(deps,{...browser({...command,jobIds:ids}),adminId:ADMIN_B})).toMatchObject({ok:false,error:"forbidden"});
     expect(await commandWorkerDevice(deps,browser({...command,jobIds:ids}))).toMatchObject({ok:true});
-    expect(await beat()).toMatchObject({ok:true,body:{command:{instanceId:INSTANCE_A,action:"start",jobIds:ids}}});
+    const first = await beat();
+    expect(first).toMatchObject({ok:true,body:{command:{instanceId:INSTANCE_A,action:"start",jobIds:ids}}});
+    if (!first.ok || !first.body.command) throw new Error("Missing command");
+    const firstId = first.body.command.id;
+    const nextIds = ["cjob000000000000000000002"];
+    deps.jobsOwned = async (admin, scope) => admin === ADMIN_A && scope[0] === nextIds[0];
+    const second = await commandWorkerDevice(deps, browser({ ...command, jobIds: nextIds }));
+    expect(second.ok).toBe(true);
+    expect(await beat()).toMatchObject({ body: { command: { id: firstId } } });
+    expect(await beat("running", firstId)).toMatchObject({ body: { command: null } });
+    expect(await beat("running", firstId)).toMatchObject({ body: { command: null } });
+    expect(await beat("stopped", firstId)).toMatchObject({ body: { command: { jobIds: nextIds } } });
+    if (!second.ok) throw new Error("Missing second command");
+    expect(await beat("running", second.command.id)).toMatchObject({ body: { command: null } });
+    expect(await beat("stopped", second.command.id)).toMatchObject({ body: { command: null } });
   });
   it("authenticates every heartbeat, maps safe activity, and keeps commands on one live instance", async () => {
     const { deps, advance, now } = harness();
@@ -343,11 +357,12 @@ describe("worker presence and control", () => {
       workerControlKeys("preview", ADMIN_A, deviceId).presence,
       workerControlKeys("preview", ADMIN_A, deviceId).command,
       `${workerControlKeys("preview", ADMIN_A, deviceId).presence}:closed:${INSTANCE_A}`,
+      `${workerControlKeys("preview", ADMIN_A, deviceId).command}:starts`,
     ]);
     expect(calls[0]?.keys[0]).not.toBe(calls[0]?.keys[1]);
     expect(calls[0]?.args[1]).toBe(String(WORKER_PRESENCE_TTL_SECONDS));
     expect(calls[1]?.args[4]).toBe(String(WORKER_COMMAND_TTL_SECONDS));
-    expect(workerControlScripts.heartbeat.indexOf("command.id == ack")).toBeLessThan(workerControlScripts.heartbeat.indexOf("DEL"));
+    expect(workerControlScripts.heartbeat.indexOf("command.id == ack")).toBeLessThan(workerControlScripts.heartbeat.indexOf("DEL', KEYS[2]"));
     expect(workerControlScripts.heartbeat).not.toContain("SET', KEYS[2]");
     expect(workerControlScripts.command).toContain("SET', KEYS[2]");
     const current: WorkerCommandRecord = { id: "33333333-3333-4333-8333-333333333333", instanceId: INSTANCE_A, action: "start" };

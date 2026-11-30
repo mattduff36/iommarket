@@ -199,6 +199,7 @@ export async function applyFrozenPlan(input: {
   client: ApplyWriter;
   snapshot: FingerprintSnapshot;
   storedFingerprint: string;
+  stockFingerprint?: string;
   reportId: string;
   reportStatus: string;
   actorId: string;
@@ -216,7 +217,7 @@ export async function applyFrozenPlan(input: {
     deletedAt: input.snapshot.dealer.deletedAt,
   });
   if (block) throw new StalePlanError("The dealer account can no longer be synced.");
-  if (!matchesStockFingerprint(input.snapshot, input.storedFingerprint)) throw new StalePlanError();
+  if (!matchesStockFingerprint(input.snapshot, input.stockFingerprint ?? input.storedFingerprint)) throw new StalePlanError();
   const creates = input.snapshot.actions.filter((action) => action.kind === "create");
   if (creates.some(action => soldListingForNewVehicle(action, input.snapshot.listings))) {
     throw new StalePlanError("Sold stock is protected. Generate a fresh review plan.");

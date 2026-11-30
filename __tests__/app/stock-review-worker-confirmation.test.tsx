@@ -12,6 +12,7 @@ vi.mock("@/app/(admin)/admin/stock-reviews/launch-actions", () => ({ launchStock
 vi.mock("@/app/(admin)/admin/stock-reviews/app-launch-navigation", () => ({ openStockUpdateProtocol: mocks.navigate }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 import { StockReviewSelectionControls } from "@/app/(admin)/admin/dealers/[dealerId]/stock-sync/review-selection-controls";
+import { StockSyncReviewPanel } from "@/app/(admin)/admin/dealers/[dealerId]/stock-sync/review-panel";
 import { StockApplyRecoveryControls } from "@/app/(admin)/admin/dealers/[dealerId]/stock-sync/recovery-controls";
 import { useStockAppLifecycle } from "@/app/(admin)/admin/stock-reviews/app-lifecycle";
 import { StockWorkerControlProvider, type StockWorkerControl } from "@/app/(admin)/admin/stock-reviews/worker-context";
@@ -47,7 +48,27 @@ it("shows offline removal confirmation before queueing, supports cancellation an
   fireEvent.click(screen.getByRole("button", { name: "Approve selected removals" }));
   fireEvent.click(await screen.findByRole("button", { name: "Start app and continue" }));
   await waitFor(() => expect(mocks.launch).toHaveBeenCalledExactlyOnceWith({ mode: "task", jobIds: ["apply-job"] }));
-  expect(mocks.submit).toHaveBeenCalledExactlyOnceWith({ reportId: "report", fingerprint: "a".repeat(64), operation: "remove", actionIndexes: [0] });
+  expect(mocks.submit).toHaveBeenCalledExactlyOnceWith({ reportId: "report", fingerprint: "a".repeat(64), operation: "remove", actionIndexes: [0], selectionKeys: ["a".repeat(64) + ":0"] });
+});
+it("replaces a stale result with a fresh check for exactly its dealer", async () => {
+  const requestRun = vi.fn(async (task: () => Promise<string[]>) => { await task(); });
+  const requestResultRun = vi.fn(async (task: () => Promise<string[]>) => { await task(); });
+  mocks.submit.mockResolvedValue({ error: "This report is no longer current.", staleReport: true });
+  const actions: PlanAction[] = [{ kind: "update", listingId: "id", sourceIdentityKey: "source", displayTitle: "Car", changes: [], lifecycleRevision: 1, photoRevision: 0, featured: false }];
+  render(<StockWorkerControlProvider value={{ online: true, requestRun, requestResultRun } as unknown as StockWorkerControl}>
+    <StockSyncReviewPanel dealerId="dealer-a" reportId="outdated" status="PENDING_REVIEW" fingerprint={"a".repeat(64)}
+      failureReason={null} actions={actions} />
+  </StockWorkerControlProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Approve all eligible (1)" }));
+  const fresh = await screen.findByRole("button", { name: "Run fresh dealer check" });
+  expect(screen.getByText(/did not remove any listings/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Approve all eligible (1)" })).toBeNull();
+  expect(mocks.scrape).not.toHaveBeenCalled();
+  fireEvent.click(fresh);
+  await waitFor(() => expect(mocks.scrape).toHaveBeenCalledExactlyOnceWith({ dealerId: "dealer-a" }));
+  expect(requestRun).toHaveBeenCalledTimes(1);
+  expect(requestResultRun).toHaveBeenCalledTimes(1);
+  expect(await screen.findByRole("button", { name: "Fresh dealer check queued" })).toBeDisabled();
 });
 it("shows offline recovery confirmation before requesting a fresh check", async () => {
   render(<Harness recovery />);

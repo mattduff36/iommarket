@@ -98,6 +98,22 @@ export function useStockAppLifecycle(controls: StockWorkerControl, connectedLaun
     if (current.current.online) { await execute(task, false); return; }
     await new Promise<void>(resolve => setConfirmation({ task, resolve }));
   };
+  // Result forms own their row locks. Saving one selection must not serialize
+  // submissions to other rows behind a worker acknowledgement.
+  const requestResultRun: StockAppRun = async task => {
+    const worker = current.current;
+    if (!worker.online) return requestRun(task);
+    if (worker.stopping || (worker.pendingCommand && worker.pendingCommand.action !== "start")) return;
+    try {
+      const ids = await task();
+      if (!ids.length || (!worker.scopedVm && worker.running)) return;
+      const outcome = worker.scopedVm ? await worker.dispatch("start", worker.target, ids)
+        : await worker.dispatch("start", worker.target);
+      if (mounted.current && outcome !== "ok") setMessage("The selection was queued. Check the worker connection before starting queued work.");
+    } catch {
+      if (mounted.current) setMessage("Check the saved selection status before trying again.");
+    }
+  };
   function cancel() {
     confirmationRef.current?.resolve();
     confirmationRef.current = null;
@@ -141,5 +157,5 @@ export function useStockAppLifecycle(controls: StockWorkerControl, connectedLaun
     </DialogContent>
   </Dialog>;
   const launchFallback = launchUrl ? <button type="button" className="min-h-11 rounded-md border border-neon-blue-400 px-4 text-sm text-neon-blue-400" onClick={() => openStockUpdateProtocol(launchUrl)}>Open app if it did not start</button> : null;
-  return { requestRun, open, pending: pending || launchId !== null, message, dialog, launchFallback, launchFailed };
+  return { requestRun, requestResultRun, open, pending: pending || launchId !== null, message, dialog, launchFallback, launchFailed };
 }

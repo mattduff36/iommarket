@@ -33,7 +33,7 @@ describe("Stock Reviews live worker", () => {
   expect(next.map(event => event.sequence)).toEqual([1, 2, 3]);
   expect(screen.getByRole("contentinfo", { name: "Stock Updater" }).querySelector('p[title="Newest arrival"]')).toHaveTextContent("Newest arrival");
  });
- it.each(["running", "waiting", "stopping"] as const)("locks the whole page for %s while retaining the footer and live updates", async state => {
+ it.each(["running", "waiting", "stopping"] as const)("keeps the page interactive for a worker reporting %s without a scrape while retaining the footer and live updates", async state => {
   const initial = { ...connected(), devices: connected().devices.map(device => ({ ...device, state })) };
   const navigation = document.createElement("nav");
   navigation.innerHTML = '<button>Global navigation</button>';
@@ -42,10 +42,10 @@ describe("Stock Reviews live worker", () => {
   document.body.append(navigation);
   const ui = (text: string) => <StockWorkerDashboard initial={initial} initialNow={Date.now()} jobs={[]} readyCount={0}><p>{text}</p></StockWorkerDashboard>;
   const view = render(ui("Live result one"));
-  expect(navigation).toHaveAttribute("inert");
-  expect(document.querySelector("[data-stock-worker-content]")).toHaveAttribute("inert");
+  expect(navigation).not.toHaveAttribute("inert");
+  expect(document.querySelector("[data-stock-worker-content]")).not.toHaveAttribute("inert");
   fireEvent.click(screen.getByText("Global navigation"));
-  expect(navigate).not.toHaveBeenCalled();
+  expect(navigate).toHaveBeenCalledOnce();
   const dock = screen.getByRole("contentinfo", { name: "Stock Updater" });
   expect(dock.closest("[inert]")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Show activity" }));
@@ -60,33 +60,21 @@ describe("Stock Reviews live worker", () => {
   expect(document.querySelector("[data-stock-worker-backdrop]")).toBeNull();
   navigation.remove();
  });
- it.each(["stopped", "error", "connected"] as const)("retains a managed lock across connection loss, then releases on explicit %s", async state => {
-  const active = { ...connected(), devices: connected().devices.map(device => ({ ...device, state: "running" as const })) };
-  const ui = (initial: WorkerDashboardResult, connectionLost: boolean) => <StockWorkerDashboard initial={initial} initialNow={Date.now()} managedSnapshot connectionLost={connectionLost} jobs={[]} readyCount={0} />;
-  const view = render(ui(active, false));
-  expect(document.querySelector("[data-stock-worker-backdrop]")).toBeInTheDocument();
-  view.rerender(ui(active, true));
-  await act(async () => { await vi.advanceTimersByTimeAsync(40_000); });
-  expect(document.querySelector("[data-stock-worker-backdrop]")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Show activity" })).toBeEnabled();
-  view.rerender(ui({ ...active, devices: active.devices.map(device => ({ ...device, state, lastSeenAt: new Date().toISOString() })) }, true));
-  expect(document.querySelector("[data-stock-worker-backdrop]")).toBeNull();
- });
- it("keeps a leased-job dock visible offline and defers completion until both worker and jobs end", async () => {
+ it("retains the lock for a leased scrape offline and unlocks at its terminal status", async () => {
   const initial = { ...connected(), devices: connected().devices.map(device => ({ ...device, state: "waiting" as const })) };
   const job = { id: "scan", dealerName: "Island Motors", kind: "SCRAPE", status: "LEASED", startedAt: null };
   const view = render(<StockWorkerDashboard initial={initial} managedSnapshot jobs={[job]} readyCount={0} />);
   view.rerender(<StockWorkerDashboard initial={initial} managedSnapshot jobs={[{ ...job, status: "SUCCEEDED" }]} readyCount={0} />);
   await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(document.querySelector("[data-stock-worker-backdrop]")).toBeInTheDocument();
+  expect(document.querySelector("[data-stock-worker-backdrop]")).toBeNull();
   view.rerender(<StockWorkerDashboard initial={{ ok: true, devices: [] }} managedSnapshot jobs={[job]} readyCount={0} />);
   expect(screen.getByRole("contentinfo", { name: "Stock Updater" })).toBeVisible();
   expect(document.querySelector("[data-stock-worker-backdrop]")).toBeInTheDocument();
   view.rerender(<StockWorkerDashboard initial={{ ok: true, devices: [] }} managedSnapshot jobs={[{ ...job, status: "SUCCEEDED" }]} readyCount={0} />);
   await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
-  expect(document.querySelector("[data-stock-worker-backdrop]")).toBeInTheDocument();
-  expect(screen.getByRole("dialog", { name: "Stock Updater run finished" })).toBeInTheDocument();
+  expect(document.querySelector("[data-stock-worker-backdrop]")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
  });
  it("hides offline controls while keeping saved reviews and restores controls on connection", async () => {
   const offline = { ok: true as const, devices: connected().devices.map(device => ({ ...device, online: false })) };
@@ -122,41 +110,15 @@ describe("Stock Reviews live worker", () => {
   expect(document.querySelector("[data-stock-worker-backdrop]")).toBeNull();
   expect(document.querySelector("[data-stock-worker-content]")).not.toHaveAttribute("inert");
  });
- it("keeps the queue mounted through worker shutdown, then focuses Done and links each saved outcome", () => {
-  const initial = connected();
-  const jobs = [
-    { id: "a", dealerName: "Dealer A", kind: "SCRAPE", status: "LEASED", startedAt: null },
-    { id: "b", dealerName: "Dealer B", kind: "SCRAPE", status: "QUEUED", startedAt: null },
-  ];
-  const outcomes = jobs.map((job, index) => ({ ...job, status: index ? "FAILED" : "SUCCEEDED", resultHref: index ? "?history=active&job=b" : "?history=archived&report=a" }));
-  const running = { ...initial, devices: initial.devices.map(device => ({ ...device, state: "running" as const })) };
-  const ui = (snapshot: WorkerDashboardResult, rows: typeof jobs) => <StockWorkerDashboard initial={snapshot} initialNow={Date.now()} managedSnapshot jobs={rows} readyCount={0} />;
-  const view = render(ui(running, jobs));
-  const surface = screen.getByRole("region", { name: "Live dealer queue" });
-  view.rerender(ui(running, outcomes));
-  view.rerender(ui(initial, outcomes));
-  expect(screen.getByRole("dialog")).toBe(surface);
-  expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
-  expect(screen.getByRole("link", { name: "Open Dealer A result" })).toHaveAttribute("href", outcomes[0].resultHref);
-  expect(screen.getByRole("link", { name: "Open Dealer B result" })).toHaveAttribute("href", outcomes[1].resultHref);
-  fireEvent.keyDown(screen.getByRole("button", { name: "Done" }), { key: "Escape" });
+ it.each(["QUEUED", "LEASED", "SUCCEEDED", "FAILED"])("keeps results interactive during and after APPLY %s", status => {
+  const job = { id: "apply", kind: "APPLY", dealerName: "Dealer A", status, startedAt: null };
+  render(<StockWorkerDashboard initial={connected()} initialNow={Date.now()} jobs={[job]} readyCount={0} />);
+  expect(document.querySelector("[data-stock-worker-backdrop]")).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show activity" }));
+  expect(within(screen.getByRole("list", {name:"Stock jobs"})).getByRole("listitem")).toHaveTextContent("Dealer A");
  });
- it("announces a completed scan once and keeps its finished state visible", async () => {
-  const job = { id: "scan", dealerName: "Island Motors", kind: "SCRAPE", status: "LEASED", startedAt: new Date().toISOString() };
-  const ui = (status: string) => <StockWorkerDashboard dealers={[{ id: "dealer", name: "Island Motors" }]} initial={connected()} jobs={[{...job, status, reportStatus: status === "SUCCEEDED" ? "PENDING_REVIEW" : null}]} readyCount={1} />;
-  const view = render(ui("LEASED"));
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  view.rerender(ui("SUCCEEDED"));
-  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
-  expect(screen.getByRole("dialog", { name: "Stock Updater run finished" })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  view.rerender(ui("SUCCEEDED"));
-  await tick();
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(screen.getByRole("contentinfo", { name: "Stock Updater" })).toHaveTextContent("Success");
- });
- it.each([0, 1, 3])("keeps the footer and modal summary consistent for %i review listings", async reviewListingCount => {
+ it.each([0, 1, 3])("shows the footer summary for %i review listings", async reviewListingCount => {
   const base = { id: "scan", dealerName: "Island Motors", kind: "SCRAPE", status: "LEASED", startedAt: null, reportStatus: "PENDING_REVIEW", reviewListingCount };
   const initial = connected();
   const ui = (status: string) => <StockWorkerDashboard initial={initial} initialNow={Date.now()} managedSnapshot jobs={[{ ...base, status }]} readyCount={0} />;
@@ -166,19 +128,7 @@ describe("Stock Reviews live worker", () => {
   await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
   const suffix = reviewListingCount === 0 ? "no new changes" : `${reviewListingCount} ${reviewListingCount === 1 ? "listing" : "listings"} for review`;
   expect(within(footer).getByText(`Island Motors: Success - ${suffix}`)).toBeInTheDocument();
-  expect(within(screen.getByRole("dialog")).getByRole("listitem")).toHaveTextContent(`Success - ${suffix}`);
- });
- it("does not announce old history, and defers new failure notices while editing", async () => {
-  const old = { id: "old", dealerName: "Old dealer", kind: "APPLY", status: "SUCCEEDED", reportStatus: "APPLIED", startedAt: null };
-  const ui = (extra: typeof old[]) => <StockWorkerDashboard dealers={[{ id: "dealer", name: "Island Motors" }]} initial={connected()} jobs={[old,...extra]} readyCount={0} />;
-  const view = render(ui([]));
-  await tick(); expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  const editor = document.createElement("div"); editor.dataset.stockReviewEditing = "true"; document.body.append(editor);
-  view.rerender(ui([{...old,id:"new",status:"FAILED",reportStatus:"APPROVED"}]));
-  await tick(); expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  editor.remove();
-  await tick();
-  expect(screen.getByRole("dialog", { name: "Stock Updater run finished" })).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).toBeNull();
  });
  it("shows a pending command until the request resolves and prevents repeat submissions", async () => {
   let finish!: (value: { ok: true }) => void;

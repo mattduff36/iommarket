@@ -1,4 +1,6 @@
 import type { uploadPreviewPackImages, PreviewUploadedImage } from "../../lib/preview-packs/upload";
+import { selectionParent, selectionStockFingerprint } from "../../lib/dealer-stock-sync/selection-batches";
+import { completeSelectionBatch, loadSelectionBatchForApply } from "../../lib/dealer-stock-sync/selection-batch-store";
 import { calculateExpiryDate } from "../../lib/listing-status";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -279,8 +281,9 @@ async function applyJob(
   const payload = job.payload as { fingerprint?: string };
   if (payload.fingerprint !== report.fingerprint) throw new Error("Stale stock sync plan");
   const actions = (report.plan as { actions?: FingerprintSnapshot["actions"] }).actions ?? [];
-  const snapshot = await loadStockSyncSnapshot(job.dealerId, actions);
-  if (!snapshot || !matchesStockFingerprint(snapshot, report.fingerprint)) throw new Error("Stale stock sync plan");
+  const isBatch = Boolean(selectionParent(report.plan));
+  const snapshot = isBatch ? await loadSelectionBatchForApply(report, actions) : await loadStockSyncSnapshot(job.dealerId, actions);
+  if (!snapshot || (!isBatch && !matchesStockFingerprint(snapshot, report.fingerprint))) throw new Error("Stale stock sync plan");
   const { prepareStockImages, cleanupStockImages } = await import("./stock-images");
   const cleanup = cleanupPreparedImages ?? cleanupStockImages;
   const staged = await prepareStockImages(snapshot, job.id, upload, cleanup);
@@ -297,12 +300,13 @@ async function applyJob(
       const { claimManagedImportsForAttachment } = await import("../../lib/media/managed-import");
       await claimManagedImportsForAttachment(tx, staged.uploaded);
       await applyFrozenPlan({ client: tx as unknown as ApplyWriter, snapshot: fresh,
-        storedFingerprint: report.fingerprint, reportId: report.id, reportStatus: freshReport.status,
+        storedFingerprint: report.fingerprint, stockFingerprint: selectionStockFingerprint(freshReport.plan, report.fingerprint), reportId: report.id, reportStatus: freshReport.status,
         actorId: report.approvedById!, jobId: job.id, now: new Date(), stagedImages: staged.images,
         takeDown: (request) => takeDownManagedListing(tx, request),
       });
       const { completeStockReviewSelection } = await import("../../lib/dealer-stock-sync/selection-completion");
       await completeStockReviewSelection(tx, freshReport);
+      await completeSelectionBatch(tx, freshReport, fresh);
     }, guard, transactionTimeoutMs);
   } catch (error) {
     await cleanup(staged.uploaded);

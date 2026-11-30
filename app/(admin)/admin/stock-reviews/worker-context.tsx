@@ -18,6 +18,7 @@ export type StockWorkerControlDevice = {
 
 export type StockWorkerControl = {
   requestRun?: StockAppRun;
+  requestResultRun?: StockAppRun;
   scopedVm?: boolean;
   target: string | null;
   online: boolean;

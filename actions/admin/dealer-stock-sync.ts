@@ -1,5 +1,6 @@
 "use server";
 
+import { readQueuedReviewBatches } from "@/lib/dealer-stock-sync/selection-batches";
 import { getDealerStockSyncAvailability } from "@/lib/deployment/dealer-stock-sync";
 import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
@@ -242,6 +243,7 @@ export async function approveDealerStockReport(input: unknown) {
       if (!report || report.status !== "PENDING_REVIEW" || report.fingerprint !== parsed.data.fingerprint) {
         return { error: "This review is stale." };
       }
+      if (readQueuedReviewBatches(report.plan).length) return { error: "Select the remaining rows in the stock review." };
       const actions = readPlanActions(report.plan);
       if (!actions?.some(isApprovableStockAction) || actions.some(action => action.kind !== "unchanged" && !isApprovableStockAction(action))) {
         return { error: "Open the stock review and select eligible listings to approve. This older action cannot approve blocked listings or removals." };
@@ -307,11 +309,12 @@ export async function rejectDealerStockReport(input: unknown) {
   if (!parsed.success) return { error: "This review is stale." };
   const report = await db.dealerStockSyncReport.findUnique({
     where: { id: parsed.data.reportId },
-    select: { id: true, status: true, dealerId: true },
+    select: { id: true, status: true, dealerId: true, fingerprint: true, plan: true },
   });
   if (!report || report.status !== "PENDING_REVIEW") return { error: "This review is stale." };
+  if (readQueuedReviewBatches(report.plan).length) return { error: "Select the remaining rows in the stock review." };
   const rejected = await db.dealerStockSyncReport.updateMany({
-    where: { id: report.id, status: "PENDING_REVIEW" },
+    where: { id: report.id, status: "PENDING_REVIEW", fingerprint: report.fingerprint },
     data: { status: "REJECTED" },
   });
   if (rejected.count !== 1) return { error: "This review is stale." };

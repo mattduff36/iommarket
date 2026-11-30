@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlanAction } from "@/lib/dealer-stock-sync/types";
 const { submit, refresh } = vi.hoisted(() => ({ submit: vi.fn(), refresh: vi.fn() }));
@@ -27,11 +27,12 @@ describe("stock review selection controls", () => {
     fireEvent.click(screen.getByRole("checkbox", {name: "Select Blocked car"}));
     expect(screen.getByRole("button", {name: "Approve selected"})).toBeDisabled();
     fireEvent.click(screen.getByRole("button", {name: "Send selected to dealer drafts"}));
-    await waitFor(() => expect(submit).toHaveBeenCalledWith({reportId: "report", fingerprint: props.fingerprint, operation: "draft", actionIndexes: [0,1]}));
+    await waitFor(() => expect(submit).toHaveBeenCalledWith({reportId: "report", fingerprint: props.fingerprint, operation: "draft", actionIndexes: [0,1], selectionKeys: [props.fingerprint + ":0", props.fingerprint + ":1"]}));
     await waitFor(() => expect(screen.getByText("0 selected")).toBeInTheDocument());
   });
   it("offers explicit removal approval for a selected removal and excludes mixed selections", async () => {
     render(<StockSyncReviewPanel {...props} />);
+    expect(screen.getByText(/no current website details to show/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", {name: "Select Missing car"}));
     expect(screen.getByRole("button", {name: "Approve selected removals"})).toBeEnabled();
     expect(screen.getByRole("button", {name: "Send selected to dealer drafts"})).toBeDisabled();
@@ -55,6 +56,37 @@ describe("stock review selection controls", () => {
     await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({operation: "reject", actionIndexes: [1]})));
     expect(await screen.findByText("This review changed.")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", {name: "Select Blocked car"})).toBeChecked();
+  });
+  it("locks only submitted rows and accepts disjoint work while approval is in flight", async () => {
+    let complete!: (value: unknown) => void;
+    submit.mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
+    render(<StockSyncReviewPanel {...props} />);
+    fireEvent.click(screen.getByRole("button", {name: "Approve all eligible (1)"}));
+    expect(screen.getByRole("checkbox", {name: "Select Eligible car"})).toBeDisabled();
+    expect(screen.getByRole("button", {name: "Approve all eligible (0)"})).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", {name: "Select Blocked car"}));
+    fireEvent.click(screen.getByRole("button", {name: "Reject and clear selected"}));
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(submit.mock.calls[1][0]).toMatchObject({operation: "reject", actionIndexes: [1]});
+    await act(async () => complete({ error: "Approval failed. Try again." }));
+    expect(screen.getByRole("checkbox", {name: "Select Eligible car"})).toBeEnabled();
+    expect(screen.getByRole("button", {name: "Approve all eligible (1)"})).toBeEnabled();
+  });
+  it("keeps an unrelated selection on refresh and shows queued or failed batch rows separately", async () => {
+    const { rerender } = render(<StockSyncReviewPanel {...props} />);
+    fireEvent.click(screen.getByRole("checkbox", {name: "Select Blocked car"}));
+    const batch = { jobId: "job", reportId: "batch", actions: [actions[0]], status: "LEASED" };
+    const remaining = { ...props, fingerprint: "b".repeat(64), actions: actions.slice(1), selectionKeys: [props.fingerprint + ":1", props.fingerprint + ":2", props.fingerprint + ":3"] };
+    rerender(<StockSyncReviewPanel {...remaining} queuedReviewBatches={[batch]} />);
+    expect(screen.getByRole("checkbox", {name: "Select Blocked car"})).toBeChecked();
+    expect(screen.getByRole("status")).toHaveTextContent("Processing");
+    expect(screen.queryByRole("checkbox", {name: "Select Eligible car"})).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Reject and clear selected"}));
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      actionIndexes: [0], selectionKeys: [props.fingerprint + ":1"],
+    })));
+    rerender(<StockSyncReviewPanel {...remaining} queuedReviewBatches={[{ ...batch, status: "FAILED" }]} />);
+    expect(screen.getByRole("link", {name: "Review processing attempt"})).toHaveAttribute("href", "/admin/stock-reviews?report=batch#stock-review-detail");
   });
   it("shows the unapproved remainder read-only during processing", () => {
     render(<StockSyncReviewPanel {...props} status="APPROVED" actions={[actions[0]]} pendingActions={[actions[1]]} />);

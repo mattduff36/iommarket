@@ -1,3 +1,4 @@
+import { outsideSelectionBatches, readQueuedReviewBatches, selectionParent, selectionStockFingerprint } from "./selection-batches";
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -26,14 +27,20 @@ export async function decorateStockApplyRecovery<T extends RecoveryReport>(repor
     }),
     db.dealerStockSyncJob.findMany({
       where: { bindingId: { in: [...new Set(approved.map(report => report.bindingId))] }, ...activeWhere },
-      orderBy: { createdAt: "asc" }, select: { id: true, kind: true, status: true, bindingId: true },
+      orderBy: { createdAt: "asc" }, select: { id: true, kind: true, status: true, bindingId: true, reportId: true },
     }),
   ]);
   const byReport = new Map(attempts.map(attempt => [attempt.reportId, attempt]));
+  const related = new Map<string, Set<string>>();
+  for (const parent of reports) {
+    const ids = new Set(readQueuedReviewBatches("plan" in parent ? parent.plan : null).map(batch => batch.reportId));
+    for (const id of ids) related.set(id, ids);
+  }
   return reports.map(report => ({
     ...report,
     applyRecovery: report.status === "APPROVED" ? applyRecoveryState(report, byReport.get(report.id) ?? null,
-      activeJobs.find(job => job.bindingId === report.bindingId) ?? null) : null,
+      activeJobs.find(job => job.bindingId === report.bindingId &&
+        (job.kind !== "APPLY" || !job.reportId || job.reportId === report.id || !related.get(report.id)?.has(job.reportId))) ?? null) : null,
   }));
 }
 
@@ -46,7 +53,10 @@ async function recoverUnderLock(tx: Prisma.TransactionClient, input: StockRecove
   const binding = await tx.dealerStockSourceBinding.findUnique({ where: { id: report.bindingId }, include: { dealer: { include: { user: true } } } });
   if (!binding || binding.dealerId !== report.dealerId || !binding.verifiedAt || !getDealerStockRegistryOption(binding.registryKey) ||
     dealerSyncBlockReason({ ...binding.dealer, ...binding.dealer.user })) return { error: "This dealer or verified website source is unavailable. Check its settings before running a fresh check." };
-  const active = await tx.dealerStockSyncJob.findFirst({ where: { bindingId: report.bindingId, ...activeWhere } });
+  const parentId = input.operation === "retry" ? selectionParent(report.plan) : null;
+  const parent = parentId ? await tx.dealerStockSyncReport.findUnique({ where: { id: parentId }, select: { plan: true, bindingId: true } }) : null;
+  const foreignJobs = parent?.bindingId === report.bindingId ? outsideSelectionBatches(parent.plan, report.id) : {};
+  const active = await tx.dealerStockSyncJob.findFirst({ where: { bindingId: report.bindingId, ...activeWhere, ...foreignJobs } });
   if (active) {
     if (input.operation === "retry" && active.idempotencyKey === `apply-retry:${input.expectedJobId}` && matchesApprovedAttempt(report, active)) {
       return { data: { jobId: active.id, dealerId: report.dealerId, status: "exists" as const } };
@@ -70,7 +80,7 @@ async function recoverUnderLock(tx: Prisma.TransactionClient, input: StockRecove
   if (!actions?.length) return { error: FRESH };
   const snapshot = await loadStockSyncSnapshot(report.dealerId, actions, tx);
   if (!snapshot || snapshot.binding.id !== report.bindingId || snapshot.dealer.id !== report.dealerId ||
-    !matchesStockFingerprint(snapshot, report.fingerprint)) return { error: FRESH };
+    !matchesStockFingerprint(snapshot, selectionStockFingerprint(report.plan, report.fingerprint))) return { error: FRESH };
   const job = await tx.dealerStockSyncJob.create({ data: {
     kind: "APPLY", status: "QUEUED", bindingId: report.bindingId, dealerId: report.dealerId, reportId: report.id,
     idempotencyKey: `apply-retry:${previous.id}`,

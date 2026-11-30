@@ -51,6 +51,13 @@ describe("stock result history policy", () => {
     expect(resultHistoryState("SUPERSEDED", "RESULT_RESTORED", plan)).toBe("active");
     expect(canManageStockReport("PENDING_REVIEW", plan)).toBe(false);
   });
+  it("keeps a stale removal visible for recovery and allows explicit archival or deletion", () => {
+    const plan = { actions: [{ kind: "unpublish" }], staleReview: true };
+    expect(resultHistoryState("SUPERSEDED", null, plan)).toBe("active");
+    expect(canManageStockReport("SUPERSEDED", plan)).toBe(true);
+    expect(resultHistoryState("SUPERSEDED", "RESULT_ARCHIVED", plan)).toBe("archived");
+    expect(resultHistoryState("SUPERSEDED", "RESULT_DELETED", plan)).toBe("deleted");
+  });
   it("automatically archives applied and genuine no-change reports", () => {
     expect(resultHistoryState("APPLIED", null)).toBe("archived");
     expect(resultHistoryState("PENDING_REVIEW", null)).toBe("active");
