@@ -29,7 +29,7 @@ export async function sendStrictResendEmail(input: {
     const {sendStagingEmail} = await import("@/lib/email/staging-delivery");
     const owner = input.accountSecurity ? input.to.trim() : undefined;
     if (owner !== undefined && (!owner || isSyntheticEmailRecipient(owner))) throw new Error("A deliverable account email is required.");
-    return await sendStagingEmail(input, owner);
+    return await sendStagingEmail(input, owner, undefined, captured.id);
   }
 
   if (isSyntheticEmailRecipient(input.to)) throw new Error("Email delivery is disabled for synthetic development identities.");

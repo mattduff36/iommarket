@@ -70,7 +70,7 @@ export async function sendResendEmail(input: {
     const {sendStagingEmail} = await import("@/lib/email/staging-delivery");
     const owner = input.accountSecurity ? (typeof input.to === "string" ? input.to : "").trim() : undefined;
     if (owner !== undefined && (!owner || isSyntheticEmailRecipient(owner))) throw new Error("A deliverable account email is required.");
-    await sendStagingEmail(input, owner, input.idempotencyKey);
+    await sendStagingEmail(input, owner, input.idempotencyKey, captured.id);
     return;
   }
 

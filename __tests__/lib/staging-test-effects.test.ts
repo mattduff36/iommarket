@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const actor = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth", () => ({ requireRole: actor }));
 const create = vi.hoisted(() => vi.fn());
 const findIssue = vi.hoisted(() => vi.fn());
 const findEvent = vi.hoisted(() => vi.fn());
@@ -102,6 +104,7 @@ const email = {
 };
 
 beforeEach(() => {
+  actor.mockReset().mockResolvedValue({ email:"admin@mpdee.co.uk" });
   create.mockReset().mockResolvedValue({ id: "audit123" });
   findIssue.mockReset().mockResolvedValue(null);
   findEvent.mockReset().mockResolvedValue(null);
@@ -119,9 +122,10 @@ afterEach(() => {
 });
 
 describe("staging test communications", () => {
-  it("routes both hosted staging email entry points exclusively to the two admins", async () => {
+  it("routes business mail only to the admin performing each action", async () => {
     applyEnv(verified);
     await sendResendEmail({ ...email, to: ["sync@example.invalid", email.to] });
+    actor.mockResolvedValue({email:"d.p.marshall@hotmail.co.uk"});
     const strict = await sendStrictResendEmail({ ...email, to: "sync@example.invalid" });
 
     expect(strict).toEqual({ id: "provider_1" });
@@ -132,9 +136,11 @@ describe("staging test communications", () => {
       entityType: "StagingTestEffect",
     });
     expect(send).toHaveBeenCalledTimes(2);
-    for (const [message] of send.mock.calls as unknown as [{to:string[]}][]) expect(message.to).toEqual(["admin@mpdee.co.uk","d.p.marshall@hotmail.co.uk"]);
+    expect(send.mock.calls.map(([message])=>message.to)).toEqual(["admin@mpdee.co.uk","d.p.marshall@hotmail.co.uk"]);
     expect(effects).not.toHaveBeenCalled();
   });
+
+  it("keeps business mail captured without an admin session",async()=>{applyEnv(verified);actor.mockRejectedValue(new Error("No admin"));expect(await sendStrictResendEmail(email)).toEqual({id:"sim_audit123"});expect(send).not.toHaveBeenCalled();});
 
   it("captures when Resend is not configured and does not fall through", async () => {
     applyEnv({ ...verified, RESEND_API_KEY: undefined });
