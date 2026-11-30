@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ role: vi.fn(), load: vi.fn(), fingerprint: vi.fn(), transfer: vi.fn(), enqueue: vi.fn(), notify: vi.fn(), transaction: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ requireRole: mocks.role }));
@@ -18,7 +19,7 @@ import { reviewDealerStockSelection } from "@/actions/admin/dealer-stock-selecti
 const fingerprint = "a".repeat(64);
 const actions = [{ kind: "create", sourceIdentityKey: "new", listingId: null }, { kind: "blocked", sourceIdentityKey: "blocked", listingId: null, section: "new", reason: "missing-price" }];
 const report = () => ({ id: "report", bindingId: "binding", dealerId: "dealer", status: "PENDING_REVIEW", fingerprint, plan: { actions } });
-const tx = { $queryRaw: vi.fn(), dealerStockSyncReport: { findUnique: vi.fn(), updateMany: vi.fn() }, dealerStockSyncJob: { findFirst: vi.fn() }, dealerStockSyncAudit: { create: vi.fn() } };
+const tx = { $queryRaw: vi.fn(), dealerStockSyncReport: { findUnique: vi.fn(), updateMany: vi.fn(), create: vi.fn() }, dealerStockSyncJob: { findFirst: vi.fn() }, dealerStockSyncAudit: { create: vi.fn() } };
 const run = (operation: "approve" | "remove" | "reject" | "draft", actionIndexes = [0]) => reviewDealerStockSelection({ reportId: "report", fingerprint, operation, actionIndexes });
 beforeEach(() => {
   vi.clearAllMocks(); mocks.role.mockResolvedValue({ id: "admin" });
@@ -28,6 +29,7 @@ beforeEach(() => {
   tx.dealerStockSyncJob.findFirst.mockResolvedValue(null);
   tx.dealerStockSyncAudit.create.mockResolvedValue({ id: "audit" });
   mocks.load.mockResolvedValue({ dealer: { id: "dealer", userId: "owner", role: "DEALER" }, binding: { id: "binding", registryKey: "dw-cars" }, identities: [], activeListingCount: 0, listingCap: 10, listings: [], actions });
+  tx.dealerStockSyncReport.create.mockResolvedValue({ id: "child" });
   mocks.fingerprint.mockReturnValue(fingerprint); mocks.enqueue.mockResolvedValue({ id: "job" });
   mocks.transfer.mockResolvedValue([{ listingId: "draft", revisionId: null }]); mocks.notify.mockResolvedValue(undefined);
 });
@@ -58,13 +60,14 @@ describe("selected stock review mutations", () => {
   it.each(["approve", "reject"] as const)("accepts %s for more than 100 rows", async operation => {
     const rows = Array.from({ length: 150 }, (_, index) => ({ ...actions[0], sourceIdentityKey: String(index) }));
     tx.dealerStockSyncReport.findUnique.mockResolvedValue({ ...report(), plan: { actions: rows } });
+    mocks.load.mockResolvedValue({ ...(await mocks.load()), listingCap: 150 });
     expect(await run(operation, rows.map((_, index) => index))).toHaveProperty("data.count", 150);
   });
   it("queues explicitly selected removals and preserves other review items", async () => {
     const removal = { kind: "unpublish", sourceIdentityKey: "missing", listingId: "live", absenceCount: 2, lifecycleRevision: 1 };
     tx.dealerStockSyncReport.findUnique.mockResolvedValue({ ...report(), plan: { actions: [removal, ...actions] } });
     expect(await run("remove")).toHaveProperty("data.jobId", "job");
-    expect(tx.dealerStockSyncReport.updateMany.mock.calls[0][0].data).toMatchObject({ status: "APPROVED", plan: { actions: [removal], pendingReviewActions: actions } });
+    expect(tx.dealerStockSyncReport.updateMany.mock.calls[0][0].data).toMatchObject({ status: "PENDING_REVIEW", plan: { actions, queuedReviewBatches: [{ reportId: "child", actions: [removal] }] } });
     expect(mocks.enqueue).toHaveBeenCalledWith(tx, expect.objectContaining({ reviewSelection: true }));
     expect(mocks.transfer).not.toHaveBeenCalled();
   });
@@ -78,15 +81,55 @@ describe("selected stock review mutations", () => {
     await expect(run("approve")).rejects.toThrow("Forbidden");
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
-  it("refuses stale state before any write", async () => {
+  it("retires a stale review without writing listings or touching an independent batch", async () => {
     mocks.fingerprint.mockReturnValue("changed");
     expect(await run("draft")).toHaveProperty("error", expect.stringContaining("Run a new stock check"));
-    expect(mocks.transfer).not.toHaveBeenCalled(); expect(tx.dealerStockSyncReport.updateMany).not.toHaveBeenCalled();
+    expect(mocks.transfer).not.toHaveBeenCalled();
+    expect(tx.dealerStockSyncReport.updateMany).toHaveBeenCalledWith({ where: { id: "report", status: "PENDING_REVIEW", fingerprint },
+      data: expect.objectContaining({ status: "SUPERSEDED", plan: expect.objectContaining({ staleReview: true }) }) });
+    expect(tx.dealerStockSyncAudit.create).toHaveBeenCalledWith({ data: expect.objectContaining({ reportId: "report", action: "review-selection-stale" }) });
+    expect(mocks.enqueue).not.toHaveBeenCalled();
   });
   it("queues only selected eligible actions and durably keeps the remainder", async () => {
     expect(await run("approve")).toHaveProperty("data.jobId", "job");
-    expect(tx.dealerStockSyncReport.updateMany.mock.calls[0][0].data).toMatchObject({ status: "APPROVED", plan: { actions: [actions[0]], pendingReviewActions: [actions[1]] } });
+    expect(tx.dealerStockSyncReport.updateMany.mock.calls[0][0].data).toMatchObject({ status: "PENDING_REVIEW", plan: { actions: [actions[1]], queuedReviewBatches: [{ reportId: "child", actions: [actions[0]] }] } });
     expect(mocks.enqueue).toHaveBeenCalledWith(tx, expect.objectContaining({ reviewSelection: true }));
+  });
+  it("remaps a concurrent request to the untouched row, but rejects a repeated selection", async () => {
+    const nextFingerprint = "b".repeat(64);
+    const batch = { jobId: "job", reportId: "child", operation: "approve", actions: [actions[0]] };
+    tx.dealerStockSyncReport.findUnique.mockResolvedValue({ ...report(), fingerprint: nextFingerprint,
+      plan: { actions: [actions[1]], queuedReviewBatches: [batch], selectionKeys: [`${fingerprint}:1`] } });
+    mocks.fingerprint.mockReturnValue(nextFingerprint);
+    const submit = (index: number) => reviewDealerStockSelection({ reportId: "report", fingerprint,
+      operation: "reject", actionIndexes: [index], selectionKeys: [`${fingerprint}:${index}`] });
+    expect(await submit(0)).toHaveProperty("error");
+    expect(await submit(1)).toHaveProperty("data.count", 1);
+    expect(tx.dealerStockSyncJob.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
+      OR: [{ kind: "SCRAPE" }, { reportId: null }, { reportId: { notIn: ["child"] } }],
+    }) }));
+    expect(tx.dealerStockSyncReport.updateMany.mock.calls[0][0].data).toMatchObject({ status: "PENDING_REVIEW",
+      plan: { actions: [], queuedReviewBatches: [batch] } });
+  });
+  it("retries a serialization loser with the same row keys after another batch has claimed different rows", async () => {
+    mocks.transaction.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("Serialization conflict", {
+      code: "P2034", clientVersion: "test",
+    }));
+    const next = "b".repeat(64);
+    tx.dealerStockSyncReport.findUnique.mockResolvedValue({ ...report(), fingerprint: next, plan: {
+      actions: [actions[1]], selectionKeys: [`${fingerprint}:1`], queuedReviewBatches: [
+        { jobId: "job", reportId: "child", operation: "approve", actions: [actions[0]] },
+      ],
+    } });
+    mocks.fingerprint.mockReturnValue(next);
+    const result = await reviewDealerStockSelection({ reportId: "report", fingerprint, operation: "reject",
+      actionIndexes: [1], selectionKeys: [`${fingerprint}:1`] });
+    expect(result).toHaveProperty("data.count", 1);
+    expect(mocks.transaction).toHaveBeenCalledTimes(2);
+    expect(tx.dealerStockSyncAudit.create).toHaveBeenCalledTimes(1);
+    expect(tx.dealerStockSyncReport.updateMany.mock.calls[0][0].data.plan).toMatchObject({
+      actions: [], queuedReviewBatches: [{ reportId: "child" }],
+    });
   });
   it("rejects only the selection, keeping unselected work pending", async () => {
     await run("reject", [1]);

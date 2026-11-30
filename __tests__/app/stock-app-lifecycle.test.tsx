@@ -6,10 +6,10 @@ vi.mock("@/app/(admin)/admin/stock-reviews/launch-actions", () => ({ launchStock
 vi.mock("@/app/(admin)/admin/stock-reviews/app-launch-navigation", () => ({ openStockUpdateProtocol: mocks.navigate }));
 import { useStockAppLifecycle } from "@/app/(admin)/admin/stock-reviews/app-lifecycle";
 import type { StockWorkerControl } from "@/app/(admin)/admin/stock-reviews/worker-context";
-function Harness({ online = false, scopedVm = false, target = "device:instance", connectedLaunchId }: { online?: boolean; scopedVm?: boolean; target?: string; connectedLaunchId?: string }) {
-  const controls = { online, scopedVm, target, running: false, pending: false, stopping: false, dispatch: mocks.dispatch } as unknown as StockWorkerControl;
+function Harness({ running = false, online = false, scopedVm = false, target = "device:instance", connectedLaunchId }: { running?: boolean; online?: boolean; scopedVm?: boolean; target?: string; connectedLaunchId?: string }) {
+  const controls = { online, scopedVm, target, running, pending: false, stopping: false, dispatch: mocks.dispatch } as unknown as StockWorkerControl;
   const lifecycle = useStockAppLifecycle(controls, connectedLaunchId);
-  return <><button onClick={() => void lifecycle.open()}>Open Stock Update</button>{lifecycle.launchFailed && <button>Download app</button>}<button onClick={() => void lifecycle.requestRun(mocks.task)}>Run task</button>{lifecycle.dialog}<p>{lifecycle.message}</p>{lifecycle.launchFallback}</>;
+  return <><button onClick={() => void lifecycle.requestResultRun(mocks.task)}>Run results</button><button onClick={() => void lifecycle.open()}>Open Stock Update</button>{lifecycle.launchFailed && <button>Download app</button>}<button onClick={() => void lifecycle.requestRun(mocks.task)}>Run task</button>{lifecycle.dialog}<p>{lifecycle.message}</p>{lifecycle.launchFallback}</>;
 }
 beforeEach(() => {
   vi.clearAllMocks();
@@ -101,4 +101,18 @@ it("keeps an offline Oracle device selected and never launches the Windows app a
   await screen.findByText(/selected Oracle VM is offline/);
   expect(mocks.task).not.toHaveBeenCalled();
   expect(mocks.navigate).not.toHaveBeenCalled();
+});
+
+it("queues independent result selections even while the Oracle VM is running", async () => {
+  let first!: (ids: string[]) => void;
+  mocks.task.mockImplementationOnce(() => new Promise<string[]>(resolve => { first = resolve; }))
+    .mockResolvedValueOnce(["second-job"]);
+  render(<Harness online scopedVm running />);
+  fireEvent.click(screen.getByText("Run results"));
+  fireEvent.click(screen.getByText("Run results"));
+  await waitFor(() => expect(mocks.dispatch).toHaveBeenCalledWith("start", "device:instance", ["second-job"]));
+  await act(async () => first(["first-job"]));
+  expect(mocks.dispatch).toHaveBeenCalledWith("start", "device:instance", ["first-job"]);
+  expect(mocks.task).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });

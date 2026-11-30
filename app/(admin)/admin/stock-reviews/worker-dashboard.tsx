@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { canRefreshStockPage } from "./refresh-guard";
 export { canRefreshStockPage } from "./refresh-guard";
 import { StockWorkerCommandButton } from "./worker-command-button";
 import type { WorkerDashboardDevice, WorkerDashboardResult } from "@/lib/dealer-stock-sync/worker-control";
 import { getWorkerDashboard } from "./worker-actions";
-import { StockWorkerCompletion, stockJobFinished, stockJobOutcome } from "./worker-completion";
+import { stockJobFinished, stockJobOutcome } from "./worker-completion";
 import { StockWorkerControlProvider, stockWorkerIsRunning, useStockWorkerCommands } from "./worker-context";
 import { StockWorkerPageLock } from "./worker-page-lock";
 import { StockDealerSelectionProvider, useDealerSelection, type StockDealer } from "./worker-selection";
@@ -67,7 +66,7 @@ export function StockWorkerDashboard({ initial, jobs, readyCount, children, head
   const baseControls = useStockWorkerCommands(device, online && !connectionLost && (pilotReady || Boolean(runningWindows)), mergeSnapshot);
   const lifecycle = useStockAppLifecycle(baseControls, devices.filter(row => row.launchId).sort((a, b) => (b.lastSeenAt ?? "").localeCompare(a.lastSeenAt ?? ""))[0]?.launchId, !oraclePilot || oracleState === "offline");
   const canRequest = !connectionLost && pilotReady && !(oraclePilot && oracleOnline && runningWindows);
-  const controls = { ...baseControls, requestRun: canRequest ? lifecycle.requestRun : undefined, pending: baseControls.pending || lifecycle.pending };
+  const controls = { ...baseControls, requestResultRun: canRequest ? lifecycle.requestResultRun : undefined, requestRun: canRequest ? lifecycle.requestRun : undefined, pending: baseControls.pending || lifecycle.pending };
   const { pending, running } = controls;
   const message = controls.message || lifecycle.message;
   const activeJobs = jobs.filter(job => job.status === "LEASED");
@@ -77,12 +76,11 @@ export function StockWorkerDashboard({ initial, jobs, readyCount, children, head
   const selection = useDealerSelection(dealers, controls, queued > 0, jobs.filter(job => job.status === "QUEUED").map(job => job.id));
   // A disconnected queue may require pairing or the Windows launch dialog before it can run.
   const queuedHere = queued > 0 && online && controls.online;
-  const pageLocked = pending || activeJobs.length > 0 || stockWorkerIsRunning(online, device?.state)
-    || Boolean(online && device?.pendingCommand) || queuedHere;
+  const pageLocked = activeJobs.some(job => job.kind === "SCRAPE");
   const active = activeJobs.at(0);
   const latestFinished = jobs.filter(stockJobFinished).sort((left, right) => (right.startedAt ?? "").localeCompare(left.startedAt ?? ""))[0];
   const phase = device?.activity.at(-1)?.text ?? "Connected and ready";
-  const busy = pageLocked;
+  const busy = pending || activeJobs.length > 0 || queuedHere || running || Boolean(online && device?.pendingCommand);
   const offlineTitle = !oraclePilot ? "Start the Stock Update worker app" :
     pairingInProgress ? "Awaiting pairing" : oracleState === "unlinked" ? "Pairing required" :
     oracleState === "offline" ? "Oracle unavailable" : "Checking Oracle connection";
@@ -90,7 +88,7 @@ export function StockWorkerDashboard({ initial, jobs, readyCount, children, head
     device?.state === "error" ? "Worker needs attention" : device?.state === "stopping" ? "Stopping after the current job" :
     active ? `${active.kind === "APPLY" ? "Applying" : "Scanning"} · ${active.dealerName}` :
     pending || device?.pendingCommand ? "Request in progress" :
-    running ? "Processing stock" : queued > 0 ? "Stock check queued" :
+    running ? "Processing stock" : queued > 0 ? "Stock work queued" :
     message ? message : latestFinished ? stockJobOutcome(latestFinished) :
     readyCount > 0 ? "Ready for review" : device?.state === "stopped" ? "Worker stopped" :
     running ? "Connected · waiting for queued work" : "Connected · ready to start";
@@ -166,6 +164,11 @@ export function StockWorkerDashboard({ initial, jobs, readyCount, children, head
     <footer ref={footer} aria-label="Stock Updater" data-stock-worker-dock="" data-compact={!expandedStatus && !expanded} className="shrink-0 border-t border-neon-blue-500/70 bg-canvas pb-[env(safe-area-inset-bottom)] text-text-secondary">
       {expanded ? <div id="stock-worker-activity" className="max-h-[35vh] overflow-y-auto border-t border-border px-4 py-3">
         <h3 className="mb-2 text-sm font-semibold text-text-primary">Recent worker activity</h3>
+        {jobs.length > 0 && <ul aria-label="Stock jobs" className="mb-2 space-y-1 text-sm">
+          {jobs.map(job => <li key={job.id}>{stockJobFinished(job) ? stockJobOutcome(job) :
+            `${job.dealerName}: ${job.status === "LEASED" ? (job.kind === "SCRAPE" ? "Scanning" : "Applying") : "Queued"}`}{stockJobFinished(job) && job.resultHref &&
+            <> &middot; <a href={job.resultHref} aria-label={`Open ${job.dealerName} result`} className="text-neon-blue-400 underline">View result</a></>}</li>)}
+        </ul>}
         {device?.activity.length ? <ol className="space-y-1 text-sm text-text-secondary">{[...device.activity].reverse().map(event => <li key={`${device.instanceId}:${event.sequence}`} className="flex gap-3"><time className="shrink-0 tabular-nums text-text-tertiary" dateTime={event.at}>{new Date(event.at).toLocaleTimeString("en-GB")}</time><span>{event.text}</span></li>)}</ol> : <p className="text-sm text-text-secondary">No activity yet.</p>}
       </div> : null}
       {busy && <div className={progressStyles.progressTrack} role="progressbar" aria-label="Stock update in progress">
@@ -194,8 +197,7 @@ export function StockWorkerDashboard({ initial, jobs, readyCount, children, head
     </footer>
     </div>
     </div>
-    <StockWorkerCompletion jobs={jobs} canShow={canRefreshStockPage} blocked={pageLocked}
-      liveQueue={(current, dismiss) => <StockWorkerPageLock dismiss={dismiss} footer={footer} jobs={current} badge={badge} status={title} />} />
+    {pageLocked && <StockWorkerPageLock footer={footer} />}
     {lifecycle.dialog}
   </StockDealerSelectionProvider></StockWorkerControlProvider>;
 }

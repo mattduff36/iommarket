@@ -97,7 +97,10 @@ it("starts the dashboard-selected computer", async () => {
 });
 
 it("locks the picker while retaining footer STOP without selection or new queues", async () => {
-  renderPicker(connected([device({ state: "running" })]));
+  const initial = connected([device({ state: "running" })]);
+  dashboard.mockResolvedValue(initial);
+  render(<StockWorkerDashboard dealers={dealers} initial={initial} readyCount={0}
+    jobs={[{ id: "scan", dealerName: "Alpha", kind: "SCRAPE", status: "LEASED", startedAt: null }]}><StockDealerPicker dealers={dealers} /></StockWorkerDashboard>);
   const footer = within(screen.getByRole("contentinfo", { name: "Stock Updater" }));
   expect(document.querySelector("[data-stock-worker-content]")).toHaveAttribute("inert");
   expect(document.querySelector("[data-stock-worker-backdrop]")).toBeInTheDocument();
@@ -167,7 +170,7 @@ it("starts an already approved queued job without selecting or rescraping a deal
   render(<StockWorkerDashboard dealers={dealers} initial={initial}
     jobs={[{ id: "approved", dealerName: "Beta", kind: "APPLY", status: "QUEUED", startedAt: null, reportStatus: "APPROVED" }]}
     readyCount={0}><StockDealerPicker dealers={dealers} /></StockWorkerDashboard>);
-  expect(document.querySelector("[data-stock-worker-backdrop]")).toBeInTheDocument();
+  expect(document.querySelector("[data-stock-worker-backdrop]")).toBeNull();
   fireEvent.click(within(screen.getByLabelText("Stock Updater")).getByRole("button", { name: "Start queued work" }));
   await waitFor(() => expect(command).toHaveBeenCalledExactlyOnceWith({ deviceId: "dev_test", instanceId: "instance", action: "start" }));
   expect(enqueue).not.toHaveBeenCalled();
@@ -184,13 +187,13 @@ it("does not enable queued work when the app is awaiting acknowledgement", () =>
 });
 
 
-it("locks before the first enqueue completes and releases a rejected request", async () => {
+it("disables the picker while scheduling without locking the results before scraping", async () => {
   let rejectQueue!: () => void;
   enqueue.mockImplementation(() => new Promise(resolve => { rejectQueue = () => resolve({ error: "unavailable" }); }));
   renderPicker();
   fireEvent.click(picker().getByLabelText("Alpha"));
   fireEvent.click(picker().getByRole("button", { name: "Scan 1 dealer" }));
-  expect(document.querySelector("[data-stock-worker-backdrop]")).toBeInTheDocument();
+  expect(document.querySelector("[data-stock-worker-backdrop]")).toBeNull();
   fireEvent.click(picker().getByLabelText("Beta"));
   expect(picker().getByLabelText("Beta")).not.toBeChecked();
   await act(async () => rejectQueue());

@@ -16,6 +16,7 @@ export function StockApplyRecoveryControls({ reportId, fingerprint, recovery }: 
   const reload = useStockSnapshotRefresh();
   const worker = useOptionalStockWorkerControl();
   const requestRun = worker?.requestRun;
+  const requestResultRun = worker?.requestResultRun ?? requestRun;
   const [pending, setPending] = useState(false);
   const lock = useRef(false);
   const [queued, setQueued] = useState(false);
@@ -43,11 +44,11 @@ export function StockApplyRecoveryControls({ reportId, fingerprint, recovery }: 
         return [];
       }
     };
-    try { await requestRun(perform); }
+    try { await (operation === "retry" ? requestResultRun! : requestRun)(perform); }
     catch { setFeedback({ error: "The worker request outcome is uncertain. Refresh and check the current task." }); refresh(); }
     finally { lock.current = false; setPending(false); }
   }
-  const blocked = pending || queued || Boolean(recovery?.activeJob) || Boolean(worker?.pending || worker?.stopping);
+  const blocked = pending || queued || Boolean(recovery?.activeJob) || Boolean(worker?.stopping);
   if (!requestRun) return <footer aria-label="Approved review recovery" className="shrink-0 space-y-2 border-t border-border bg-surface p-3">
     <p className="text-sm font-semibold text-text-primary" role="status">{stockApplyOutcome(recovery) ?? "Approved changes need a current processing attempt"}</p>
     <p className="text-sm text-text-secondary">Open Stock Reviews to retry the approved changes or run a fresh check with the Stock Update app.</p>
@@ -58,7 +59,7 @@ export function StockApplyRecoveryControls({ reportId, fingerprint, recovery }: 
     <p className="text-sm text-text-secondary">{recovery?.activeJob ? recovery.reason : recovery?.retryable ? "Retry the changes you already approved, or run a fresh check to review current stock." : recovery?.reason ?? "Run a fresh check to obtain an up-to-date review. A missing task is not evidence that retrying is safe."}</p>
     <div className="flex flex-wrap gap-2">
       <Button type="button" size="sm" disabled={blocked || !recovery?.retryable} onClick={() => run("retry")} className="min-h-11">Retry approved changes</Button>
-      <Button type="button" size="sm" variant="ghost" disabled={blocked} onClick={() => run("fresh")} className="min-h-11 border border-border">Run a fresh check</Button>
+      <Button type="button" size="sm" variant="ghost" disabled={blocked || worker?.pending} onClick={() => run("fresh")} className="min-h-11 border border-border">Run a fresh check</Button>
     </div>
     {feedback.error && <Alert status="error">{feedback.error}</Alert>}
     {feedback.message && <Alert status="success">{feedback.message}</Alert>}

@@ -9,6 +9,8 @@ import { requireRole } from "@/lib/auth";
 import { getDealerStockSyncAvailability } from "@/lib/deployment/dealer-stock-sync";
 import { db } from "@/lib/db";
 import { decorateStockDraftReports } from "@/lib/dealer-stock-sync/draft-handoff-store";
+import { loadReviewBatchStatuses } from "@/lib/dealer-stock-sync/selection-batch-status";
+import { readQueuedReviewBatches, readSelectionKeys } from "@/lib/dealer-stock-sync/selection-batches";
 import { decorateStockApplyRecovery } from "@/lib/dealer-stock-sync/apply-recovery-store";
 import type { PlanAction } from "@/lib/dealer-stock-sync/types";
 import { StockAppTaskBoundary } from "../../../stock-reviews/app-task-boundary";
@@ -45,6 +47,7 @@ export default async function DealerStockSyncPage({
           verifiedAt: true,
           jobs: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true, error: true, createdAt: true } },
           reports: {
+            where: { NOT: { scrapeRunId: { startsWith: "selection:" } } },
             orderBy: { createdAt: "desc" },
             take: 8,
             select: {
@@ -70,6 +73,7 @@ export default async function DealerStockSyncPage({
   const binding = dealer.stockSourceBinding;
   const latest = (await decorateStockApplyRecovery(await decorateStockDraftReports(binding?.reports.slice(0, 1) ?? [])))[0] ?? null;
 
+  const batchStatuses = latest ? await loadReviewBatchStatuses([latest.plan]) : new Map<string, string>();
   return (
     <div className="space-y-8">
       <AdminPageHeader
@@ -96,7 +100,8 @@ export default async function DealerStockSyncPage({
       />
       {latest ? (
         <StockSyncReviewPanel
-          key={`${latest.id}:${latest.fingerprint}`}
+          key={latest.id}
+          dealerId={dealerId}
           reportId={latest.id}
           status={latest.status}
           fingerprint={latest.fingerprint}
@@ -104,6 +109,8 @@ export default async function DealerStockSyncPage({
           applyRecovery={latest.applyRecovery}
           actions={asActions(latest.plan)}
           pendingActions={asActions(latest.plan, "pendingReviewActions")}
+          selectionKeys={readSelectionKeys(latest.plan, latest.fingerprint, asActions(latest.plan).length)}
+          queuedReviewBatches={readQueuedReviewBatches(latest.plan).map(batch => ({ ...batch, status: batchStatuses.get(batch.reportId) }))}
         />
       ) : (
         <p className="text-sm text-text-tertiary">No scrape reports yet.</p>

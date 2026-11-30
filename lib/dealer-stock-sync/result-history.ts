@@ -1,3 +1,4 @@
+import { readQueuedReviewBatches } from "./selection-batches";
 import { z } from "zod";
 import { isSoldStockReviewAction } from "./review";
 import type { PlanAction } from "./types";
@@ -20,10 +21,11 @@ const noChangeAction = z.union([
 const noChangePlan = z.object({ actions: z.array(noChangeAction), pendingReviewActions: z.array(noChangeAction).optional() });
 
 export function isGenuineNoChangeReview(status: string, plan: unknown): boolean {
-  return ["PENDING_REVIEW", "SUPERSEDED", "REJECTED"].includes(status) && noChangePlan.safeParse(plan).success;
+  return !readQueuedReviewBatches(plan).length && ["PENDING_REVIEW", "SUPERSEDED", "REJECTED"].includes(status) && noChangePlan.safeParse(plan).success;
 }
 
 function hasPendingSelection(plan: unknown) {
+  if (readQueuedReviewBatches(plan).length) return true;
   if (!plan || typeof plan !== "object" || !("pendingReviewActions" in plan)) return false;
   return Array.isArray(plan.pendingReviewActions) && plan.pendingReviewActions.some((action: PlanAction) => action && isSelectableStockAction(action));
 }
@@ -46,6 +48,7 @@ export function resultHistoryState(status: string, action: string | null, plan?:
     if (action === "RESULT_DELETED") return "deleted";
     if (action === "RESULT_ARCHIVED") return "archived";
     if (action === "RESULT_RESTORED") return "active";
+    if (plan && typeof plan === "object" && "staleReview" in plan && plan.staleReview === true) return "active";
   }
   if (hasPendingSelection(plan) || hasDraftOwnership(plan)) return "active";
   if (action === "RESULT_DELETED") return "deleted";

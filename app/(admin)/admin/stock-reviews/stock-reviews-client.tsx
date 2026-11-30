@@ -1,5 +1,5 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useStockReviewLayout } from "./use-review-layout";
 import type { StockReviewSnapshot } from "./snapshot-loader";
 import { isStockReviewSnapshot } from "./snapshot-validation";
@@ -22,6 +22,7 @@ import { DownloadStockWorker } from "./download-worker";
 import { StockWorkerDashboard } from "./worker-dashboard";
 import type { DesktopEnvironment } from "@/lib/dealer-stock-sync/desktop-config";
 import { stockReviewListingCount } from "./worker-review-summary";
+import { readQueuedReviewBatches, readSelectionKeys } from "@/lib/dealer-stock-sync/selection-batches";
 import { StockSyncReviewPanel } from "../dealers/[dealerId]/stock-sync/review-panel";
 
 function actionsOf(plan: unknown, key: "actions" | "pendingReviewActions" = "actions"): PlanAction[] {
@@ -202,12 +203,14 @@ export function StockReviewsClient({ initial, query, pairing, offlineStatus, ora
   const selectedJob = visibleJobs.find(job => `job:${job.id}` === selectedId && historyEntries.some(entry => entry.id === job.id && entry.state === historyView));
   const selectedReport = [...outstanding, ...recentReports].find(report => report.id === (selectedJob ? selectedJob.reportId ?? selectedJob.report?.id ?? reportsByRun.get(selectedJob.id)?.id : selectedId) && historyEntries.some(entry => entry.id === report.id && entry.state === historyView));
   const selectedResult = selectedJob ?? selectedReport;
-  const [chosen, setChosen] = useState<{ key: string; indexes: number[] }>({ key: "", indexes: [] });
-  const selectionKey = selectedReport ? `${selectedReport.id}:${selectedReport.fingerprint}` : "";
+  const selectedActions = actionsOf(selectedReport?.plan);
   const detail = selectedResult ? <section id="stock-review-detail" tabIndex={-1} aria-label={`${selectedResult.binding.dealer.name} stock review`} className="flex h-[min(80dvh,calc(100cqh-4rem))] min-h-0 flex-col gap-4 scroll-mt-6">
     <div className="flex shrink-0 items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-widest text-neon-blue-400">Stock review</p><h2 className="text-xl font-semibold text-text-primary">{selectedResult.binding.dealer.name}</h2></div><button type="button" onClick={() => { toggle(selectedId!); document.getElementById(`review-toggle-${selectedId}`)?.focus(); }} className="min-h-11 rounded-md border border-border px-3 text-sm">Close review</button></div>
     {selectedJob && <div className="space-y-2 rounded-lg border border-border p-4 text-sm"><p className="font-semibold">{jobOutcome(selectedJob)}</p>{selectedJob.error && <ReportableError as="p" className="text-text-error">{selectedJob.error}</ReportableError>}{!selectedReport && <p>No saved review is available for this task yet. Check processing status above, or run a fresh check after a failure.</p>}</div>}
-    {selectedReport && <StockSyncReviewPanel embedded capturedAt={selectedReport.createdAt} key={selectionKey} reportId={selectedReport.id} status={selectedReport.status} fingerprint={selectedReport.fingerprint} failureReason={selectedReport.failureReason} applyRecovery={selectedReport.applyRecovery} actions={actionsOf(selectedReport.plan)} pendingActions={actionsOf(selectedReport.plan, "pendingReviewActions")} selection={{ indexes: chosen.key === selectionKey ? chosen.indexes : [], setIndexes: indexes => setChosen({ key: selectionKey, indexes }) }} />}
+    {selectedReport && <StockSyncReviewPanel embedded capturedAt={selectedReport.createdAt} key={selectedReport.id} reportId={selectedReport.id} dealerId={selectedReport.dealerId} status={selectedReport.status} fingerprint={selectedReport.fingerprint} failureReason={selectedReport.failureReason} applyRecovery={selectedReport.applyRecovery} actions={selectedActions}
+      selectionKeys={readSelectionKeys(selectedReport.plan, selectedReport.fingerprint, selectedActions.length)}
+      queuedReviewBatches={readQueuedReviewBatches(selectedReport.plan).map(batch => ({ ...batch, status: snapshot.batchStatuses?.[batch.reportId] }))}
+      pendingActions={actionsOf(selectedReport.plan, "pendingReviewActions")} />}
   </section> : null;
   const readyCount = outstanding.filter(report => report.status === "PENDING_REVIEW" && needsReview(actionsOf(report.plan).filter(action => !isSoldStockReviewAction(action)))).length;
 

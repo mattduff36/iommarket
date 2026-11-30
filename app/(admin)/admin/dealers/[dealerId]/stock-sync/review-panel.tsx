@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { readSelectionKeys } from "@/lib/dealer-stock-sync/selection-batches";
 import { Checkbox } from "@/components/ui/checkbox";
 import { isSelectableStockAction } from "@/lib/dealer-stock-sync/selection";
 import { StockReviewSelectionControls, type StockReviewSelection } from "./review-selection-controls";
@@ -18,6 +19,7 @@ import { StockReviewReason } from "./review-reason";
 import { stockReviewTitle } from "@/lib/dealer-stock-sync/review-help";
 import { StockDraftOwnership } from "./draft-ownership";
 import type { StockApplyRecovery } from "@/lib/dealer-stock-sync/apply-recovery";
+import { StaleStockReviewRecovery } from "./stale-review-recovery";
 import { StockApplyRecoveryControls } from "./recovery-controls";
 
 function changesFor(action: PlanAction) {
@@ -72,13 +74,14 @@ function Row({
   fingerprint,
   allowEdit,
   status,
-  selected, onSelect,
+  selected, onSelect, progress,
 }: {
   action: PlanAction;
   reportId: string;
   fingerprint: string;
   allowEdit: boolean;
   status: string;
+  progress?: string;
   selected: boolean;
   onSelect: (selected: boolean) => void;
 }) {
@@ -90,6 +93,8 @@ function Row({
     ? safeHttps(action.sourceIdentityKey.slice("detailUrl:".length)) : null;
   return (
     <li className={`rounded-lg border p-4 text-sm transition-colors ${selected ? "border-neon-blue-500 bg-neon-blue-500/5" : "border-border"}`}>
+      {progress && <p role="status" className="mb-2 font-medium text-neon-blue-400">{progress}</p>}
+      <fieldset disabled={Boolean(progress)} aria-busy={Boolean(progress)} className="min-w-0">
       {allowEdit && isSelectableStockAction(action) && <Checkbox className="mb-3 h-9 w-9 rounded-md [&_svg]:h-6 [&_svg]:w-6" label={<span className="flex min-h-10 items-center font-medium">Select {label}</span>} checked={selected} onCheckedChange={value => onSelect(value === true)} />}
       <p className="font-medium text-text-primary">
         <span className={STOCK_STATUS_BADGE + " " + stockStatusColour(action.stockDraft ? "PENDING" : action.kind)}>{action.stockDraft ? action.stockDraft.state === "dealer" ? "Awaiting dealer review" : action.stockDraft.state === "moderation" ? "Awaiting listing moderation" : "Admin stock review" : action.kind === "missing_once" ? "Check availability" : action.kind === "unpublish" ? "Removal suggested" : actionLabel(action)}</span>
@@ -118,7 +123,9 @@ function Row({
       ))}
       {action.review ? <Evidence review={action.review} /> : null}
       {!action.review && !action.stockDraft && <div className="mt-2 space-y-1 break-words text-text-secondary">
-        <p>No vehicle details were saved with this review.{action.kind === "blocked" && action.section === "missing" ? " This record was absent from the latest complete website check." : " Run a fresh stock check to obtain current source details."}</p>
+        <p>{action.kind === "unpublish" || action.kind === "missing_once" || (action.kind === "blocked" && action.section === "missing")
+          ? "This vehicle was absent from the latest complete dealer website check, so there are no current website details to show."
+          : "No vehicle details were saved with this review. Run a fresh stock check to obtain current source details."}</p>
         {action.sourceIdentityKey ? <p>Source reference: <span className="[overflow-wrap:anywhere]">{action.sourceIdentityKey}</span></p> : <p>No source reference is available in this saved review.</p>}
         {sourceReferenceUrl && <a href={sourceReferenceUrl} target="_blank" rel="noreferrer" className="inline-block text-neon-blue-400 hover:underline">Source listing</a>}
       </div>}
@@ -140,11 +147,14 @@ function Row({
         <button type="button" disabled className="rounded border border-border px-3 py-2 text-text-secondary">Edit / override</button>
         <p className="text-text-secondary">Run a fresh stock check first: this saved row has no vehicle reference to safely identify the record to edit.</p>
       </div>}
+      </fieldset>
     </li>
   );
 }
 
 export function StockSyncReviewPanel(input: {
+  dealerId?: string;
+  onStaleReport?: () => void;
   reportId: string;
   status: string;
   fingerprint: string;
@@ -152,13 +162,32 @@ export function StockSyncReviewPanel(input: {
   applyRecovery?: StockApplyRecovery | null;
   actions: PlanAction[];
   pendingActions?: PlanAction[];
+  selectionKeys?: string[];
+  queuedReviewBatches?: ReadonlyArray<{ jobId: string; reportId: string; actions: PlanAction[]; status?: string | null }>;
   selection?: StockReviewSelection;
   embedded?: boolean;
   capturedAt?: Date | string;
 }) {
-  const [localSelection, setLocalSelection] = useState<number[]>([]);
-  const [busy, setBusy] = useState(false);
-  const selection = input.selection ?? { indexes: localSelection, setIndexes: setLocalSelection };
+  const [reportedStale, setReportedStale] = useState(false);
+  const stale = input.status === "SUPERSEDED" || reportedStale;
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [activity, setActivity] = useState<ReadonlyMap<string, string>>(new Map());
+  const pendingBatch = input.status === "APPROVED";
+  const selectableActions = input.actions;
+  const rowKeys = input.selectionKeys ?? readSelectionKeys(null, input.fingerprint, selectableActions.length);
+  const batched = (input.queuedReviewBatches ?? []).flatMap(batch => batch.status === "SUCCEEDED" ? [] : batch.actions);
+  const batchedSources = new Set(batched.map(action => action.sourceIdentityKey));
+  const batchedListings = new Set(batched.map(action => action.listingId));
+  const claimedIndexes = selectableActions.flatMap((action, index) =>
+    ((action.sourceIdentityKey && batchedSources.has(action.sourceIdentityKey)) ||
+      (action.listingId && batchedListings.has(action.listingId))) ? [index] : []);
+  const selection = input.selection ?? {
+    indexes: rowKeys.flatMap((key, index) => selectedKeys.includes(key) ? [index] : []),
+    setIndexes: (indexes: number[]) => setSelectedKeys(indexes.map(index => rowKeys[index])),
+  };
+  const attemptStatus = input.applyRecovery?.attempt?.status;
+  const primaryProgress = attemptStatus === "QUEUED" ? "Queued" : attemptStatus === "LEASED" ? "Processing"
+    : attemptStatus === "FAILED" ? "Processing failed" : attemptStatus === "CANCELLED" ? "Cancelled" : undefined;
   const recoveryKey = [input.reportId, input.fingerprint, input.applyRecovery?.attempt?.id,
     input.applyRecovery?.attempt?.status, input.applyRecovery?.activeJob?.id, input.applyRecovery?.activeJob?.status].join(":");
   const visible = input.actions.filter(action => !isSoldStockReviewAction(action));
@@ -199,7 +228,7 @@ export function StockSyncReviewPanel(input: {
           Check incomplete: {stockSyncReason(input.failureReason)} Missing vehicles have not been counted.
         </ReportableError>
       ) : null}
-      <fieldset disabled={busy} className="min-w-0 space-y-4">
+      <div className="min-w-0 space-y-4">
       {groups.filter(([, actions]) => !input.embedded || actions.length > 0).map(([title, actions]) => (
         <div key={title} className={actions.length > 0 && actions === unpublish ? "rounded-lg border border-neon-red-500/35 p-3" : undefined}>
           <h3 className="mb-2 text-sm font-semibold text-text-primary">{title}</h3>
@@ -211,11 +240,12 @@ export function StockSyncReviewPanel(input: {
                 <Row
                   key={`${action.kind}-${action.sourceIdentityKey ?? "none"}-${index}`}
                   action={action}
-                  selected={selection.indexes.includes(input.actions.indexOf(action))}
+                  progress={pendingBatch ? primaryProgress : (activity.get(rowKeys[input.actions.indexOf(action)]) ?? (claimedIndexes.includes(input.actions.indexOf(action)) ? "In another batch" : undefined))}
+                  selected={!pendingBatch && selection.indexes.includes(input.actions.indexOf(action))}
                   onSelect={checked => { const index = input.actions.indexOf(action); selection.setIndexes(checked ? [...selection.indexes.filter(value => value !== index), index] : selection.indexes.filter(value => value !== index)); }}
                   reportId={input.reportId}
                   fingerprint={input.fingerprint}
-                  allowEdit={input.status === "PENDING_REVIEW"}
+                  allowEdit={!stale && input.status === "PENDING_REVIEW"}
                   status={input.status}
                 />
               ))}
@@ -223,15 +253,30 @@ export function StockSyncReviewPanel(input: {
           )}
         </div>
       ))}
-      </fieldset>
+      </div>
+      {input.queuedReviewBatches?.map(batch => {
+        const statusLabel = batch.status === "FAILED" ? "Processing failed" : batch.status === "CANCELLED" ? "Cancelled"
+          : batch.status === "LEASED" ? "Processing" : batch.status === "SUCCEEDED" ? "Completed" : "Queued";
+        return <div key={batch.jobId} className="space-y-2">
+          <h3 className="text-sm font-semibold text-text-primary">{statusLabel}</h3>
+          <ul className="space-y-2">{batch.actions.map((action, index) =>
+            <Row key={`${batch.jobId}-${index}`} action={action} reportId={batch.reportId} fingerprint={input.fingerprint}
+              progress={statusLabel} selected={false} onSelect={() => undefined} allowEdit={false} status="APPROVED" />)}</ul>
+          {(batch.status === "FAILED" || batch.status === "CANCELLED") &&
+            <a className="inline-block py-2 text-neon-blue-400 hover:underline" href={`/admin/stock-reviews?report=${encodeURIComponent(batch.reportId)}#stock-review-detail`}>Review processing attempt</a>}
+        </div>;
+      })}
       {Boolean(input.pendingActions?.some(action => isSelectableStockAction(action) || action.stockDraft)) && <div className="space-y-3 rounded-lg border border-border p-4">
         <h3 className="font-semibold text-text-primary">Still awaiting your review</h3>
-        <p className="text-sm text-text-secondary">These items were not included in the approval. They become selectable again when processing finishes successfully. If processing fails, use the recovery actions below to retry the approved changes or run a fresh stock check.</p>
+        <p className="text-sm text-text-secondary">These items will return to review when the earlier approval finishes. If it fails, retry the approved changes or run a fresh stock check.</p>
         <ul className="space-y-2">{input.pendingActions!.filter(action => isSelectableStockAction(action) || action.stockDraft).map((action, index) => <Row key={index} action={action} reportId={input.reportId} fingerprint={input.fingerprint} selected={false} onSelect={() => undefined} allowEdit={false} status={input.status} />)}</ul>
       </div>}
       </div>
       {input.status === "APPROVED" && <StockApplyRecoveryControls key={recoveryKey} reportId={input.reportId} fingerprint={input.fingerprint} recovery={input.applyRecovery} />}
-      {input.status === "PENDING_REVIEW" && <StockReviewSelectionControls focused={input.embedded} reportId={input.reportId} fingerprint={input.fingerprint} actions={input.actions} selection={selection} onPendingChange={setBusy} />}
+      {stale && input.dealerId && <StaleStockReviewRecovery dealerId={input.dealerId} />}
+      {!stale && input.status === "PENDING_REVIEW" &&
+        <StockReviewSelectionControls onStaleReport={() => { setReportedStale(true); input.onStaleReport?.(); }} focused={input.embedded} reportId={input.reportId} fingerprint={input.fingerprint}
+          actions={selectableActions} selection={selection} selectionKeys={rowKeys} claimedIndexes={claimedIndexes} onRowActivity={setActivity} />}
     </section>
   );
 }

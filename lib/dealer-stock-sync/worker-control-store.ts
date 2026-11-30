@@ -101,6 +101,7 @@ interface MemorySlot<T> {
 }
 
 interface MemoryBucket {
+  scoped: Map<string, MemorySlot<WorkerCommandRecord[]>>;
   presence: MemorySlot<WorkerPresenceRecord> | null;
   command: MemorySlot<WorkerCommandRecord> | null;
 }
@@ -149,6 +150,18 @@ end
 presence.acknowledgedCommandId = cjson.null
 savePresence()
 if command then return cjson.encode({ id = command.id, instanceId = command.instanceId, action = command.action, jobIds = command.jobIds }) end
+-- The Oracle controller accepts one explicitly scoped run at a time. Keep
+-- queued starts alive while this instance heartbeats and wait for an idle beat.
+local head = redis.call('LINDEX', KEYS[4], 0)
+if head and cjson.decode(head).instanceId == ARGV[3] then
+  if presence.state == 'disconnected' then redis.call('DEL', KEYS[4]); return '' end
+  redis.call('EXPIRE', KEYS[4], ARGV[2])
+  if cjson.decode(head).id == ack then
+    redis.call('LPOP', KEYS[4])
+    head = redis.call('LINDEX', KEYS[4], 0)
+  end
+  if presence.state == 'connected' or presence.state == 'stopped' or presence.state == 'error' then return head or '' end
+end
 return ''
 `;
 
@@ -165,6 +178,21 @@ local window = tonumber(ARGV[3])
 if not seen or not now or not window then return 'stale' end
 local age = now - seen
 if age < 0 or age > window then return 'stale' end
+local incoming = cjson.decode(ARGV[4])
+if incoming.jobIds then
+  local rawPending = redis.call('GET', KEYS[2])
+  if presence.state == 'stopping' then return 'stale' end
+  if rawPending then
+    local pending = cjson.decode(rawPending)
+    if pending.instanceId == ARGV[1] and pending.action ~= 'start' then return 'stale' end
+  end
+  local head = redis.call('LINDEX', KEYS[3], 0)
+  if head and cjson.decode(head).instanceId ~= ARGV[1] then redis.call('DEL', KEYS[3]) end
+  redis.call('RPUSH', KEYS[3], ARGV[4])
+  redis.call('EXPIRE', KEYS[3], ARGV[6])
+  return 'ok'
+end
+if incoming.action == 'stop' or incoming.action == 'close' then redis.call('DEL', KEYS[3]) end
 redis.call('SET', KEYS[2], ARGV[4], 'EX', ARGV[5])
 return 'ok'
 `;
@@ -172,6 +200,11 @@ return 'ok'
 const READ_SCRIPT = `
 local presence = redis.call('GET', KEYS[1])
 local command = redis.call('GET', KEYS[2])
+if presence and not command then
+  local p = cjson.decode(presence)
+  local head = redis.call('LINDEX', KEYS[3], 0)
+  if head and cjson.decode(head).instanceId == p.instanceId then command = head end
+end
 return { presence or '', command or '' }
 `;
 
@@ -324,7 +357,7 @@ export function createRedisWorkerControlStore(
         const keys = workerControlKeys(environment, adminId, deviceId);
         const result = await redis.eval(
           HEARTBEAT_SCRIPT,
-          [keys.presence, keys.command, `${keys.presence}:closed:${presence.instanceId}`],
+          [keys.presence, keys.command, `${keys.presence}:closed:${presence.instanceId}`, `${keys.command}:starts`],
           [
             JSON.stringify({ ...presence, acknowledgedCommandId: null }),
             String(WORKER_PRESENCE_TTL_SECONDS),
@@ -343,7 +376,7 @@ export function createRedisWorkerControlStore(
     async readDevice(adminId, deviceId) {
       return redisCall(async () => {
         const keys = workerControlKeys(environment, adminId, deviceId);
-        const result = await redis.eval(READ_SCRIPT, [keys.presence, keys.command], []);
+        const result = await redis.eval(READ_SCRIPT, [keys.presence, keys.command, `${keys.command}:starts`], []);
         if (!Array.isArray(result) || result.length !== 2) throw new WorkerControlUnavailable();
         // Upstash can automatically deserialize each nested JSON result.
         const presenceText = result[0];
@@ -360,8 +393,8 @@ export function createRedisWorkerControlStore(
         const keys = workerControlKeys(environment, adminId, deviceId);
         const result = await redis.eval(
           COMMAND_SCRIPT,
-          [keys.presence, keys.command],
-          [instanceId, String(nowMs), String(WORKER_ONLINE_WINDOW_MS), JSON.stringify(command), String(WORKER_COMMAND_TTL_SECONDS)],
+          [keys.presence, keys.command, `${keys.command}:starts`],
+          [instanceId, String(nowMs), String(WORKER_ONLINE_WINDOW_MS), JSON.stringify(command), String(WORKER_COMMAND_TTL_SECONDS), String(WORKER_PRESENCE_TTL_SECONDS)],
         );
         if (result === "ok" || result === "offline" || result === "mismatch" || result === "stale") return result;
         throw new WorkerControlUnavailable();
@@ -404,7 +437,7 @@ export function createMemoryWorkerControlStore(
     const name = keys.presence;
     const existing = buckets.get(name);
     if (existing) return existing;
-    const created: MemoryBucket = { presence: null, command: null };
+    const created: MemoryBucket = { presence: null, command: null, scoped: new Map() };
     buckets.set(name, created);
     return created;
   }
@@ -416,7 +449,8 @@ export function createMemoryWorkerControlStore(
     current.command = liveSlot(current.command, nowMs);
     return {
       presence: current.presence ? presenceFrom(current.presence.value) : null,
-      command: current.command ? commandFrom(current.command.value) : null,
+      command: current.command ? commandFrom(current.command.value) :
+        liveSlot(current.scoped.get(current.presence?.value.instanceId ?? "") ?? null, nowMs)?.value[0] ?? null,
     };
   }
 
@@ -428,6 +462,7 @@ export function createMemoryWorkerControlStore(
       const retiredKey = `${workerControlKeys(environment, adminId, deviceId).presence}:${presence.instanceId}`;
       if ((retired.get(retiredKey) ?? 0) > nowMs) return null;
       if (presence.state === "disconnected") {
+        current.scoped.delete(presence.instanceId);
         retired.set(retiredKey, nowMs + WORKER_PRESENCE_TTL_SECONDS * 1000);
         const previous = liveSlot(current.presence, nowMs)?.value;
         if (previous && previous.instanceId !== presence.instanceId) return null;
@@ -438,7 +473,13 @@ export function createMemoryWorkerControlStore(
       current.command = reduced.command && current.command
         ? { value: reduced.command, expiresAt: current.command.expiresAt }
         : null;
-      return reduced.returned;
+      if (reduced.returned || current.presence.value.acknowledgedCommandId) return reduced.returned;
+      const scope = liveSlot(current.scoped.get(presence.instanceId) ?? null, nowMs);
+      if (!scope) return null;
+      scope.expiresAt = nowMs + WORKER_PRESENCE_TTL_SECONDS * 1000;
+      if (scope.value[0]?.id === acknowledgedCommandId) scope.value.shift();
+      if (!scope.value.length) current.scoped.delete(presence.instanceId);
+      return ["connected", "stopped", "error"].includes(presence.state) ? scope.value[0] ?? null : null;
     },
     async readDevice(adminId, deviceId) {
       const read = snapshot(adminId, deviceId);
@@ -454,6 +495,15 @@ export function createMemoryWorkerControlStore(
       current.command = liveSlot(current.command, nowMs);
       const decision = reduceCommand(current.presence?.value ?? null, instanceId, nowMs);
       if (decision !== "ready") return decision;
+      if (command.jobIds) {
+        if (current.presence?.value.state === "stopping" ||
+          (current.command?.value.instanceId === instanceId && current.command.value.action !== "start")) return "stale";
+        const queue = liveSlot(current.scoped.get(instanceId) ?? null, nowMs)?.value ?? [];
+        queue.push(command);
+        current.scoped.set(instanceId, { value: queue, expiresAt: nowMs + WORKER_PRESENCE_TTL_SECONDS * 1000 });
+        return "ok";
+      }
+      if (command.action !== "start") current.scoped.delete(instanceId);
       current.command = { value: { ...command }, expiresAt: nowMs + WORKER_COMMAND_TTL_SECONDS * 1000 };
       return "ok";
     },

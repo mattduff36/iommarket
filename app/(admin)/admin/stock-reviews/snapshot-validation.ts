@@ -56,6 +56,7 @@ const snapshot = z.object({
   profiles: z.array(z.object({ id: z.string(), name: z.string(), logoUrl: z.string().nullish(), tier: z.string(), isAdminPreview: z.boolean(), stockSourceBinding: z.object({ verifiedAt: z.iso.datetime().nullable() }).nullable(), user: z.object({ disabledAt: z.iso.datetime().nullable() }) })),
   dashboard: z.union([z.object({ ok: z.literal(true), devices: z.array(device) }), z.object({ ok: z.literal(false), error: z.string() })]),
   historyEntries: z.array(z.object({ id: z.string(), kind: z.enum(["report", "job"]), state: z.enum(["active", "archived", "deleted"]), manageable: z.boolean(), restoreState: z.literal("archived").optional() })),
+  batchStatuses: z.record(z.string(), z.enum(["QUEUED", "LEASED", "SUCCEEDED", "FAILED", "CANCELLED"])).optional(),
   desktopEnabled: z.boolean(), now: z.number().finite(),
 });
 

@@ -105,7 +105,7 @@ describe("stock sync review", () => {
     ]} />);
     expect(screen.getAllByText(/Previously tracked website record/).length).toBeGreaterThan(0);
     expect(screen.getByText("sourceVehicleId:old-123")).toBeInTheDocument();
-    expect(screen.getAllByText(/No vehicle details were saved with this review/)).toHaveLength(2);
+    expect(screen.getAllByText(/absent from the latest complete dealer website check/)).toHaveLength(2);
     expect(screen.queryByRole("link", { name: "Source listing" })).not.toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: /Explain: The website record/ })[0]);
     expect(screen.getByRole("tooltip")).toHaveTextContent(/no linked listing to remove/i);

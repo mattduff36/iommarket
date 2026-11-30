@@ -23,6 +23,8 @@ import { validateListingAttributesWithServerPolicy } from "@/lib/listings/listin
 import { stockSyncReason } from "@/lib/dealer-stock-sync/review";
 import { checkRateLimit } from "@/lib/rate-limit";
 
+import { outsideSelectionBatches, readSelectionKeys } from "@/lib/dealer-stock-sync/selection-batches";
+
 const STALE = "This review is stale. Reload the page and try again.";
 const SAFE_ERROR = "Website stock sync could not be updated.";
 const VEHICLE_SLUGS = ["car", "van", "motorbike", "motorhome"];
@@ -202,7 +204,7 @@ export async function saveStockReviewVehicle(input: unknown): Promise<
         where: {
           bindingId: report.bindingId,
           OR: [
-            { status: { in: ["QUEUED", "LEASED"] } },
+            { status: { in: ["QUEUED", "LEASED"] }, ...outsideSelectionBatches(report.plan) },
             { kind: "APPLY", reportId: report.id, status: { notIn: ["FAILED", "CANCELLED"] } },
           ],
         },
@@ -232,7 +234,10 @@ export async function saveStockReviewVehicle(input: unknown): Promise<
         data: {
           status: "PENDING_REVIEW",
           fingerprint: nextFingerprint,
-          plan: planAfterCorrection(report.plan, corrected.actions) as unknown as Prisma.InputJsonValue,
+          plan: { ...planAfterCorrection(report.plan, corrected.actions),
+            selectionKeys: readSelectionKeys(report.plan, report.fingerprint, actions.length).map((key, index) =>
+              actions[index] === original ? `${nextFingerprint}:${index}` : key),
+          } as unknown as Prisma.InputJsonValue,
         },
       });
       if (saved.count !== 1) return { error: STALE };

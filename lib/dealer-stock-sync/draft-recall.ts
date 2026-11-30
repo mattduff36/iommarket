@@ -1,3 +1,7 @@
+import { readQueuedReviewBatches, outsideSelectionBatches } from "./selection-batches";
+import { advanceSiblingSnapshots } from "./selection-batch-store";
+import { fingerprintSnapshot, matchesStockFingerprint } from "./fingerprint";
+import { loadStockSyncSnapshot } from "./snapshot";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { stockDraftReceiptInclude } from "./draft-handoff-store";
@@ -70,9 +74,9 @@ export async function changeStockDraftOwnership(tx: Prisma.TransactionClient, in
     tx.dealerProfile.findUnique({ where: { id: report.dealerId }, select: {
       userId: true, isAdminPreview: true, user: { select: { role: true, disabledAt: true, deletedAt: true } },
     } }),
-    tx.dealerStockSyncJob.findFirst({ where: { bindingId: report.bindingId, status: { in: ["QUEUED", "LEASED"] } }, select: { id: true } }),
+    tx.dealerStockSyncJob.findFirst({ where: { bindingId: report.bindingId, status: { in: ["QUEUED", "LEASED"] }, ...outsideSelectionBatches(report.plan) }, select: { id: true } }),
     tx.listingRevision.findFirst({ where: { listingId: listing.id, status: { in: ["DRAFT", "PENDING"] } }, select: { id: true } }),
-    tx.dealerStockSyncReport.findFirst({ where: { bindingId: report.bindingId, id: { not: report.id }, status: { in: ["PENDING_REVIEW", "APPROVED", "APPLIED", "REJECTED"] }, createdAt: { gt: report.createdAt } }, select: { id: true } }),
+    tx.dealerStockSyncReport.findFirst({ where: { bindingId: report.bindingId, id: { not: report.id }, NOT: { scrapeRunId: { startsWith: "selection:" } }, status: { in: ["PENDING_REVIEW", "APPROVED", "APPLIED", "REJECTED"] }, createdAt: { gt: report.createdAt } }, select: { id: true } }),
     tx.payment.findFirst({ where: { listingId: listing.id, refundedAt: null, status: { in: ["PENDING", "SUCCEEDED"] } }, select: { id: true } }),
     tx.sampleCheckout.findFirst({ where: { targetId: listing.id, kind: { in: ["listing_payment", "listing_and_featured", "featured_upgrade"] }, status: { in: ["PENDING", "SUCCEEDED"] } }, select: { id: true } }),
   ]);
@@ -82,6 +86,10 @@ export async function changeStockDraftOwnership(tx: Prisma.TransactionClient, in
       dealer.user.disabledAt || dealer.user.deletedAt || revision || newer) throw new StockDraftRecallError(STALE);
   if (busy) throw new StockDraftRecallError("Wait for this dealer's current stock task to finish before changing draft ownership.");
   if (payment || checkout) throw new StockDraftRecallError("This draft has a pending or successful payment. Resolve its payment state before changing draft ownership.");
+  const batches = readQueuedReviewBatches(report.plan);
+  if (batches.some(batch => batch.actions.some(action => action.listingId === listing.id ||
+    action.sourceIdentityKey === input.sourceIdentityKey))) throw new StockDraftRecallError(STALE);
+  const beforeStock = batches.length ? await loadStockSyncSnapshot(report.dealerId, actions, tx) : null;
   const now = new Date();
   if (input.operation === "moderation") {
     await assertStoredStockDraftReady(tx, { listingId: listing.id, adminReview: true });
@@ -115,12 +123,19 @@ export async function changeStockDraftOwnership(tx: Prisma.TransactionClient, in
       sourceIdentityKey: input.sourceIdentityKey, displayTitle: listing.title,
       reason: input.operation === "recall" ? "admin-stock-review" : "submitted-dealer-review",
     }];
+  let nextFingerprint = report.fingerprint;
+  if (beforeStock) {
+    const afterStock = await loadStockSyncSnapshot(report.dealerId, nextActions, tx);
+    if (!afterStock) throw new StockDraftRecallError(STALE);
+    if (matchesStockFingerprint(beforeStock, report.fingerprint)) nextFingerprint = fingerprintSnapshot(afterStock);
+    await advanceSiblingSnapshots(tx, report, beforeStock, afterStock, [{ kind: "unchanged", listingId: listing.id, sourceIdentityKey: input.sourceIdentityKey }]);
+  }
   const saved = await tx.dealerStockSyncReport.updateMany({
     where: { id: report.id, fingerprint: report.fingerprint, status: report.status },
-    data: { status: "PENDING_REVIEW", plan: planAfterCorrection(report.plan, nextActions) as Prisma.InputJsonValue },
+    data: { status: "PENDING_REVIEW", ...(nextFingerprint !== report.fingerprint ? { fingerprint: nextFingerprint } : {}), plan: planAfterCorrection(report.plan, nextActions) as Prisma.InputJsonValue },
   });
   if (saved.count !== 1) throw new StockDraftRecallError(STALE);
-  // Deliberately do not rebase the report fingerprint: unrelated stale proposals remain stale.
+  // Unrelated stale proposals retain their original fence.
   await tx.dealerStockSyncAudit.create({ data: {
     reportId: report.id, actorId: actor.id, action: input.operation === "recall" ? "admin-recall-dealer-draft" : "admin-submit-recalled-draft",
     before: { receiptId: receipt.id, originReportId: receipt.reportId, listingId: listing.id,
