@@ -91,3 +91,20 @@ it("excludes missing and unverified sources from Select all while showing their 
   expect(screen.getByText("Mannin Motors Ltd").parentElement).toHaveTextContent("Scraper not configured");
   expect(screen.getByText("Motorsave ltd").parentElement).toHaveTextContent("Source awaiting verification");
 });
+
+it.each(["QUEUED", "LEASED"] as const)("keeps a %s partial approval inside its original result", status => {
+  const initial = snapshot();
+  const parent = initial.outstanding[0];
+  const action = { kind: "create", sourceIdentityKey: "car", listingId: null };
+  parent.plan = { actions: [], queuedReviewBatches: [{ jobId: "apply", reportId: "child", operation: "approve", actions: [action] }] };
+  initial.outstanding.push({ ...parent, id: "child", status: "APPROVED", plan: { actions: [action] } });
+  initial.jobs.push({ id: "apply", kind: "APPLY", status, error: null, createdAt: parent.createdAt,
+    startedAt: null, reportId: "child", report: { id: "child", status: "APPROVED" }, binding: parent.binding });
+  initial.batchStatuses = { child: status };
+  initial.historyEntries.push({ id: "child", kind: "report", state: "active", manageable: false },
+    { id: "apply", kind: "job", state: "active", manageable: false });
+  render(<StockReviewsClient initial={initial} query={{}} />);
+  expect(screen.getAllByRole("button", { name: /Open dealer stock review/ })).toHaveLength(1);
+  expect(document.getElementById("stock-review-result-report")).toHaveTextContent(status === "QUEUED" ? "1 queued" : "1 processing");
+  expect(screen.getByText("Needs attention (1)")).toBeVisible();
+});
