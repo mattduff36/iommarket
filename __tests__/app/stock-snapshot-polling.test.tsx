@@ -102,6 +102,29 @@ describe("stock snapshot polling", () => {
     expect(result.current.snapshot).toEqual({ version: 2 });
   });
 
+  it("cancels a backgrounded read and catches up once on returning online", async () => {
+    const first = pending<Response>();
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    vi.mocked(fetch).mockReturnValueOnce(first.promise);
+    const { result } = renderHook(() => useStockSnapshot(initial, safe, valid));
+    await tick();
+    visibility.mockReturnValue("hidden");
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(vi.mocked(fetch).mock.calls[0][1]?.signal?.aborted).toBe(true);
+    online.mockReturnValue(false);
+    visibility.mockReturnValue("visible");
+    await act(async () => first.resolve(response({ version: 99 }) as Response));
+    await tick(30_000);
+    expect(result.current.snapshot).toBe(initial);
+    expect(result.current.connectionLost).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    online.mockReturnValue(true);
+    await act(async () => window.dispatchEvent(new Event("online")));
+    expect(result.current.snapshot).toEqual({ version: 2 });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("aborts reads on unmount without scheduling more work", async () => {
     const first = pending<Response>();
     vi.mocked(fetch).mockReturnValueOnce(first.promise);

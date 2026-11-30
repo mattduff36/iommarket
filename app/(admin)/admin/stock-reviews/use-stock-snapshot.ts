@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 
 const POLL_MS = 5_000;
 const TIMEOUT_MS = 10_000;
-const isVisible = () => document.visibilityState !== "hidden";
+const canPoll = () => document.visibilityState !== "hidden" && navigator.onLine !== false;
 const RefreshContext = createContext<(() => void) | undefined>(undefined);
 
 export const StockSnapshotRefreshProvider = RefreshContext.Provider;
@@ -33,6 +33,7 @@ export function useStockSnapshot<T>(
     let controller: AbortController | null = null;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let deferred: { value: T } | undefined;
+    let pausedRequest: AbortController | null = null;
     let failures = 0;
     let nextPollAt = Date.now() + callbacks.current.pollInterval(initial);
     // A new server payload (including query navigation) supersedes old reads.
@@ -47,7 +48,7 @@ export function useStockSnapshot<T>(
     }
 
     async function poll(force = false) {
-      if (stopped || !isVisible()) return;
+      if (stopped || !canPoll()) return;
       commitDeferred();
       if (!force && Date.now() < nextPollAt) return;
       if (inFlight) return;
@@ -73,19 +74,21 @@ export function useStockSnapshot<T>(
           }, TIMEOUT_MS);
         });
         const value = await Promise.race([request, deadline]);
-        if (stopped) return;
+        if (stopped || pausedRequest === requestController) return;
         failures = 0;
         nextPollAt = Date.now() + callbacks.current.pollInterval(value);
         deferred = { value };
         setConnectionLost(false);
-        if (isVisible()) commitDeferred();
+        if (canPoll()) commitDeferred();
       } catch {
+        if (stopped || pausedRequest === requestController) return;
         failures += 1;
         nextPollAt = Date.now() + Math.min(60_000, POLL_MS * 2 ** Math.min(failures, 4));
         if (!stopped) setConnectionLost(true);
       } finally {
         clearTimeout(timeout);
         timeout = undefined;
+        pausedRequest = null;
         controller = null;
         inFlight = false;
         if (!stopped && reloadQueued) {
@@ -100,15 +103,26 @@ export function useStockSnapshot<T>(
       else void poll(true);
     };
     const timer = setInterval(() => void poll(), POLL_MS);
-    const visible = () => { if (isVisible()) void poll(true); };
-    document.addEventListener("visibilitychange", visible);
+    const onAvailabilityChange = () => {
+      if (canPoll()) reloadRef.current();
+      else {
+        reloadQueued = false;
+        pausedRequest = controller;
+        controller?.abort();
+      }
+    };
+    document.addEventListener("visibilitychange", onAvailabilityChange);
+    window.addEventListener("online", onAvailabilityChange);
+    window.addEventListener("offline", onAvailabilityChange);
     return () => {
       stopped = true;
       reloadRef.current = () => {};
       clearInterval(timer);
       clearTimeout(timeout);
       controller?.abort();
-      document.removeEventListener("visibilitychange", visible);
+      document.removeEventListener("visibilitychange", onAvailabilityChange);
+      window.removeEventListener("online", onAvailabilityChange);
+      window.removeEventListener("offline", onAvailabilityChange);
     };
   }, [initial]);
 
