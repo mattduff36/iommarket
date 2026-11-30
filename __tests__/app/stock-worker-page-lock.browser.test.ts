@@ -67,7 +67,9 @@ beforeEach(async () => {
 
 async function lock() {
   await page.evaluate(() => {
-    window.releaseStockWorkerLock = window.StockWorkerPageLock.lockStockWorkerPage(document.getElementById("dock")!);
+    const queue = document.createElement("div"); queue.id = "queue"; queue.style.cssText="position:fixed;top:0;left:20%;width:50%;z-index:2147483647;pointer-events:none"; queue.innerHTML = '<ol style="overflow:auto;overscroll-behavior:contain;height:100px;pointer-events:auto" tabindex="0"><li style="height:900px">Live dealer queue</li></ol>'; document.body.append(queue);
+    const release = window.StockWorkerPageLock.lockStockWorkerPage(document.getElementById("dock")!, queue);
+    window.releaseStockWorkerLock = () => {release(); queue.remove();};
   });
 }
 async function clickPoint(selector: string) {
@@ -115,6 +117,8 @@ describe("production stock worker page isolation in Chromium", () => {
     await wheelOver("#nested",120);
     await page.mouse.move(50,400);
     await page.mouse.wheel(0,100);
+    await wheelOver("#queue ol",120);
+    await page.waitForFunction(() => document.querySelector("#queue ol")!.scrollTop > 0);
     expect(await page.locator("#nested").evaluate(e => e.scrollTop)).toBe(0);
     expect(await page.evaluate(() => scrollY)).toBe(0);
     await page.locator("#toggle").click();
@@ -140,7 +144,7 @@ describe("production stock worker page isolation in Chromium", () => {
     expect(await page.evaluate(() => window.stockLockClicks.stop)).toBeUndefined();
     for (const key of ["Tab", "Tab", "Shift+Tab", "Tab", "Tab", "Tab"]) {
       await page.keyboard.press(key);
-      expect(await page.evaluate(() => Boolean(document.activeElement?.closest("#dock")))).toBe(true);
+      expect(await page.evaluate(() => Boolean(document.activeElement?.closest("#dock,#queue")))).toBe(true);
     }
     await page.locator("#stop").focus();
     await page.keyboard.press("Enter");
@@ -232,9 +236,9 @@ describe("production stock worker page isolation in Chromium", () => {
     });
     await lock();
     expect(await page.locator("main").getAttribute("inert")).toBeNull();
-    expect(await page.evaluate(() => Boolean(document.activeElement?.closest("#dock")))).toBe(true);
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest("#dock,#queue")))).toBe(true);
     await page.keyboard.press("Tab");
-    expect(await page.evaluate(() => Boolean(document.activeElement?.closest("#dock")))).toBe(true);
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest("#dock,#queue")))).toBe(true);
     await page.evaluate(() => window.releaseStockWorkerLock());
     expect(await page.locator("main").getAttribute("inert")).toBe("prior-ancestor");
     expect(await page.locator("#dock").getAttribute("tabindex")).toBe("3");

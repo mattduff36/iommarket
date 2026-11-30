@@ -66,15 +66,15 @@ describe("Stock Reviews live worker", () => {
   const view = render(<StockWorkerDashboard initial={initial} managedSnapshot jobs={[job]} readyCount={0} />);
   view.rerender(<StockWorkerDashboard initial={initial} managedSnapshot jobs={[{ ...job, status: "SUCCEEDED" }]} readyCount={0} />);
   await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
   expect(document.querySelector("[data-stock-worker-backdrop]")).toBeNull();
   view.rerender(<StockWorkerDashboard initial={{ ok: true, devices: [] }} managedSnapshot jobs={[job]} readyCount={0} />);
   expect(screen.getByRole("contentinfo", { name: "Stock Updater" })).toBeVisible();
   expect(document.querySelector("[data-stock-worker-backdrop]")).toBeInTheDocument();
   view.rerender(<StockWorkerDashboard initial={{ ok: true, devices: [] }} managedSnapshot jobs={[{ ...job, status: "SUCCEEDED" }]} readyCount={0} />);
   await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
   expect(document.querySelector("[data-stock-worker-backdrop]")).toBeNull();
-  expect(screen.queryByRole("dialog")).toBeNull();
  });
  it("hides offline controls while keeping saved reviews and restores controls on connection", async () => {
   const offline = { ok: true as const, devices: connected().devices.map(device => ({ ...device, online: false })) };
@@ -128,7 +128,7 @@ describe("Stock Reviews live worker", () => {
   await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
   const suffix = reviewListingCount === 0 ? "no new changes" : `${reviewListingCount} ${reviewListingCount === 1 ? "listing" : "listings"} for review`;
   expect(within(footer).getByText(`Island Motors: Success - ${suffix}`)).toBeInTheDocument();
-  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("dialog", { name: "Stock Updater run finished" })).toBeVisible();
  });
  it("shows a pending command until the request resolves and prevents repeat submissions", async () => {
   let finish!: (value: { ok: true }) => void;

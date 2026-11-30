@@ -1,7 +1,7 @@
 const FOCUSABLE = 'button,a[href],input,select,textarea,[tabindex],[contenteditable="true"]';
 
-/** Isolate the background while leaving the scraper footer accessible. */
-export function lockStockWorkerPage(footer: HTMLElement) {
+/** Isolate the background while leaving the live queue and the real footer in their original stacking contexts. */
+export function lockStockWorkerPage(footer: HTMLElement, queue: HTMLElement) {
   const previousFocus = document.activeElement;
   const previousTabIndex = footer.getAttribute("tabindex");
   const previousOverflow = document.documentElement.style.overflow;
@@ -36,19 +36,20 @@ export function lockStockWorkerPage(footer: HTMLElement) {
       const [x, y, w, h] = sections[index];
       Object.assign(panel.style, { left: x+"px", top: y+"px", width: w+"px", height: h+"px" });
     });
+    queue.style.height = top+"px";
   }
 
   const isolated = new Set<Element>();
   const ancestorInert = new Map<Element,string>();
   function isolate() {
-    const path = new Set<Element>([footer,backdrop]);
-    for (const node of [footer,backdrop]) {
+    const path = new Set<Element>([footer,queue,backdrop]);
+    for (const node of [footer,queue,backdrop]) {
       for (let ancestor = node.parentElement; ancestor; ancestor = ancestor.parentElement) path.add(ancestor);
     }
     for (const parent of path) {
       const prior = parent.getAttribute("inert");
       if (prior !== null) { if (!ancestorInert.has(parent)) ancestorInert.set(parent,prior); parent.removeAttribute("inert"); }
-      if (parent === footer || parent === backdrop || parent === document.documentElement) continue;
+      if (parent === footer || parent === queue || parent === backdrop || parent === document.documentElement) continue;
       for (const child of parent.children) {
         if (!path.has(child) && !child.hasAttribute("inert")) { child.setAttribute("inert",""); isolated.add(child); }
       }
@@ -56,7 +57,7 @@ export function lockStockWorkerPage(footer: HTMLElement) {
   }
   function allowed(event: Event) {
     const path = event.composedPath();
-    return path.includes(footer);
+    return path.includes(footer) || path.includes(queue);
   }
   function blockOutside(event: Event) {
     if (allowed(event)) return;
@@ -64,7 +65,7 @@ export function lockStockWorkerPage(footer: HTMLElement) {
     event.stopImmediatePropagation();
   }
   function controls() {
-    return [...footer.querySelectorAll<HTMLElement>(FOCUSABLE)]
+    return [queue,footer].flatMap(region => [...region.querySelectorAll<HTMLElement>(FOCUSABLE)])
       .filter(element => element.tabIndex >= 0 && !element.matches(":disabled") && !element.closest("[inert],[hidden]") &&
         element.getClientRects().length && getComputedStyle(element).visibility !== "hidden");
   }
@@ -96,7 +97,7 @@ export function lockStockWorkerPage(footer: HTMLElement) {
   const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
   for (let node: HTMLElement | null = footer; node; node = node.parentElement) resize?.observe(node);
   isolate(); measure();
-  if (!footer.contains(document.activeElement)) focusFooter();
+  if (!footer.contains(document.activeElement) && !queue.contains(document.activeElement)) focusFooter();
 
   return () => {
     mutations.disconnect(); resize?.disconnect();
