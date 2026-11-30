@@ -105,7 +105,7 @@ function Row({
         <StockReviewReason action={action} />
       ) : null}
       {action.kind === "missing_once" || action.kind === "unpublish" ? (
-        <p className="text-text-secondary">Missing from {action.absenceCount} complete checks</p>
+        <p className="text-text-secondary">{action.kind === "unpublish" && action.reason === "source-sold" ? "Marked sold on the dealer website" : `Missing from ${action.absenceCount} complete checks`}</p>
       ) : null}
       {action.kind === "create" ? (
         <p className="text-text-secondary">

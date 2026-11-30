@@ -327,9 +327,20 @@ describe("admin stock review corrections", () => {
     };
     const soldHeld = await install([blocked()], [soldListing]);
     const sold = await saveStockReviewVehicle(input(soldHeld.fingerprint));
-    expect(actionError(sold)).toMatch(/sold listing/);
+    expect(actionError(sold)).toMatch(/possible duplicate/);
     expect(db.dealerStockSyncReport.updateMany).not.toHaveBeenCalled();
     expect(db.dealerStockSyncAudit.create).not.toHaveBeenCalled();
+  });
+
+  it("records the checked duplicate IDs when an admin confirms a distinct same-title vehicle", async () => {
+    const possible = blocked({ reason: "possible-duplicate-listing" });
+    const candidate = { id: "sold-1", status: "SOLD", updatedAt: new Date(), title: "2020 Ford Focus", soldAt: new Date(),
+      attributeValues: [], revisions: [], slug: null, reviewSourceIdentity: null };
+    const held = await install([possible], [candidate]);
+    const result = await saveStockReviewVehicle(input(held.fingerprint, { title: candidate.title }));
+    expect(result).toHaveProperty("data");
+    const saved = db.dealerStockSyncReport.updateMany.mock.calls[0]![0].data.plan.actions;
+    expect(saved[0]).toMatchObject({ kind: "create", listingId: null, confirmedDistinctFrom: ["sold-1"] });
   });
 
   it("loads a blank manual draft when the saved review has no source metadata", async () => {

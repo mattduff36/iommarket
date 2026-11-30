@@ -25,7 +25,7 @@ const action = z.discriminatedUnion("kind", [
   base.extend({ kind: z.literal("conflict"), reason: z.string(), changes }),
   base.extend({ kind: z.literal("blocked"), reason: z.string() }),
   base.extend({ kind: z.literal("missing_once"), absenceCount: z.number() }),
-  base.extend({ kind: z.literal("unpublish"), absenceCount: z.number() }),
+  base.extend({ kind: z.literal("unpublish"), reason: z.literal("source-sold").optional(), absenceCount: z.number() }),
   base.extend({ kind: z.literal("unchanged") }),
 ]);
 const applyRecovery = z.object({
@@ -53,7 +53,7 @@ const device = z.object({
 });
 const snapshot = z.object({
   outstanding: z.array(report), recentReports: z.array(report), jobs: z.array(job),
-  profiles: z.array(z.object({ id: z.string(), name: z.string(), logoUrl: z.string().nullish(), tier: z.string(), isAdminPreview: z.boolean(), stockSourceBinding: z.object({ verifiedAt: z.iso.datetime().nullable() }).nullable(), user: z.object({ disabledAt: z.iso.datetime().nullable() }) })),
+  profiles: z.array(z.object({ stockHiddenFromPublic: z.boolean().optional(), id: z.string(), name: z.string(), logoUrl: z.string().nullish(), tier: z.string(), isAdminPreview: z.boolean(), stockSourceBinding: z.object({ verifiedAt: z.iso.datetime().nullable() }).nullable(), user: z.object({ disabledAt: z.iso.datetime().nullable() }) })),
   dashboard: z.union([z.object({ ok: z.literal(true), devices: z.array(device) }), z.object({ ok: z.literal(false), error: z.string() })]),
   historyEntries: z.array(z.object({ id: z.string(), kind: z.enum(["report", "job"]), state: z.enum(["active", "archived", "deleted"]), manageable: z.boolean(), restoreState: z.literal("archived").optional() })),
   batchStatuses: z.record(z.string(), z.enum(["QUEUED", "LEASED", "SUCCEEDED", "FAILED", "CANCELLED"])).optional(),

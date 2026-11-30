@@ -85,8 +85,8 @@ const update: PlanAction = {
 
 describe("applyFrozenPlan", () => {
   it("restores a reviewed automatic expiry for 60 days from the sighting", async () => {
-    const plan = snapshot([{ ...update, renewal: true, changes: [], review: {
-      displayTitle: "Vehicle", flags: [], pricePence: null, mileage: null, year: null, categorySlug: null,
+    const plan = snapshot([{ ...update, renewal: true, review: {
+      displayTitle: "Vehicle", flags: [], pricePence: 900_000, mileage: null, year: null, categorySlug: null,
       sourceUrl: null, safePhotoUrls: [], availability: "available", provenance: [], sourceHash: "hash",
       capturedAt: "2026-11-01T12:00:00Z", coverageWarning: null, capacityWarning: null,
     } }]);
@@ -96,9 +96,14 @@ describe("applyFrozenPlan", () => {
       reportStatus: "APPROVED", actorId: "admin", jobId: "j", now: new Date("2026-11-30"), takeDown: vi.fn() };
     await applyFrozenPlan(request);
     expect(client.listing.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ status: "LIVE", featured: false, expiresAt: new Date("2026-12-31T12:00:00Z") }),
+      data: expect.objectContaining({ status: "LIVE", featured: false, price: 900_000, expiresAt: new Date("2026-12-31T12:00:00Z") }),
+    }));
+    expect(client.dealerStockSourceIdentity.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ baselinePricePence: 900_000 }),
     }));
     await expect(applyFrozenPlan({ ...request, now: new Date("2027-01-01") })).rejects.toThrow();
+    plan.actions[0]!.review!.pricePence = null;
+    await expect(applyFrozenPlan({ ...request, storedFingerprint: fingerprintSnapshot(plan) })).rejects.toThrow();
   });
 
   it("recognises round-tripped and legacy reviews while rejecting changed prices and conditions", () => {
@@ -151,6 +156,26 @@ describe("applyFrozenPlan", () => {
     expect(fingerprintSnapshot(current)).toBe(fingerprint);
   });
 
+  it("accepts distinct same-title stock only for the reviewed candidates and an unlinked source identity", async () => {
+    const action: Extract<PlanAction, { kind: "create" }> = { kind: "create", sourceIdentityKey: "sourceVehicleId:new", listingId: null,
+      title: "2018 Ford Focus", description: "Vehicle details", pricePence: 500000,
+      categorySlug: "car", attributes: { make: "Ford", model: "Focus" }, ownedImages: [{
+        publicId: "iommarket/listings/dealer/listing/1", url: "https://res.cloudinary.com/demo/image/upload/v1/iommarket/listings/dealer/listing/1.jpg",
+        provider: "CLOUDINARY", width: 1200, height: 800, order: 0 }], changes: [], confirmedDistinctFrom: ["listing-1"] };
+    const current = snapshot([action]);
+    const sold = { ...current.listings[0]!, status: "SOLD", title: action.title };
+    current.listings = [sold];
+    const { client } = writer();
+    const apply = () => applyFrozenPlan({ client, snapshot: current, storedFingerprint: fingerprintSnapshot(current),
+      reportId: "report", reportStatus: "APPROVED", actorId: "admin", jobId: "job", now: new Date(), takeDown: vi.fn() });
+    await apply();
+    expect(client.listing.create).toHaveBeenCalledTimes(1);
+    current.listings.push({ ...sold, id: "another-sold" });
+    await expect(apply()).rejects.toThrow(/possible duplicate/);
+    current.listings = [{ ...sold, reviewSourceIdentity: action.sourceIdentityKey }];
+    await expect(apply()).rejects.toThrow(/possible duplicate/);
+    expect(client.listing.create).toHaveBeenCalledTimes(1);
+  });
   it("rejects an older approved creation plan that duplicates sold stock", async () => {
     const current = snapshot([{ kind: "create", sourceIdentityKey: "changed-source", listingId: null,
       title: "2018 Ford Focus", description: "Vehicle details", pricePence: 500000,
@@ -159,7 +184,7 @@ describe("applyFrozenPlan", () => {
     const { client, calls } = writer();
     await expect(applyFrozenPlan({ client, snapshot: current, storedFingerprint: fingerprintSnapshot(current),
       reportId: "old-report", reportStatus: "APPROVED", actorId: "admin", jobId: "job", now: new Date(), takeDown: vi.fn(),
-    })).rejects.toThrow(/Sold stock is protected/);
+    })).rejects.toThrow(/possible duplicate listing/);
     expect(calls.create).not.toHaveBeenCalled();
     expect(calls.updateMany).not.toHaveBeenCalled();
   });

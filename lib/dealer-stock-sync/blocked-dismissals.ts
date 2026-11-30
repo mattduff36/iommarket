@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { possibleStockDuplicates } from "./plan";
 import type { FingerprintSnapshot } from "./fingerprint";
 import { isStockDraftOwnedAction } from "./draft-handoff";
 import { foundingManagedSlug, oceanManagedSlug } from "./legacy-identity";
@@ -65,7 +66,9 @@ function localContext(snapshot: FingerprintSnapshot, action: PlanAction, key: st
   const identity = identities[0];
   const slugs = new Set([foundingManagedSlug(snapshot.binding.registryKey, key), oceanManagedSlug(key)]);
   const duplicateManaged = action.kind === "conflict" && action.reason === "duplicate-managed-listing";
-  const related = snapshot.listings.filter(listing =>
+  const possibleDuplicates = action.kind === "blocked" && action.reason === "possible-duplicate-listing"
+    ? possibleStockDuplicates(action.review?.displayTitle ?? action.displayTitle ?? null, snapshot.listings, snapshot.identities, snapshot.binding.registryKey) : [];
+  const related = snapshot.listings.filter(listing => possibleDuplicates.includes(listing) ||
     (!duplicateManaged && listing.id === action.listingId) || listing.id === identity?.listingId ||
     listing.reviewSourceIdentity === key || (listing.slug !== null && slugs.has(listing.slug)) ||
     (action.kind === "blocked" && action.reason === "unmapped-existing-stock" &&
@@ -75,7 +78,7 @@ function localContext(snapshot: FingerprintSnapshot, action: PlanAction, key: st
       !(snapshot.binding.registryKey === "ocean-motor-village" && listing.slug?.startsWith("omv-"))));
   if (new Set(related.map(item => item.id)).size !== related.length ||
       related.some(item => item.stockDraft) ||
-      snapshot.identities.some(item => item.sourceIdentityKey !== key && item.listingId !== null && related.some(listing => listing.id === item.listingId)) ||
+      snapshot.identities.some(item => item.sourceIdentityKey !== key && item.listingId !== null && related.some(listing => listing.id === item.listingId && !possibleDuplicates.includes(listing))) ||
       snapshot.listings.some(item => item.stockDraft?.sourceIdentityKey === key) ||
       (action.listingId && !duplicateManaged && !related.some(item => item.id === action.listingId)) ||
       (identity?.listingId && !related.some(item => item.id === identity.listingId))) return null;
@@ -99,6 +102,9 @@ function dismissalSignature(snapshot: FingerprintSnapshot, action: PlanAction) {
   return stableStockContentSignature({
     version: 1, dealerId: snapshot.dealer.id, bindingId: snapshot.binding.id, registryKey: snapshot.binding.registryKey,
     sourceIdentityKey: key, kind: action.kind, reason: action.reason,
+    ...(action.reason === "manual-taken-down" && action.kind === "blocked" && action.section !== "missing" && {
+      lastAbsenceRunId: snapshot.identities.find(identity => identity.sourceIdentityKey === key)?.lastAbsenceRunId ?? null,
+    }),
     section: action.kind === "blocked" ? action.section : null,
     listingId: action.reason === "duplicate-managed-listing" ? null : action.listingId,
     changes: action.kind === "conflict" ? [...action.changes].sort((a, b) => a.field.localeCompare(b.field)) : [],

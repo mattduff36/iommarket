@@ -70,6 +70,14 @@ describe("durable blocked dismissals", () => {
     const changed = { ...fresh, identities: fresh.identities.map(item => ({ ...item, baselineMileage: 1 })) };
     expect(filter(changed, saved)).toEqual(changed.actions);
   });
+  it("reopens a dismissed return only after another absence or a change in evidence", () => {
+    const action = blocked({ listingId: "listing", section: "other", reason: "manual-taken-down" });
+    const identity = { sourceIdentityKey: "sourceVehicleId:abc", listingId: "listing", baselinePricePence: 100000,
+      baselineMileage: 12000, absenceCount: 0, lastAbsenceRunId: "missing-first", lastSeenRunId: "returned" };
+    const saved = { ...snapshot([action]), identities: [identity], listings: [{ ...listing("listing"), status: "TAKEN_DOWN" }] };
+    expect(filter({ ...saved, identities: [{ ...identity, lastSeenRunId: "still-present" }] }, saved)).toEqual([]);
+    expect(filter({ ...saved, identities: [{ ...identity, lastAbsenceRunId: "missing-again" }] }, saved)).toEqual([action]);
+  });
   it("preserves absence tracking and resurfaces resolved missing blocks", () => {
     const missing = blocked({ listingId: "listing", section: "missing", reason: "paid-feature", review: undefined });
     const identity = { sourceIdentityKey: "sourceVehicleId:abc", listingId: "listing", baselinePricePence: 100000, baselineMileage: 12000, absenceCount: 2, lastAbsenceRunId: "old", lastSeenRunId: "seen" };
@@ -88,6 +96,15 @@ describe("durable blocked dismissals", () => {
       { ...snapshot([action]), listings: [listing("listing")], identities: [identity, { ...identity, sourceIdentityKey: "sourceVehicleId:other" }] },
       { ...snapshot([action]), listings: [listing("listing"), listing("listing")], identities: [identity] },
     ]) expect(filter(saved, saved)).toEqual(saved.actions);
+  });
+  it("remembers a dismissed title match with a different sold reference until the candidates change", () => {
+    const action = blocked({ reason: "possible-duplicate-listing" });
+    const sold = { ...listing("sold"), title: "2020 Ford Focus", status: "SOLD", reviewSourceIdentity: "sourceVehicleId:older" };
+    const identity = { sourceIdentityKey: sold.reviewSourceIdentity, listingId: sold.id, baselinePricePence: 100000, baselineMileage: 12000,
+      absenceCount: 2, lastAbsenceRunId: "run", lastSeenRunId: "older" };
+    const saved = { ...snapshot([action]), listings: [sold], identities: [identity] };
+    expect(filter(saved, saved)).toEqual([]);
+    expect(filter({ ...saved, listings: [sold, { ...sold, id: "another" }] }, saved)).toEqual([action]);
   });
   it("compares all duplicate-managed listings, independent of their arbitrary first match", () => {
     const conflict: PlanAction = { kind: "conflict", reason: "duplicate-managed-listing", sourceIdentityKey: "sourceVehicleId:abc", listingId: "one", changes: [], review: review() };

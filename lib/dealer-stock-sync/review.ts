@@ -1,7 +1,8 @@
 import type { PlanAction } from "./types";
 
-/** Sold identities remain in plans for absence safety, but never in the review queue. */
+/** Exclude sold stock from import while keeping explicit removal proposals reviewable. */
 export function isSoldStockReviewAction(action: PlanAction): boolean {
+  if (action.kind === "unpublish" && action.reason === "source-sold") return false;
   return action.review?.availability === "sold" ||
     Boolean(action.review?.flags.includes("sold-exclude-from-live-import")) ||
     (action.kind === "blocked" && ["sold", "source-sold", "sold-preserved", "sold-exclude-from-live-import"].includes(action.reason));
@@ -52,12 +53,15 @@ const reasons: Record<string, string> = {
   "zero-inventory": "No stock was returned. Existing listings are protected.",
   "absent-baseline": "First check recorded the current listing values. Run another check to compare changes.",
   "dealer-edited": "The listing was edited after its last import. Review it manually.",
+  "possible-duplicate-listing": "This website vehicle shares a title with an existing dealer listing.",
   "unmapped-existing-stock": "Existing listings need to be matched to their website records before adding stock.",
   "images-not-owned": "No usable source photos were found.",
   "missing-region": "The dealer needs a location before stock can be added.",
   "paid-feature": "This featured listing is protected from automatic removal.",
   "sold-preserved": "The listing is already marked sold.",
   "manual-taken-down": "The listing was previously taken down.",
+  "poa": "The dealer advertises this vehicle as price on application. A published price is needed on iTrader.",
+  "missing-price": "The dealer website did not supply a price for this vehicle.",
   "pending-revision": "The listing has edits awaiting review.",
   "source-sold": "The website marks this vehicle as sold. Review it manually.",
   "duplicate-source": "The website returned conflicting records for this vehicle.",

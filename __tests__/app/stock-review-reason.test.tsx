@@ -34,7 +34,7 @@ it("opens immediately for keyboard focus or a deliberate click and cancels on Es
 });
 it("does not open from hovering the reason text and cleans up a pending hover", () => {
   const { unmount } = render(<StockReviewReason action={action} />);
-  fireEvent.mouseEnter(screen.getByText(/missing price/i));
+  fireEvent.mouseEnter(screen.getByText(/did not supply a price/i));
   act(() => vi.advanceTimersByTime(400));
   expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   fireEvent.mouseEnter(screen.getByRole("button"));

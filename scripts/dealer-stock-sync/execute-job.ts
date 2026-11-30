@@ -139,7 +139,7 @@ async function scrapeJob(
     await fenced(async tx => {
       const seen = keys.filter((key): key is string => Boolean(key));
       await tx.dealerStockSourceIdentity.updateMany({ where: { bindingId: job.bindingId, sourceIdentityKey: { in: seen } },
-        data: { absenceCount: 0, lastAbsenceRunId: null, lastSeenRunId: job.id } });
+        data: { absenceCount: 0, lastSeenRunId: job.id } });
       return persistFailedScrape(tx, { bindingId: job.bindingId, dealerId: job.dealerId,
         scrapeRunId: job.id, failureReason: failure, jobId: job.id, diagnostics: scrapeDiagnostics(result) });
     });
@@ -158,7 +158,7 @@ async function scrapeJob(
       listings: current.listings,
     });
     // Extend only existing, unambiguously matched adverts after a complete scrape.
-    const available = new Set(inventory.filter(row => row.availability === "available").map(row => row.sourceIdentityKey));
+    const available = new Set(inventory.filter(row => row.availability === "available" && !row.isPoa && row.pricePence != null && row.pricePence > 0).map(row => row.sourceIdentityKey));
     const confirmed = plan.actions.filter(action => action.listingId && available.has(action.sourceIdentityKey) &&
       (action.kind === "unchanged" || action.kind === "update" ||
         (action.kind === "conflict" && ["absent-baseline", "dealer-edited"].includes(action.reason))));

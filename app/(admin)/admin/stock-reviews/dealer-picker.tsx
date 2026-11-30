@@ -26,13 +26,13 @@ export function StockDealerPicker({ dealers, unavailable = [], retainOnDisconnec
     <fieldset disabled={controls.pending || (!controls.online && !controls.requestRun)} className={styles.dealerGrid}>
       <legend className="sr-only">Enabled dealers with a Pro account</legend>
       {dealers.map(dealer => <label key={dealer.id} className="relative cursor-pointer">
-        <input type="checkbox" aria-label={dealer.name} className="peer sr-only" checked={selection.selected.includes(dealer.id)} onChange={() => selection.toggle(dealer.id)} />
+        <input type="checkbox" aria-label={dealer.name} aria-describedby={dealer.stockHiddenFromPublic ? `stock-access-${dealer.id}` : undefined} className="peer sr-only" checked={selection.selected.includes(dealer.id)} onChange={() => selection.toggle(dealer.id)} />
         <span className="flex h-full min-h-12 items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1 text-text-primary transition-colors hover:border-neon-blue-400 peer-checked:border-neon-blue-400 peer-checked:bg-neon-blue-500/10 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-neon-blue-400 peer-disabled:cursor-not-allowed peer-disabled:opacity-50 motion-reduce:transition-none">
           <span aria-hidden="true" className="shrink-0">
             <DealerLogo dealerName={dealer.name} logoUrl={dealer.logoUrl ?? null} fallbackText={dealerInitials(dealer.name)}
               className="size-8 rounded-lg border border-white/10 bg-graphite-800 font-heading text-[10px] text-slate-300" imageClassName="p-0.5" />
           </span>
-          <span className="min-w-0 flex-1 break-words font-heading text-xs leading-[1.25] font-semibold">{dealer.name}</span>
+          <span className="min-w-0 flex-1 break-words font-heading text-xs leading-[1.25] font-semibold">{dealer.name}{dealer.stockHiddenFromPublic && <span id={`stock-access-${dealer.id}`} className="mt-1 block font-sans font-normal text-amber-400">Stock hidden from public marketplace</span>}</span>
           <span aria-hidden="true" className={`flex size-4 shrink-0 items-center justify-center rounded-full border ${selection.selected.includes(dealer.id) ? "border-neon-blue-400 bg-neon-blue-600 text-white" : "border-border text-transparent"}`}><Check size={11} strokeWidth={3} /></span>
         </span>
       </label>)}

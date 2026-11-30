@@ -108,3 +108,12 @@ it.each(["QUEUED", "LEASED"] as const)("keeps a %s partial approval inside its o
   expect(document.getElementById("stock-review-result-report")).toHaveTextContent(status === "QUEUED" ? "1 queued" : "1 processing");
   expect(screen.getByText("Needs attention (1)")).toBeVisible();
 });
+
+it("shows when a scannable dealer's stock is hidden from the public marketplace", () => {
+  const initial = snapshot();
+  initial.profiles[0].stockHiddenFromPublic = true;
+  render(<StockReviewsClient initial={initial} query={{}} />);
+  const dealer = screen.getByRole("checkbox", { name: "Island Motors" });
+  expect(dealer).toBeEnabled();
+  expect(dealer).toHaveAccessibleDescription("Stock hidden from public marketplace");
+});

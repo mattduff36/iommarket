@@ -117,6 +117,7 @@ interface PlanBase {
 }
 
 export interface CreatePlanAction extends PlanBase {
+  confirmedDistinctFrom?: string[];
   condition?: "NEW" | "USED";
   kind: "create";
   sourceIdentityKey: string;
@@ -150,6 +151,7 @@ export interface MissingPlanAction extends PlanBase {
 }
 
 export interface UnpublishPlanAction extends PlanBase {
+  reason?: "source-sold";
   kind: "unpublish";
   sourceIdentityKey: string;
   listingId: string;

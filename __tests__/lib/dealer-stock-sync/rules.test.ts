@@ -92,8 +92,29 @@ describe("dealer stock sync rules", () => {
     const next = vehicle({ sourceIdentityKey: "sourceVehicleId:2", sourceImageUrls });
     const ready = plan({ vehicles: [next], listings: [], identities: [] });
     expect(ready.actions[0]).toMatchObject({ kind: "create", sourceImageUrls, ownedImages: [] });
-    const unmatched = plan({ vehicles: [next], listings: [listing({ reviewSourceIdentity: null })], identities: [] });
-    expect(unmatched.actions[0]).toMatchObject({ kind: "blocked", reason: "unmapped-existing-stock" });
+    const unmatched = plan({ vehicles: [next], listings: [listing({ reviewSourceIdentity: null, title: next.title! })], identities: [] });
+    expect(unmatched.actions[0]).toMatchObject({ kind: "blocked", reason: "possible-duplicate-listing", listingId: null });
+    const unrelated = plan({ vehicles: [next], listings: [listing({ reviewSourceIdentity: null, title: "Audi A5" })], identities: [] });
+    expect(unrelated.actions[0]).toMatchObject({ kind: "create", sourceIdentityKey: next.sourceIdentityKey });
+  });
+
+  it("keeps an ordinary dealer revision untouched when the live fields match", () => {
+    const live = listing({ openRevision: true, condition: "USED" });
+    const matched = plan({ vehicles: [vehicle({ condition: "USED" })], listings: [live] });
+    expect(matched.actions[0]).toMatchObject({ kind: "unchanged" });
+    const different = plan({ vehicles: [vehicle({ condition: "NEW" })], listings: [live] });
+    expect(different.actions[0]).toMatchObject({ kind: "blocked", reason: "pending-revision" });
+  });
+
+  it("requires a priced source for a matched live advert and for renewal", () => {
+    for (const status of ["LIVE", "EXPIRED"]) {
+      const source = vehicle({ isPoa: true, importable: false, skipReason: "poa" });
+      const result = plan({ vehicles: [source], listings: [listing({ status, automaticallyExpired: true })] });
+      expect(result.actions[0]).toMatchObject({ kind: "blocked", reason: "poa" });
+    }
+    const renewal = plan({ vehicles: [vehicle({ pricePence: 800_000 })], listings: [listing({ status: "EXPIRED", automaticallyExpired: true })] });
+    expect(renewal.actions[0]).toMatchObject({ kind: "update", renewal: true,
+      changes: [{ field: "price", before: 1_000_000, after: 800_000 }] });
   });
 
   it("does not change prices from invalid source records", () => {
@@ -139,6 +160,16 @@ describe("dealer stock sync rules", () => {
     const edited = plan({ vehicles: [vehicle({ pricePence: 900_000 })], listings: [listing({ price: 800_000 })] });
     expect(edited.actions).toContainEqual(expect.objectContaining({ kind: "conflict", reason: "dealer-edited" }));
 
+  });
+
+  it("archives a still-missing taken-down advert and requests review when its stock number returns", () => {
+    const listings = [listing({ status: "TAKEN_DOWN" })];
+    const missing = plan({ listings, identities: [identity({ absenceCount: 3 })] });
+    expect(missing.actions).toEqual([{ kind: "unchanged", sourceIdentityKey: "sourceVehicleId:1", listingId: "listing-1" }]);
+    expect(missing.patches[0]?.absenceCount).toBe(4);
+    const returned = plan({ listings, identities: missing.patches, vehicles: [vehicle()], scrapeRunId: "run-2" });
+    expect(returned.actions).toMatchObject([{ kind: "blocked", reason: "manual-taken-down", section: "other" }]);
+    expect(returned.patches[0]).toMatchObject({ absenceCount: 0, lastSeenRunId: "run-2" });
   });
 
   it("requires the normal absence threshold for a featured live listing", () => {
@@ -194,9 +225,9 @@ describe("dealer stock sync rules", () => {
     expect(changedIdentity.actions).toContainEqual(
       expect.objectContaining({
         kind: "blocked",
-        reason: "sold-preserved",
+        reason: "possible-duplicate-listing",
         sourceIdentityKey: "sourceVehicleId:99",
-        listingId: "listing-1",
+        listingId: null,
       }),
     );
     expect(changedIdentity.actions.some((action) => action.kind === "create")).toBe(false);
@@ -215,7 +246,7 @@ describe("dealer stock sync rules", () => {
       ],
     });
     expect(soldAtOnly.actions).toContainEqual(
-      expect.objectContaining({ kind: "blocked", reason: "sold-preserved", listingId: "listing-1" }),
+      expect.objectContaining({ kind: "blocked", reason: "possible-duplicate-listing", listingId: null }),
     );
     expect(soldAtOnly.actions.some((action) => action.kind === "create" || action.kind === "update")).toBe(false);
     expect(soldAtOnly.patches[0]?.listingId).toBeNull();
@@ -325,7 +356,7 @@ describe("dealer stock sync rules", () => {
     });
 
     const matched = plan({ vehicles: [vehicle({ availability: "sold" })] });
-    expect(matched.actions[0]).toMatchObject({ kind: "blocked", reason: "source-sold", listingId: "listing-1" });
+    expect(matched.actions[0]).toMatchObject({ kind: "unpublish", absenceCount: 0, reason: "source-sold", listingId: "listing-1" });
     expect(matched.patches[0]).toMatchObject({ absenceCount: 0, lastSeenRunId: "run-1", listingId: "listing-1" });
 
     const absent = plan({ vehicles: [] });
