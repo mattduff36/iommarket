@@ -31,7 +31,7 @@ export function reviewSections(actions: PlanAction[]): ReviewSections {
 
 export function actionLabel(action: PlanAction) {
   if (action.kind === "create") return "New listing";
-  if (action.kind === "update") return "Changed";
+  if (action.kind === "update") return action.renewal ? "Renew expired advert" : "Changed";
   if (action.kind === "missing_once") return "Missing once";
   if (action.kind === "unpublish") return "Proposed unpublish";
   if (action.kind === "conflict") return "Conflict";

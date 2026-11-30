@@ -1,4 +1,5 @@
 import type { uploadPreviewPackImages, PreviewUploadedImage } from "../../lib/preview-packs/upload";
+import { calculateExpiryDate } from "../../lib/listing-status";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { Prisma } from "@prisma/client";
@@ -143,7 +144,7 @@ async function scrapeJob(
     return;
   }
   await fenced(async (tx) => {
-    const current = await loadStockSyncSnapshot(job.dealerId, [], tx);
+    let current = await loadStockSyncSnapshot(job.dealerId, [], tx);
     if (!current || current.binding.registryKey !== binding.registryKey || !current.binding.verifiedAt ||
       dealerSyncBlockReason({ ...current.dealer, role: current.dealer.role as "USER" | "DEALER" | "ADMIN" })) throw new Error("Binding changed during check");
     const plan = buildStockSyncPlan({
@@ -154,6 +155,29 @@ async function scrapeJob(
       identities: current.identities,
       listings: current.listings,
     });
+    // Extend only existing, unambiguously matched adverts after a complete scrape.
+    const available = new Set(inventory.filter(row => row.availability === "available").map(row => row.sourceIdentityKey));
+    const confirmed = plan.actions.filter(action => action.listingId && available.has(action.sourceIdentityKey) &&
+      (action.kind === "unchanged" || action.kind === "update" ||
+        (action.kind === "conflict" && ["absent-baseline", "dealer-edited"].includes(action.reason))));
+    const expiresAt = calculateExpiryDate(new Date(Math.min(Date.parse(result.scrapeFinishedAt), Date.now())));
+    if (confirmed.length && expiresAt.getTime() > Date.now()) {
+      const extended = await tx.listing.updateMany({
+        where: { id: { in: confirmed.map(action => action.listingId!) }, dealerId: job.dealerId,
+          userId: current.dealer.userId, status: "LIVE", featured: false, soldAt: null, stockReviewHeld: false,
+          ownerArchivedAt: null, retentionPurgedAt: null, previewPackId: null, expiresAt: { lt: expiresAt } },
+        data: { expiresAt, lifecycleRevision: { increment: 1 } },
+      });
+      if (extended.count) {
+        const refreshed = await loadStockSyncSnapshot(job.dealerId, [], tx);
+        if (!refreshed) throw new Error("Dealer changed during stock check.");
+        current = refreshed;
+        for (const action of plan.actions) {
+          const listing = current.listings.find(row => row.id === action.listingId);
+          if (listing && action.kind === "update") action.lifecycleRevision = listing.lifecycleRevision;
+        }
+      }
+    }
     const identities = [...current.identities];
     for (const patch of plan.patches) {
       const index = identities.findIndex((item) => item.sourceIdentityKey === patch.sourceIdentityKey);

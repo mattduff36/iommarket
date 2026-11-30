@@ -148,6 +148,11 @@ function presentListingAction(
   if (listing.openRevision) {
     return { action: hold("pending-revision", "change"), patch };
   }
+  if (listing.status === "EXPIRED" && listing.automaticallyExpired && !listing.stockReviewHeld &&
+    !listing.previewPackId && vehicle.availability === "available" && identity?.listingId === listing.id) {
+    return { action: { kind: "update", renewal: true, listingId: listing.id, sourceIdentityKey: identity.sourceIdentityKey,
+      changes: [], lifecycleRevision: listing.lifecycleRevision, photoRevision: listing.photoRevision, featured: listing.featured }, patch };
+  }
   if (listing.previewPackId || listing.status !== "LIVE") {
     return { action: hold(listing.previewPackId ? "preview-listing" : "status-preserved", "change"), patch };
   }

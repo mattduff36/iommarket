@@ -58,6 +58,9 @@ export async function loadStockSyncSnapshot(
         slug: true,
         previewPackId: true,
         stockReviewHeld: true,
+        ownerArchivedAt: true,
+        statusEvents: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1,
+          select: { action: true, source: true, notes: true } },
         retentionPurgedAt: true,
         stockDraftReceipts: { orderBy: { createdAt: "desc" }, include: {
           revision: { select: { id: true, listingId: true, status: true, version: true } },
@@ -89,6 +92,9 @@ export async function loadStockSyncSnapshot(
     slug: listing.slug,
     previewPackId: listing.previewPackId,
     openRevision: listing.revisions.length > 0,
+    ...(listing.status === "EXPIRED" && !listing.ownerArchivedAt && listing.statusEvents?.[0]?.action === "EXPIRE" &&
+      listing.statusEvents[0].source === "SYSTEM" && listing.statusEvents[0].notes === "Listing expired automatically after expiry date"
+      ? { automaticallyExpired: true as const } : {}),
     ...(listing.stockReviewHeld ? { stockReviewHeld: true } : {}),
     ...(() => {
       const identity = dealer.stockSourceBinding!.identities.find(item => item.listingId === listing.id);

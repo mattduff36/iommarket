@@ -36,6 +36,7 @@ export interface InventoryVehicle {
 }
 
 export interface SyncListing {
+  automaticallyExpired?: true;
   condition?: "NEW" | "USED";
   stockReviewHeld?: boolean;
   stockDraft?: import("./draft-handoff").StockDraftHandoff;
@@ -131,6 +132,7 @@ export interface CreatePlanAction extends PlanBase {
 }
 
 export interface UpdatePlanAction extends PlanBase {
+  renewal?: true;
   conditionChange?: { before: "NEW" | "USED"; after: "NEW" | "USED" };
   kind: "update";
   sourceIdentityKey: string;

@@ -84,6 +84,23 @@ const update: PlanAction = {
 };
 
 describe("applyFrozenPlan", () => {
+  it("restores a reviewed automatic expiry for 60 days from the sighting", async () => {
+    const plan = snapshot([{ ...update, renewal: true, changes: [], review: {
+      displayTitle: "Vehicle", flags: [], pricePence: null, mileage: null, year: null, categorySlug: null,
+      sourceUrl: null, safePhotoUrls: [], availability: "available", provenance: [], sourceHash: "hash",
+      capturedAt: "2026-11-01T12:00:00Z", coverageWarning: null, capacityWarning: null,
+    } }]);
+    Object.assign(plan.listings[0]!, { status: "EXPIRED", automaticallyExpired: true });
+    const { client } = writer();
+    const request = { client, snapshot: plan, storedFingerprint: fingerprintSnapshot(plan), reportId: "r",
+      reportStatus: "APPROVED", actorId: "admin", jobId: "j", now: new Date("2026-11-30"), takeDown: vi.fn() };
+    await applyFrozenPlan(request);
+    expect(client.listing.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: "LIVE", featured: false, expiresAt: new Date("2026-12-31T12:00:00Z") }),
+    }));
+    await expect(applyFrozenPlan({ ...request, now: new Date("2027-01-01") })).rejects.toThrow();
+  });
+
   it("recognises round-tripped and legacy reviews while rejecting changed prices and conditions", () => {
     const scanner = snapshot([{ ...update, review: {
       displayTitle: "Test vehicle", condition: undefined, flags: [], pricePence: 900_000, mileage: null,
