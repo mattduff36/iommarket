@@ -119,29 +119,30 @@ afterEach(() => {
 });
 
 describe("staging test communications", () => {
-  it("captures both email entry points on verified staging without creating Resend", async () => {
+  it("routes both hosted staging email entry points exclusively to the two admins", async () => {
     applyEnv(verified);
     await sendResendEmail({ ...email, to: ["sync@example.invalid", email.to] });
     const strict = await sendStrictResendEmail({ ...email, to: "sync@example.invalid" });
 
-    expect(strict).toEqual({ id: "sim_audit123" });
+    expect(strict).toEqual({ id: "provider_1" });
     expect(create).toHaveBeenCalledTimes(2);
     expect(create.mock.calls[0][0].data).toMatchObject({
       adminId: "staging-test",
       action: "EMAIL",
       entityType: "StagingTestEffect",
     });
-    expect(constructed).not.toHaveBeenCalled();
-    expect(send).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(2);
+    for (const [message] of send.mock.calls as unknown as [{to:string[]}][]) expect(message.to).toEqual(["admin@mpdee.co.uk","d.p.marshall@hotmail.co.uk"]);
     expect(effects).not.toHaveBeenCalled();
   });
 
   it("captures when Resend is not configured and does not fall through", async () => {
     applyEnv({ ...verified, RESEND_API_KEY: undefined });
-    const result = await sendStrictResendEmail(email);
-    expect(result.id).toBe("sim_audit123");
+    await expect(sendStrictResendEmail(email)).rejects.toThrow(/not configured/);
     expect(constructed).not.toHaveBeenCalled();
   });
+
+  it("sends security messages only to their owner",async()=>{applyEnv(verified);await sendResendEmail({...email,accountSecurity:true});expect(send).toHaveBeenCalledWith(expect.objectContaining({to:email.to}),undefined);});
 
   it("propagates capture failures without calling the provider", async () => {
     applyEnv(verified);

@@ -27,6 +27,7 @@ export async function sendFeaturedReceiptCode(input: {
   });
   if (!limit.allowed || limit.unavailable) return false;
   await sendStrictResendEmail({
+    accountSecurity: true,
     to: input.to,
     subject: "Authorise your iTrader Featured listing upgrade",
     text: [

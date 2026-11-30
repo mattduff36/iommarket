@@ -1,4 +1,7 @@
 "use server";
+
+import { sendStagingEmail } from "@/lib/email/staging-delivery";
+import { isStagingDeployment } from "@/lib/deployment/environment";
 import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -64,13 +67,46 @@ export async function adminBilling(
     } else if (op === "issue") {
       const result = await issueOffer(form, admin.id);
       refresh();
-      return result;
+      if (isStagingDeployment()) {
+        const t = result.terms;
+        const offer =
+          (t.freeMonths ? t.freeMonths + " calendar month(s) free. " : "") +
+          (t.introMonths
+            ? t.introMonths +
+              " payments of £" +
+              (t.introPence / 100).toFixed(2) +
+              ", then "
+            : "") +
+          "£" +
+          (t.monthlyPence / 100).toFixed(2) +
+          " monthly.";
+        try {
+          await sendStagingEmail({
+            subject: result.dealerName + " dealer invitation",
+            text:
+              offer +
+              "\nReview your personalised dates and simulated billing terms: https://itrader.dev" +
+              result.claimPath,
+          });
+        } catch {
+          return {
+            error:
+              "Invitation saved. Admin email delivery could not be confirmed. Use Resend invitation to retry.",
+            claimPath: result.claimPath,
+          };
+        }
+      }
+      return { claimPath: result.claimPath };
     } else {
       const dealerId = String(form.get("dealerId")),
         id = String(form.get("offerId"));
       const settings = await loadSettings();
       const result = await db.$transaction(async (tx) => {
-        await lockDealer(tx, dealerId, op === "hold" || op === "resume");
+        const dealer = await lockDealer(
+          tx,
+          dealerId,
+          op === "hold" || op === "resume",
+        );
         if (op === "hold" || op === "resume") {
           await updateOutreachHold(tx, dealerId, admin.id, form, settings);
           return {};
@@ -80,6 +116,7 @@ export async function adminBilling(
         });
         const now = new Date();
         let claimPath: string | undefined;
+        let reminder: string | undefined;
         if (op === "collect" || op === "fail") {
           if (form.get("expectedDue") !== o.nextDue?.toISOString())
             throw new OfferError(
@@ -142,6 +179,7 @@ export async function adminBilling(
           });
         } else if (op === "remind") {
           const notice = reminderFor(o, settings, now);
+          reminder = notice ?? undefined;
           if (!notice)
             throw new OfferError(
               "No reminder is due under the current settings.",
@@ -154,9 +192,29 @@ export async function adminBilling(
           throw new OfferError(
             "This action is unavailable for the current offer.",
           );
-        return { claimPath };
+        return { claimPath, reminder, dealerName: dealer.name };
       });
       refresh();
+      if (
+        isStagingDeployment() &&
+        (("claimPath" in result && result.claimPath) ||
+          ("reminder" in result && result.reminder))
+      ) {
+        try {
+          await sendStagingEmail({
+            subject: result.dealerName + " dealer onboarding",
+            text:
+              result.reminder ??
+              "Review your offer and payment schedule: https://itrader.dev" +
+                result.claimPath,
+          });
+        } catch {
+          return {
+            error:
+              "Action recorded. Admin email delivery could not be confirmed.",
+          };
+        }
+      }
       return result;
     }
     refresh();

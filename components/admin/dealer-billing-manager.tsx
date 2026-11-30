@@ -339,7 +339,7 @@ export function DealerBillingManager({
     <section aria-label="Dealer billing" className="my-8 space-y-4">
       <h2 className="text-xl font-semibold">Dealer billing</h2>
       <p className="text-sm text-text-secondary">
-        Preview simulation. Invitations, reminders and collections are recorded
+        On hosted staging, invitations and reminders sent from this page go only to Matt and Dave. Scheduled reminders and collections are simulated and recorded
         here. No real payments are taken.
       </p>
       <nav aria-label="Billing views" className="flex flex-wrap gap-2">

@@ -50,6 +50,7 @@ export async function sendDealerCorrespondenceVerificationEmail(input: {
     expiresAt: input.expiresAt,
   });
   await sendStrictResendEmail({
+    accountSecurity: true,
     to: input.to,
     subject: email.subject,
     text: email.text,
