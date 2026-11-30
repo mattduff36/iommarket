@@ -105,8 +105,24 @@ export async function adminBilling(
         const dealer = await lockDealer(
           tx,
           dealerId,
-          op === "hold" || op === "resume",
+          op === "contact" || op === "hold" || op === "resume",
         );
+        if (op === "contact") {
+          const email = z.string().trim().email().max(254).parse(form.get("email")).toLowerCase();
+          if (email.endsWith(".preview")) {
+            throw new OfferError("Enter a deliverable billing email.");
+          }
+          await tx.dealerBillingContact.upsert({
+            where: { dealerId },
+            create: { dealerId, email },
+            update: { email },
+          });
+          await tx.dealerBillingOffer.updateMany({
+            where: { dealerId, status: { in: ["DRAFT", "ON_HOLD"] } },
+            data: { contact: email },
+          });
+          return {};
+        }
         if (op === "hold" || op === "resume") {
           await updateOutreachHold(tx, dealerId, admin.id, form, settings);
           return {};

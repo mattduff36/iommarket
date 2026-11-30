@@ -154,6 +154,7 @@ model DealerProfile {
 
   user                    User                          @relation(fields: [userId], references: [id], onDelete: Cascade)
   listings                Listing[]
+  billingContact          DealerBillingContact?
   billingOffers           DealerBillingOffer[]
   subscriptions           Subscription[]
   paymentCheckoutAttempts PaymentCheckoutAttempt[]
@@ -2685,6 +2686,12 @@ model StockReviewDraftReceipt {
   @@index([listingId, revisionId])
   @@index([dealerId, sourceIdentityKey])
 }
+model DealerBillingContact {
+  dealerId String @id
+  email String
+  dealer DealerProfile @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+}
+
 model DealerBillingOffer {
   id String @id @default(cuid())
   dealerId String

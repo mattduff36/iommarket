@@ -1,16 +1,25 @@
 "use client";
 
 import { useState } from "react";
+import { Plus } from "lucide-react";
 import type { BillingSettings, OfferTerms } from "@/lib/dealers/billing/types";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { AdminTable } from "@/components/admin/admin-table";
 import {
-  grid,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
   OfferFields,
   panel,
+  pounds,
   readTerms,
   selectClass,
-  termsText,
 } from "./billing-offer-fields";
 
 export type SubmitBilling = (form: FormData, success: string) => void;
@@ -24,36 +33,52 @@ interface Props {
 
 const reminders = [
   {
-    label: "Signup reminder",
+    label: "Complete signup",
     enabled: "signupEmails",
     days: "signupReminderDays",
   },
   {
-    label: "First payment reminder",
+    label: "First collection",
     enabled: "paymentEmails",
     days: "paymentReminderDays",
   },
   {
-    label: "Full-price reminder",
+    label: "Introductory price ending",
     enabled: "priceEmails",
     days: "priceReminderDays",
   },
 ] as const;
 
-export function BillingSettingsView({ settings, submit, busy, view }: Props) {
-  const [templateId, setTemplateId] = useState(settings.defaultTemplate);
-  const isNew = templateId === "";
-  const empty: OfferTerms = {
-    id: "",
-    name: "",
-    tier: "PRO",
-    freeMonths: 0,
-    introMonths: 0,
-    introPence: 0,
-    monthlyPence: 4999,
-  };
-  const chosen = settings.templates.find((t) => t.id === templateId) ?? empty;
+const secondary =
+  "rounded-md border border-border bg-surface-elevated px-3 text-text-primary";
+const heading = "text-lg font-semibold text-text-primary";
 
+function paymentSchedule(terms: OfferTerms) {
+  const opening =
+    terms.id === "continuation"
+      ? "After the existing grant"
+      : terms.freeMonths
+        ? `${terms.freeMonths} calendar ${terms.freeMonths === 1 ? "month" : "months"} free`
+        : "From signup";
+  const discount = terms.introMonths
+    ? `${terms.introMonths} payments of ${pounds(terms.introPence)}, then `
+    : "";
+  return `${opening} · ${discount}${pounds(terms.monthlyPence)} monthly`;
+}
+
+const empty: OfferTerms = {
+  id: "",
+  name: "",
+  tier: "PRO",
+  freeMonths: 0,
+  introMonths: 0,
+  introPence: 0,
+  monthlyPence: 4999,
+};
+
+export function BillingSettingsView({ settings, submit, busy, view }: Props) {
+  const [editor, setEditor] = useState<string | null>(null);
+  const existing = settings.templates.find((t) => t.id === editor);
   function save(next: BillingSettings, success: string) {
     const data = new FormData();
     data.set("op", "settings");
@@ -61,126 +86,185 @@ export function BillingSettingsView({ settings, submit, busy, view }: Props) {
     submit(data, success);
   }
 
-  if (view === "Offers")
+  if (view === "Offers") {
     return (
-      <section className={panel}>
-        <h3 className="text-lg font-semibold">Offer templates</h3>
-        <label>
-          Template
-          <select
-            className={selectClass}
-            value={templateId}
-            onChange={(e) => setTemplateId(e.target.value)}
+      <section className={panel} aria-label="Offer templates">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className={heading}>Offer templates</h3>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className={secondary}
+            leftIcon={<Plus size={15} aria-hidden />}
+            onClick={() => setEditor(crypto.randomUUID())}
           >
-            {settings.templates.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-            <option value="">Create a new template</option>
-          </select>
-        </label>
-        <form
-          key={templateId}
-          className="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const next = readTerms(
-              new FormData(e.currentTarget),
-              isNew ? crypto.randomUUID() : templateId,
-            );
-            const templates = isNew
-              ? [...settings.templates, next]
-              : settings.templates.map((t) => (t.id === templateId ? next : t));
-            save({ ...settings, templates }, "Offer template saved.");
-          }}
-        >
-          <OfferFields terms={chosen} />
-          <Button disabled={busy} type="submit">
-            {isNew ? "Create template" : "Save template"}
+            Create template
           </Button>
-        </form>
-        <details>
-          <summary>Current offer wording</summary>
-          <ul className="mt-2 space-y-2 text-sm">
+        </div>
+        <AdminTable aria-label="Offer templates">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Template</TableHead>
+              <TableHead>Payment schedule</TableHead>
+              <TableHead>
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {settings.templates.map((t) => (
-              <li key={t.id}>
-                <strong>{t.name}</strong> · {termsText(t)}
-              </li>
+              <TableRow key={t.id}>
+                <TableCell className="font-medium text-text-primary">
+                  {t.name}
+                  {t.id === settings.defaultTemplate && (
+                    <Badge variant="info" className="ml-2">Default</Badge>
+                  )}
+                </TableCell>
+                <TableCell className="text-sm text-text-secondary">
+                  {paymentSchedule(t)}
+                </TableCell>
+                <TableCell className="text-right">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className={secondary}
+                    aria-label={`Edit ${t.name}`}
+                    onClick={() => setEditor(t.id)}
+                  >
+                    Edit
+                  </Button>
+                </TableCell>
+              </TableRow>
             ))}
-          </ul>
-        </details>
+          </TableBody>
+        </AdminTable>
+        {editor && (
+          <form
+            key={editor}
+            aria-label={existing ? "Edit template" : "Create template"}
+            className="space-y-4 rounded-md border border-border border-l-[3px] border-l-neon-blue-500 p-4 sm:p-5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const next = readTerms(new FormData(e.currentTarget), editor);
+              const templates = existing
+                ? settings.templates.map((t) => (t.id === editor ? next : t))
+                : [...settings.templates, next];
+              save({ ...settings, templates }, "Offer template saved.");
+            }}
+          >
+            <h4 className={heading}>
+              {existing ? "Edit template" : "Create template"}
+            </h4>
+            <OfferFields terms={existing ?? empty} />
+            <div className="flex flex-wrap gap-2">
+              <Button disabled={busy} variant="trust" type="submit">
+                Save template
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => setEditor(null)}
+              >
+                Close
+              </Button>
+            </div>
+          </form>
+        )}
       </section>
     );
+  }
 
   return (
     <form
-      className={panel}
+      aria-label="Billing settings"
+      className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
-        const next: BillingSettings = {
+        const next = {
           ...settings,
           defaultTemplate: String(data.get("defaultTemplate")),
-          defaultMode: data.get("defaultMode") === "fixed" ? "fixed" : "signup",
+          defaultMode:
+            data.get("defaultMode") === "fixed"
+              ? ("fixed" as const)
+              : ("signup" as const),
         };
-        for (const reminder of reminders) {
-          next[reminder.enabled] = data.has(reminder.enabled);
-          next[reminder.days] = Number(data.get(reminder.days));
+        for (const r of reminders) {
+          next[r.enabled] = data.has(r.enabled);
+          next[r.days] = Number(data.get(r.days));
         }
         save(next, "Billing settings saved.");
       }}
     >
-      <h3 className="text-lg font-semibold">Defaults and reminders</h3>
-      <div className={grid}>
-        <label>
-          Default new-dealer template
-          <select
-            className={selectClass}
-            name="defaultTemplate"
-            defaultValue={settings.defaultTemplate}
-          >
-            {settings.templates.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Default start rule
-          <select
-            className={selectClass}
-            name="defaultMode"
-            defaultValue={settings.defaultMode}
-          >
-            <option value="signup">On completed signup</option>
-            <option value="fixed">Use an agreed end date</option>
-          </select>
-        </label>
-      </div>
-      {reminders.map((r) => (
-        <div className={`${grid} items-center`} key={r.enabled}>
-          <label>
-            <input
-              type="checkbox"
-              name={r.enabled}
-              defaultChecked={settings[r.enabled]}
-            />{" "}
-            {r.label} enabled
+      <div className="grid items-stretch gap-4 md:grid-cols-2">
+        <section className={panel}>
+          <h3 className={heading}>Signup defaults</h3>
+          <label className="block text-sm font-medium">
+            Default offer
+            <select
+              className={selectClass}
+              name="defaultTemplate"
+              defaultValue={settings.defaultTemplate}
+            >
+              {settings.templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
           </label>
-          <Input
-            type="number"
-            min={0}
-            step={1}
-            required
-            name={r.days}
-            label={`${r.label} days in advance`}
-            defaultValue={settings[r.days]}
-          />
-        </div>
-      ))}
-      <Button disabled={busy} type="submit">
+          <label className="block text-sm font-medium">
+            Free period starts
+            <select
+              className={selectClass}
+              name="defaultMode"
+              defaultValue={settings.defaultMode}
+            >
+              <option value="signup">When signup is completed</option>
+              <option value="fixed">Fixed date</option>
+            </select>
+          </label>
+        </section>
+        <section className={panel}>
+          <h3 className={heading}>Reminder timing</h3>
+          <div className="divide-y divide-border">
+            {reminders.map((r) => (
+              <div
+                key={r.enabled}
+                className="flex flex-wrap items-center justify-between gap-3 py-3"
+              >
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-neon-blue-500"
+                    name={r.enabled}
+                    defaultChecked={settings[r.enabled]}
+                  />
+                  {r.label}
+                </label>
+                <div className="flex items-center gap-2 text-sm text-text-secondary">
+                  <Input
+                    type="number"
+                    min={0}
+                    max={365}
+                    step={1}
+                    required
+                    className="w-16"
+                    aria-label={`${r.label} days before`}
+                    name={r.days}
+                    defaultValue={settings[r.days]}
+                  />
+                  <span>days before</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+      <Button disabled={busy} variant="trust" type="submit">
         Save settings
       </Button>
     </form>

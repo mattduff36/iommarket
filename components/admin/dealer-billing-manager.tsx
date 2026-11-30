@@ -1,10 +1,29 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type ReactNode,
+} from "react";
 import { useRouter } from "next/navigation";
 import { billingDate, firstChargeDate } from "@/lib/dealers/billing/schedule";
 import { adminBilling } from "@/actions/dealer-billing";
-import Link from "@/components/navigation/link";
+import { ArrowUpRight } from "lucide-react";
+import { AdminRecordLink } from "@/components/admin/admin-record-link";
+import { AdminTable, AdminTableEmpty } from "@/components/admin/admin-table";
+import { DealerAccountBadge } from "@/components/admin/dealer-account-badge";
+import { getDealerPackageLabel } from "@/lib/config/dealer-tiers";
+import {
+  TableHeader,
+  TableRow,
+  TableHead,
+  TableBody,
+  TableCell,
+} from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { dealerAdminHref } from "@/lib/admin/record-href";
@@ -54,7 +73,7 @@ function matchesFilter(d: BillingDealer, filter: string) {
       !d.paused &&
       !d.preview &&
       !d.paid &&
-      !usableEmail(d.offer?.contact || d.email)
+      !(usableEmail(d.email) || usableEmail(d.offer?.contact ?? ""))
     );
   if (filter === "expiring") {
     const remaining = d.grantEnd ? Date.parse(d.grantEnd) - Date.now() : -1;
@@ -162,7 +181,10 @@ function IssueOffer({
             required
             type="email"
             autoComplete="off"
-            defaultValue={usableEmail(dealer.offer?.contact || dealer.email)}
+            defaultValue={
+              usableEmail(dealer.email) ||
+              usableEmail(dealer.offer?.contact ?? "")
+            }
           />
           <Input
             label="Account owner email"
@@ -209,6 +231,11 @@ function IssueOffer({
             />
           )}
         </div>
+        <p className="text-sm text-text-secondary">
+          {termsText(
+            mode === "signup" ? template : { ...template, freeMonths: 0 },
+          )}
+        </p>
         <details key={template.id}>
           <summary>Override terms for this dealer</summary>
           <div className="mt-4">
@@ -274,7 +301,11 @@ function IssueOffer({
 export function DealerBillingManager({
   dealers,
   settings,
+  children,
+  initialDealerId,
 }: {
+  children?: ReactNode;
+  initialDealerId?: string;
   dealers: BillingDealer[];
   settings: BillingSettings;
 }) {
@@ -283,7 +314,12 @@ export function DealerBillingManager({
   const [view, setView] = useState<View>("Dealers");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState(initialDealerId ?? "");
+  const editor = useRef<HTMLElement>(null);
+  const lastManage = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (selectedId && view === "Dealers") editor.current?.focus();
+  }, [selectedId, view]);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [claimPath, setClaimPath] = useState("");
@@ -337,356 +373,480 @@ export function DealerBillingManager({
 
   return (
     <section aria-label="Dealer billing" className="my-8 space-y-4">
-      <h2 className="text-xl font-semibold">Dealer billing</h2>
-      <p className="text-sm text-text-secondary">
-        On hosted staging, invitations and reminders sent from this page go only to the signed-in admin who performed the action. Scheduled reminders and collections are simulated and recorded
-        here. No real payments are taken.
+      <p className="rounded-md border border-border bg-surface-subtle px-4 py-3 text-sm text-text-secondary">
+        Staging test emails go to the admin performing the action. Scheduled
+        reminders and collections are simulated.
       </p>
-      <nav aria-label="Billing views" className="flex flex-wrap gap-2">
-        {(["Dealers", "Offers", "Settings"] as const).map((v) => (
-          <Button
-            key={v}
-            variant={view === v ? "trust" : "ghost"}
-            aria-pressed={view === v}
-            onClick={() => {
-              setView(v);
-              setClaimPath("");
-              setError("");
-              setNotice("");
-            }}
-          >
-            {v}
-          </Button>
-        ))}
-      </nav>
-      {error && (
-        <p role="alert" className="text-text-error">
-          {error}
-        </p>
-      )}
-      {notice && <p role="status">{notice}</p>}
-      {claimPath && (
-        <a className="underline" href={claimPath}>
-          Open simulated invitation
-        </a>
-      )}
-      {view !== "Dealers" ? (
-        <BillingSettingsView
-          key={JSON.stringify(settings)}
-          settings={settings}
-          submit={submit}
-          busy={busy}
-          view={view}
-        />
-      ) : (
-        <>
-          <section className={panel}>
-            <div className={grid}>
-              <Input
-                label="Search dealers"
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-              <label>
-                Dealer status
-                <select
-                  className={selectClass}
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                >
-                  <option value="">All dealers</option>
-                  <option value="available">Needs an invitation</option>
-                  <option value="expiring">Grant ends within 14 days</option>
-                  <option value="missing">Missing billing contact</option>
-                  <option value="paid">Paid membership</option>
-                  {Object.entries(labels).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr>
-                    {[
-                      "Dealer",
-                      "Access",
-                      "Billing contact",
-                      "Offer",
-                      "Next collection",
-                    ].map((h) => (
-                      <th key={h} className="p-2">
-                        {h}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {matches.map((d) => (
-                    <tr className="border-t border-border" key={d.id}>
-                      <td className="p-2">
-                        <button
-                          className="text-left font-medium underline"
-                          aria-pressed={selectedId === d.id}
-                          onClick={() => {
-                            setSelectedId(d.id);
-                            setClaimPath("");
-                            setNotice("");
-                            setError("");
-                          }}
-                        >
-                          {d.name}
-                        </button>
-                        {d.paused && (
-                          <span className="block text-xs">
-                            Account disabled
-                          </span>
-                        )}
-                      </td>
-                      <td className="p-2">
-                        {d.preview
-                          ? "Admin preview"
-                          : d.paid
-                            ? "Paid"
-                            : d.grantEnd
-                              ? `Grant until ${dateLabel(d.grantEnd)}`
-                              : "No current grant"}
-                      </td>
-                      <td className="p-2">
-                        {usableEmail(d.offer?.contact || d.email) || "Needed"}
-                      </td>
-                      <td className="p-2">
-                        {d.offer
-                          ? (labels[d.offer.status] ?? d.offer.status)
-                          : "—"}
-                      </td>
-                      <td className="p-2">
-                        {dateLabel(d.offer?.nextDue ?? null)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {!matches.length && <p>No matching dealers.</p>}
-          </section>
-          {selected && (
-            <section
-              className={panel}
-              key={selected.id}
-              aria-label="Selected dealer"
-            >
-              <h3 className="text-lg font-semibold">{selected.name}</h3>
-              <Link href={dealerAdminHref(selected.id)} className="underline">
-                Manage dealer profile and grant
-              </Link>
-              {!selected.paid &&
-                !selected.preview &&
-                (!offer ||
-                  ["DRAFT", "CANCELLED", "WITHDRAWN", "ON_HOLD"].includes(
-                    offer.status,
-                  )) && (
-                  <details className={panel}>
-                    <summary>
-                      {offer?.status === "ON_HOLD"
-                        ? "Manage outreach hold"
-                        : "Put dealer outreach on hold"}
-                    </summary>
-                    <p>
-                      Pause invitations, reminders and automatic continuation.
-                      Existing free access ends on the grant date shown.
-                    </p>
-                    <form
-                      className="space-y-3"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const data = new FormData(e.currentTarget);
-                        data.set("op", "hold");
-                        data.set("dealerId", selected.id);
-                        data.set("offerId", offer?.id ?? "");
-                        const local = data.get("endLocal");
-                        if (local) {
-                          try {
-                            data.set(
-                              "grantEnd",
-                              wallTimeToUtc(
-                                parseLaunchLocalDateTime(String(local)),
-                                LAUNCH_PROMOTION_TIMEZONE,
-                              ).toISOString(),
-                            );
-                          } catch {
-                            setError(
-                              "Enter a valid Isle of Man date and time.",
-                            );
-                            return;
+      <Tabs
+        value={view}
+        onValueChange={(value) => {
+          setView(value as View);
+          setClaimPath("");
+          setError("");
+          setNotice("");
+        }}
+      >
+        <TabsList aria-label="Billing views">
+          {(["Dealers", "Offers", "Settings"] as const).map((v) => (
+            <TabsTrigger key={v} value={v}>
+              {v}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        <TabsContent value={view} className="space-y-4">
+          {error && (
+            <p role="alert" className="text-text-error">
+              {error}
+            </p>
+          )}
+          {notice && <p role="status">{notice}</p>}
+          {claimPath && (
+            <a className="underline" href={claimPath}>
+              Open simulated invitation
+            </a>
+          )}
+          {view !== "Dealers" ? (
+            <BillingSettingsView
+              key={JSON.stringify(settings)}
+              settings={settings}
+              submit={submit}
+              busy={busy}
+              view={view}
+            />
+          ) : (
+            <>
+              <section className={panel} aria-label="Dealer directory">
+                <div className="flex flex-wrap items-end gap-3">
+                  <h2 className="mr-auto self-center text-lg font-semibold">
+                    Dealer directory
+                  </h2>
+                  <Input
+                    label="Search dealers"
+                    placeholder="Search dealers or contacts"
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                  <label className="text-sm">
+                    Dealer status
+                    <select
+                      className={selectClass}
+                      value={filter}
+                      onChange={(e) => setFilter(e.target.value)}
+                    >
+                      <option value="">All dealers</option>
+                      <option value="available">Needs an invitation</option>
+                      <option value="expiring">
+                        Grant ends within 14 days
+                      </option>
+                      <option value="missing">Missing billing contact</option>
+                      <option value="paid">Paid membership</option>
+                      {Object.entries(labels).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <AdminTable>
+                  <TableHeader>
+                    <TableRow>
+                      {["Dealer", "Access", "Billing contact", "Offer"].map(
+                        (heading) => (
+                          <TableHead key={heading}>{heading}</TableHead>
+                        ),
+                      )}
+                      <TableHead>
+                        <span className="sr-only">Actions</span>
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {matches.map((d) => {
+                      const contact =
+                        usableEmail(d.email) ||
+                        usableEmail(d.offer?.contact ?? "");
+                      return (
+                        <TableRow
+                          key={d.id}
+                          data-state={
+                            d.id === selectedId ? "selected" : undefined
                           }
-                        }
-                        submit(data, "Outreach hold saved.");
+                        >
+                          <TableCell>
+                            <AdminRecordLink
+                              external
+                              href={dealerAdminHref(d.id)}
+                              className="font-medium"
+                            >
+                              {d.name}{" "}
+                              <ArrowUpRight
+                                className="inline size-3.5"
+                                aria-hidden="true"
+                              />
+                            </AdminRecordLink>
+                            {d.paused && (
+                              <span className="block text-xs text-text-tertiary">
+                                Account disabled
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <span
+                              className={
+                                d.paid
+                                  ? "text-[#76cc9b]"
+                                  : d.grantEnd || d.preview
+                                    ? "text-text-secondary"
+                                    : "text-[#ff8181]"
+                              }
+                            >
+                              {d.preview
+                                ? "Admin preview"
+                                : d.paid
+                                  ? "Paid"
+                                  : d.grantEnd
+                                    ? "Free grant"
+                                    : "No access"}
+                            </span>
+                            {d.grantEnd && (
+                              <span className="block text-xs text-text-tertiary">
+                                {dateLabel(d.grantEnd)}
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            {contact || (
+                              <Badge variant="warning">Contact needed</Badge>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={
+                                ["DRAFT", "INVITED"].includes(
+                                  d.offer?.status ?? "",
+                                )
+                                  ? "info"
+                                  : "neutral"
+                              }
+                            >
+                              {d.offer
+                                ? (labels[d.offer.status] ?? d.offer.status)
+                                : "No offer"}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-expanded={selectedId === d.id}
+                              onClick={(e) => {
+                                lastManage.current = e.currentTarget;
+                                setSelectedId(d.id);
+                                editor.current?.focus();
+                                setClaimPath("");
+                                setNotice("");
+                                setError("");
+                              }}
+                            >
+                              Manage
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                    {!matches.length && (
+                      <TableRow>
+                        <AdminTableEmpty colSpan={5}>
+                          No matching dealers.
+                        </AdminTableEmpty>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </AdminTable>
+              </section>
+              {selected && (
+                <section
+                  className={`${panel} border-l-4 border-l-neon-blue-500`}
+                  key={selected.id}
+                  ref={editor}
+                  tabIndex={-1}
+                  aria-label="Selected dealer"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="text-lg font-semibold">{selected.name}</h3>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setSelectedId("");
+                        setClaimPath("");
+                        setNotice("");
+                        setError("");
+                        lastManage.current?.focus();
+                      }}
+                    >
+                      Close
+                    </Button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <DealerAccountBadge tier={selected.tier}>
+                      {getDealerPackageLabel(selected.tier)}
+                    </DealerAccountBadge>
+                    <AdminRecordLink
+                      external
+                      href={dealerAdminHref(selected.id)}
+                    >
+                      Manage dealer profile and grant{" "}
+                      <ArrowUpRight
+                        aria-hidden="true"
+                        className="inline size-3.5"
+                      />
+                    </AdminRecordLink>
+                  </div>
+                  {!selected.preview && (
+                    <form
+                      className="flex flex-wrap items-end gap-3"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const data = new FormData(event.currentTarget);
+                        data.set("op", "contact");
+                        data.set("dealerId", selected.id);
+                        submit(data, "Billing contact saved.");
                       }}
                     >
                       <Input
-                        label="Reason for the hold"
-                        name="note"
-                        maxLength={500}
+                        label="Billing contact email"
+                        name="email"
+                        type="email"
                         required
+                        maxLength={254}
+                        defaultValue={
+                          usableEmail(selected.email) ||
+                          usableEmail(offer?.contact ?? "")
+                        }
                       />
-                      {selected.grantEnd && (
-                        <Input
-                          label="Change free-access end (optional, Isle of Man time)"
-                          type="datetime-local"
-                          name="endLocal"
-                          helperText="Leave blank to keep the current end date."
-                        />
-                      )}
-                      <Button disabled={busy} type="submit">
-                        Save outreach hold
+                      <Button disabled={busy} type="submit" variant="ghost">
+                        Save billing contact
                       </Button>
                     </form>
-                    {offer?.status === "ON_HOLD" && (
-                      <Button
-                        disabled={busy}
-                        variant="ghost"
-                        onClick={() =>
-                          act(
-                            "resume",
-                            "Outreach resumed. Review the draft before issuing an invitation.",
-                          )
-                        }
-                      >
-                        Resume outreach
-                      </Button>
-                    )}
-                  </details>
-                )}
-              {offer && (
-                <div className="space-y-3">
-                  <p>
-                    <strong>{labels[offer.status] ?? offer.status}</strong> ·{" "}
-                    {offer.status === "ON_HOLD"
-                      ? offer.history.at(-1)?.message
-                      : offer.terms.name}
-                  </p>
-                  {offer.status !== "ON_HOLD" && (
-                    <>
-                      <p>
-                        {termsText(
-                          offer.mode === "signup"
-                            ? offer.terms
-                            : { ...offer.terms, freeMonths: 0 },
-                        )}
-                      </p>
-                      <p>
-                        First collection {dateLabel(offer.firstDue)} · Next
-                        collection {dateLabel(offer.nextDue)} · Successful
-                        collections {offer.paidCount}
-                      </p>
-                    </>
                   )}
-                  <div className="flex flex-wrap gap-2">
-                    {offer.status === "INVITED" && (
-                      <>
-                        <Button
-                          disabled={busy}
-                          variant="ghost"
-                          onClick={() =>
-                            act("resend", "Simulated invitation reissued.")
-                          }
+                  {!selected.paid &&
+                    !selected.preview &&
+                    (!offer ||
+                      ["DRAFT", "CANCELLED", "WITHDRAWN", "ON_HOLD"].includes(
+                        offer.status,
+                      )) && (
+                      <details className={panel}>
+                        <summary>
+                          {offer?.status === "ON_HOLD"
+                            ? "Manage outreach hold"
+                            : "Put dealer outreach on hold"}
+                        </summary>
+                        <p>
+                          Pause invitations, reminders and automatic
+                          continuation. Existing free access ends on the grant
+                          date shown.
+                        </p>
+                        <form
+                          className="space-y-3"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const data = new FormData(e.currentTarget);
+                            data.set("op", "hold");
+                            data.set("dealerId", selected.id);
+                            data.set("offerId", offer?.id ?? "");
+                            const local = data.get("endLocal");
+                            if (local) {
+                              try {
+                                data.set(
+                                  "grantEnd",
+                                  wallTimeToUtc(
+                                    parseLaunchLocalDateTime(String(local)),
+                                    LAUNCH_PROMOTION_TIMEZONE,
+                                  ).toISOString(),
+                                );
+                              } catch {
+                                setError(
+                                  "Enter a valid Isle of Man date and time.",
+                                );
+                                return;
+                              }
+                            }
+                            submit(data, "Outreach hold saved.");
+                          }}
                         >
-                          Resend invitation
-                        </Button>
-                        <Button
-                          disabled={busy}
-                          variant="ghost"
-                          onClick={() =>
-                            act("withdraw", "Invitation withdrawn.")
-                          }
-                        >
-                          Withdraw invitation
-                        </Button>
-                      </>
+                          <Input
+                            label="Reason for the hold"
+                            name="note"
+                            maxLength={500}
+                            required
+                          />
+                          {selected.grantEnd && (
+                            <Input
+                              label="Change free-access end (optional, Isle of Man time)"
+                              type="datetime-local"
+                              name="endLocal"
+                              helperText="Leave blank to keep the current end date."
+                            />
+                          )}
+                          <Button disabled={busy} type="submit">
+                            Save outreach hold
+                          </Button>
+                        </form>
+                        {offer?.status === "ON_HOLD" && (
+                          <Button
+                            disabled={busy}
+                            variant="ghost"
+                            onClick={() =>
+                              act(
+                                "resume",
+                                "Outreach resumed. Review the draft before issuing an invitation.",
+                              )
+                            }
+                          >
+                            Resume outreach
+                          </Button>
+                        )}
+                      </details>
                     )}
-                    {["INVITED", "ARRANGED", "ACTIVE"].includes(
-                      offer.status,
-                    ) && (
-                      <Button
-                        disabled={busy}
-                        variant="ghost"
-                        onClick={() =>
-                          act("remind", "Reminder check complete.")
-                        }
-                      >
-                        Simulate reminder
-                      </Button>
-                    )}
-                    {["ARRANGED", "ACTIVE", "FAILED"].includes(
-                      offer.status,
-                    ) && (
-                      <>
-                        <Button
-                          disabled={busy}
-                          variant="ghost"
-                          onClick={() =>
-                            act("collect", "Simulated collection recorded.")
-                          }
-                        >
-                          Simulate successful collection
-                        </Button>
-                        <Button
-                          disabled={busy}
-                          variant="ghost"
-                          onClick={() =>
-                            act("fail", "Simulated failure recorded.")
-                          }
-                        >
-                          Simulate failed collection
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                  <details>
-                    <summary>Offer history</summary>
-                    <ul className="mt-2 space-y-1 text-sm">
-                      {offer.history.map((h, i) => (
-                        <li key={i}>
-                          {dateLabel(h.at)} · {h.message}
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                </div>
+                  {offer && (
+                    <div className="space-y-3">
+                      <p>
+                        <strong>{labels[offer.status] ?? offer.status}</strong>{" "}
+                        ·{" "}
+                        {offer.status === "ON_HOLD"
+                          ? offer.history.at(-1)?.message
+                          : offer.terms.name}
+                      </p>
+                      {offer.status !== "ON_HOLD" && (
+                        <>
+                          <p>
+                            {termsText(
+                              offer.mode === "signup"
+                                ? offer.terms
+                                : { ...offer.terms, freeMonths: 0 },
+                            )}
+                          </p>
+                          <p>
+                            First collection {dateLabel(offer.firstDue)} · Next
+                            collection {dateLabel(offer.nextDue)} · Successful
+                            collections {offer.paidCount}
+                          </p>
+                        </>
+                      )}
+                      <div className="flex flex-wrap gap-2">
+                        {offer.status === "INVITED" && (
+                          <>
+                            <Button
+                              disabled={busy}
+                              variant="ghost"
+                              onClick={() =>
+                                act("resend", "Simulated invitation reissued.")
+                              }
+                            >
+                              Resend invitation
+                            </Button>
+                            <Button
+                              disabled={busy}
+                              variant="ghost"
+                              onClick={() =>
+                                act("withdraw", "Invitation withdrawn.")
+                              }
+                            >
+                              Withdraw invitation
+                            </Button>
+                          </>
+                        )}
+                        {["INVITED", "ARRANGED", "ACTIVE"].includes(
+                          offer.status,
+                        ) && (
+                          <Button
+                            disabled={busy}
+                            variant="ghost"
+                            onClick={() =>
+                              act("remind", "Reminder check complete.")
+                            }
+                          >
+                            Simulate reminder
+                          </Button>
+                        )}
+                        {["ARRANGED", "ACTIVE", "FAILED"].includes(
+                          offer.status,
+                        ) && (
+                          <>
+                            <Button
+                              disabled={busy}
+                              variant="ghost"
+                              onClick={() =>
+                                act("collect", "Simulated collection recorded.")
+                              }
+                            >
+                              Simulate successful collection
+                            </Button>
+                            <Button
+                              disabled={busy}
+                              variant="ghost"
+                              onClick={() =>
+                                act("fail", "Simulated failure recorded.")
+                              }
+                            >
+                              Simulate failed collection
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                      <details>
+                        <summary>Offer history</summary>
+                        <ul className="mt-2 space-y-1 text-sm">
+                          {offer.history.map((h, i) => (
+                            <li key={i}>
+                              {dateLabel(h.at)} · {h.message}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    </div>
+                  )}
+                  {selected.preview ? (
+                    <p>
+                      Prepare a claimable dealer account before issuing an
+                      offer.
+                    </p>
+                  ) : selected.paused ? (
+                    <p>
+                      This dealer account is disabled. Outreach can be held
+                      here.
+                    </p>
+                  ) : selected.paid ? (
+                    <p>This dealer already has paid membership.</p>
+                  ) : (
+                    (!offer ||
+                      ["DRAFT", "CANCELLED", "WITHDRAWN", "INVITED"].includes(
+                        offer.status,
+                      )) && (
+                      <IssueOffer
+                        key={`${offer?.id ?? selected.id}-${selected.email}`}
+                        dealer={selected}
+                        busy={busy}
+                        submit={submit}
+                        settings={settings}
+                      />
+                    )
+                  )}
+                </section>
               )}
-              {selected.preview ? (
-                <p>
-                  Prepare a claimable dealer account before issuing an offer.
-                </p>
-              ) : selected.paused ? (
-                <p>
-                  This dealer account is disabled. Outreach can be held here.
-                </p>
-              ) : selected.paid ? (
-                <p>This dealer already has paid membership.</p>
-              ) : (
-                (!offer ||
-                  ["DRAFT", "CANCELLED", "WITHDRAWN", "INVITED"].includes(
-                    offer.status,
-                  )) && (
-                  <IssueOffer
-                    key={offer?.id ?? selected.id}
-                    dealer={selected}
-                    busy={busy}
-                    submit={submit}
-                    settings={settings}
-                  />
-                )
-              )}
-            </section>
+              <details className={panel}>
+                <summary className="cursor-pointer font-semibold">
+                  Account invitations &amp; history
+                </summary>
+                {children}
+              </details>
+            </>
           )}
-        </>
-      )}
+        </TabsContent>
+      </Tabs>
     </section>
   );
 }

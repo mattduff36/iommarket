@@ -42,11 +42,12 @@ export async function prepareContinuation(dealerId: string, userId: string) {
     const grant = await continuationGrant(dealerId, tx);
     if (!grant?.grantEndsAt)
       throw new OfferError("No active grant is available to continue.");
+    const billingContact = await tx.dealerBillingContact.findUnique({ where: { dealerId } });
     await tx.dealerBillingOffer.create({
       data: {
         dealerId,
         createdBy: userId,
-        contact: d.user.email,
+        contact: billingContact?.email ?? d.user.email,
         status: "INVITED",
         terms,
         mode: "grant",

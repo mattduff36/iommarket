@@ -49,6 +49,7 @@ export interface BillingOffer {
   history: { at: string; message: string }[];
 }
 export interface BillingDealer {
+  tier: "STARTER" | "PRO";
   id: string;
   name: string;
   email: string;

@@ -184,7 +184,7 @@ export function OnboardingManager({
               {invites.map((invite) => (
                 <TableRow key={invite.id}>
                   <TableCell className="font-medium">
-                    <AdminDataCell title={<AdminRecordLink href={dealerAdminHref(invite.dealerId)}>{invite.dealerName}</AdminRecordLink>} subtitle={invite.recipientEmail} />
+                    <AdminDataCell title={<AdminRecordLink external href={dealerAdminHref(invite.dealerId)}>{invite.dealerName}</AdminRecordLink>} subtitle={invite.recipientEmail} />
                   </TableCell>
                   <TableCell>
                     <p className="text-text-primary">{invite.statusLabel}</p>

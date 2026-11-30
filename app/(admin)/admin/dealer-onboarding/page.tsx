@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { Badge } from "@/components/ui/badge";
 import { DealerBillingManager } from "@/components/admin/dealer-billing-manager";
 import { processBillingSchedule } from "@/lib/dealers/billing/run-due";
 import { loadDealers, loadSettings } from "@/lib/dealers/billing/repository";
@@ -48,7 +49,9 @@ export default async function AdminDealerOnboardingPage({
   await requireRole("ADMIN");
   const stagingBilling = isStagingOnlyFeatureEnabled();
   if (stagingBilling) await processBillingSchedule();
-  const billing = stagingBilling ? await Promise.all([loadDealers(), loadSettings()]) : null;
+  const billing = stagingBilling
+    ? await Promise.all([loadDealers(), loadSettings()])
+    : null;
   const params = await searchParams;
   const now = new Date();
   const [enabledPacks, invites, campaign] = await Promise.all([
@@ -57,7 +60,12 @@ export default async function AdminDealerOnboardingPage({
       select: { dealerKey: true },
     }),
     db.dealerOnboardingInvite.findMany({
-      where: { dealer: excludePreviewPackDealersWhere(), ...(stagingBilling && { campaign: { key: { not: "staging-billing-offers" } } }) },
+      where: {
+        dealer: excludePreviewPackDealersWhere(),
+        ...(stagingBilling && {
+          campaign: { key: { not: "staging-billing-offers" } },
+        }),
+      },
       orderBy: { createdAt: "desc" },
       take: 50,
       include: { dealer: { select: { name: true } } },
@@ -125,50 +133,70 @@ export default async function AdminDealerOnboardingPage({
               : "Blocked by conflicting complimentary access"
           : grant.kind === "preserve"
             ? formatIsleOfManDateTime(grant.endsAt)
-            : resolveOnboardingOfferTerms(dealer.user.email) === "calendar-month"
+            : resolveOnboardingOfferTerms(dealer.user.email) ===
+                "calendar-month"
               ? "One calendar month from acceptance, then paid Dealer Pro checkout"
               : ONBOARDING_PRO_END_LABEL,
     };
   });
 
+  const accountInvitations = (
+    <OnboardingManager
+      selectedDealerId={
+        params.dealer &&
+        dealerOptions.some((dealer) => dealer.id === params.dealer)
+          ? params.dealer
+          : null
+      }
+      dealers={dealerOptions}
+      invites={invites.map((invite) => {
+        const status = displayOnboardingStatus(
+          invite.status,
+          invite.expiresAt,
+          now,
+        );
+        return {
+          id: invite.id,
+          dealerId: invite.dealerId,
+          dealerName: invite.dealer.name,
+          recipientEmail: invite.recipientEmailNorm,
+          statusLabel: STATUS_LABELS[status],
+          canResend: canResendOnboardingInvite(
+            invite.status,
+            invite.expiresAt,
+            now,
+          ),
+          canRevoke: canRevokeOnboardingInvite(invite.status),
+          expiresLabel: formatIsleOfManDateTime(invite.expiresAt),
+          error: invite.lastError,
+        };
+      })}
+    />
+  );
   return (
     <>
       <AdminPageHeader
         title="Dealer onboarding"
-        description="Send one email that lets a dealer claim an existing account, set a password, and accept the account and dealer documents. The profile and listings stay on the same account."
-      />
-      {billing && <DealerBillingManager dealers={billing[0]} settings={billing[1]}/>}
-      <OnboardingManager
-        selectedDealerId={
-          params.dealer &&
-          dealerOptions.some((dealer) => dealer.id === params.dealer)
-            ? params.dealer
-            : null
+        actions={
+          billing ? <Badge variant="warning">Staging preview</Badge> : undefined
         }
-        dealers={dealerOptions}
-        invites={invites.map((invite) => {
-          const status = displayOnboardingStatus(
-            invite.status,
-            invite.expiresAt,
-            now,
-          );
-          return {
-            id: invite.id,
-            dealerId: invite.dealerId,
-            dealerName: invite.dealer.name,
-            recipientEmail: invite.recipientEmailNorm,
-            statusLabel: STATUS_LABELS[status],
-            canResend: canResendOnboardingInvite(
-              invite.status,
-              invite.expiresAt,
-              now,
-            ),
-            canRevoke: canRevokeOnboardingInvite(invite.status),
-            expiresLabel: formatIsleOfManDateTime(invite.expiresAt),
-            error: invite.lastError,
-          };
-        })}
+        description={
+          billing
+            ? undefined
+            : "Send one email that lets a dealer claim an existing account, set a password, and accept the account and dealer documents. The profile and listings stay on the same account."
+        }
       />
+      {billing ? (
+        <DealerBillingManager
+          dealers={billing[0]}
+          settings={billing[1]}
+          initialDealerId={params.dealer}
+        >
+          {accountInvitations}
+        </DealerBillingManager>
+      ) : (
+        accountInvitations
+      )}
     </>
   );
 }

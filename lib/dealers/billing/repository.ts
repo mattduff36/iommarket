@@ -61,6 +61,8 @@ export async function loadDealers(): Promise<BillingDealer[]> {
       name: true,
       isAdminPreview: true,
       user: { select: { email: true, disabledAt: true } },
+      tier: true,
+      billingContact: { select: { email: true } },
       correspondenceSettings: { select: { verifiedEmail: true } },
       billingOffers: { orderBy: { createdAt: "desc" }, take: 1 },
       subscriptions: {
@@ -78,8 +80,10 @@ export async function loadDealers(): Promise<BillingDealer[]> {
   return rows.map((d) => ({
     id: d.id,
     name: d.name,
-    email:
-      d.correspondenceSettings?.verifiedEmail ??
+    tier: d.tier,
+    email: d.billingContact?.email ||
+      d.billingOffers[0]?.contact ||
+      d.correspondenceSettings?.verifiedEmail ||
       (d.user.email.endsWith(".preview") ? "" : d.user.email),
     preview: d.isAdminPreview,
     paused: Boolean(d.user.disabledAt),

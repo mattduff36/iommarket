@@ -6,7 +6,7 @@ import type { OfferTerms } from "@/lib/dealers/billing/types";
 export const panel =
   "space-y-4 rounded-lg border border-border bg-surface p-4 shadow-low sm:p-5";
 export const selectClass =
-  "mt-1 block h-10 w-full rounded-md border border-border bg-canvas px-3 text-sm";
+  "mt-1 block h-10 w-full rounded-md border border-border bg-surface-elevated px-3 text-sm font-normal text-text-primary focus-visible:outline-2 focus-visible:outline-neon-blue-500";
 export const grid = "grid gap-4 sm:grid-cols-2";
 const money = new Intl.NumberFormat("en-GB", {
   style: "currency",
@@ -20,7 +20,7 @@ const date = new Intl.DateTimeFormat("en-GB", {
 
 export const pounds = (pence: number) => money.format(pence / 100);
 export const dateLabel = (iso: string | null) =>
-  iso ? date.format(new Date(iso)) : "—";
+  iso ? date.format(new Date(iso)) : "â€”";
 
 export function termsText(t: OfferTerms) {
   const free = t.freeMonths
@@ -54,7 +54,7 @@ export function OfferFields({ terms }: { terms: OfferTerms }) {
         name="name"
         defaultValue={terms.name}
       />
-      <label>
+      <label className="text-sm font-medium text-text-primary">
         Dealer plan
         <select className={selectClass} name="tier" defaultValue={terms.tier}>
           <option value="PRO">Dealer Pro</option>
@@ -67,6 +67,7 @@ export function OfferFields({ terms }: { terms: OfferTerms }) {
         type="number"
         min={0}
         step={1}
+        max={120}
         required
         defaultValue={terms.freeMonths}
       />
@@ -76,24 +77,27 @@ export function OfferFields({ terms }: { terms: OfferTerms }) {
         type="number"
         min={0}
         step={1}
+        max={120}
         required
         defaultValue={terms.introMonths}
       />
       <Input
-        label="Introductory monthly price (£)"
+        label="Introductory monthly price (Â£)"
         name="introPrice"
         type="number"
         min="0"
         step="0.01"
+        max={10000}
         required
         defaultValue={(terms.introPence / 100).toFixed(2)}
       />
       <Input
-        label="Ongoing monthly price (£)"
+        label="Ongoing monthly price (Â£)"
         name="monthlyPrice"
         type="number"
         min="0.01"
         step="0.01"
+        max={10000}
         required
         defaultValue={(terms.monthlyPence / 100).toFixed(2)}
       />

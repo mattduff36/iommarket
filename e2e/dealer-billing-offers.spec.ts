@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
 import { db } from "../lib/db";
 import { recordAcceptance } from "../lib/policy/acceptance";
 import { isStagingOnlyFeatureEnabled } from "../lib/deployment/environment";
+import { defaults, settingsSchema } from "../lib/dealers/billing/types";
 import { isDisposableE2EEmail } from "../lib/ops/safety";
 import { updateAuthUserEmail } from "../lib/dealers/onboarding/auth-admin";
 import {
@@ -13,6 +15,29 @@ import {
 
 const adminRoute = "/admin/dealer-onboarding";
 const dealerRoute = "/dealer/billing-offer";
+
+function assertLocalStaging(baseURL: string | undefined) {
+  if (
+    !baseURL ||
+    !["localhost", "127.0.0.1"].includes(new URL(baseURL).hostname) ||
+    !isStagingOnlyFeatureEnabled({ ...process.env, NODE_ENV: "development" })
+  ) {
+    throw new Error(
+      "These tests require the local staging runtime and verified preview database and auth.",
+    );
+  }
+}
+
+async function loginAdmin(page: Page) {
+  const email = process.env.E2E_ADMIN_EMAIL;
+  const password = process.env.E2E_ADMIN_PASSWORD;
+  if (!email || !password)
+    throw new Error("Staging administrator test credentials are required.");
+  await login(page, email, password, adminRoute);
+  const region = page.getByRole("region", { name: "Dealer billing" });
+  await expect(region).toBeVisible({ timeout: 30_000 });
+  return region;
+}
 
 async function login(
   page: Page,
@@ -49,22 +74,8 @@ for (const kind of ["continuation", "half", "month"] as const) {
     );
     test.setTimeout(300_000);
     // A hosted preview only allows approved test identities. These fixtures use distinct generated identities.
-    if (
-      !baseURL ||
-      !["localhost", "127.0.0.1"].includes(new URL(baseURL).hostname) ||
-      !isStagingOnlyFeatureEnabled({ ...process.env, NODE_ENV: "development" })
-    ) {
-      throw new Error(
-        "These tests require the local staging runtime and verified preview database and auth.",
-      );
-    }
-    const adminEmail = process.env.E2E_ADMIN_EMAIL;
-    const adminPassword = process.env.E2E_ADMIN_PASSWORD;
-    if (!adminEmail || !adminPassword)
-      throw new Error("Staging administrator test credentials are required.");
-    await login(page, adminEmail, adminPassword, adminRoute);
-    const admin = page.getByRole("region", { name: "Dealer billing" });
-    await expect(admin).toBeVisible({ timeout: 30_000 });
+    assertLocalStaging(baseURL);
+    const admin = await loginAdmin(page);
     const buyer = await browser.newContext({
       baseURL,
       storageState: "e2e/.auth/storage-state.json",
@@ -138,10 +149,55 @@ for (const kind of ["continuation", "half", "month"] as const) {
       const selectDealer = async () => {
         await page.reload();
         await admin.getByLabel("Search dealers").fill(name);
-        await admin.getByRole("button", { name, exact: true }).click();
+        const row = admin
+          .getByRole("region", { name: "Dealer directory" })
+          .getByRole("row", { name: new RegExp(name) });
+        await row.getByRole("button", { name: "Manage", exact: true }).click();
         return admin.getByRole("region", { name: "Selected dealer" });
       };
       const selected = await selectDealer();
+      if (kind === "half") {
+        const contact = `billing-${dealerId}@example.com`;
+        await selected.getByLabel("Billing contact email").fill(contact);
+        await selected
+          .getByRole("button", { name: "Save billing contact" })
+          .click();
+        await expect
+          .poll(
+            async () =>
+              (
+                await db.dealerBillingContact.findUnique({
+                  where: { dealerId },
+                })
+              )?.email,
+          )
+          .toBe(contact);
+        await selectDealer();
+        await expect(selected.getByLabel("Billing contact email")).toHaveValue(
+          contact,
+        );
+        await expect(selected.getByLabel("Billing email")).toHaveValue(contact);
+        const row = admin
+          .getByRole("region", { name: "Dealer directory" })
+          .getByRole("row", { name: new RegExp(name) });
+        const [record] = await Promise.all([
+          page.waitForEvent("popup"),
+          row.getByRole("link", { name: new RegExp(name) }).click(),
+        ]);
+        try {
+          await expect(record).toHaveURL(
+            (url) =>
+              url.pathname === "/admin/dealers" &&
+              url.searchParams.get("id") === dealerId,
+            { timeout: 90_000 },
+          );
+          await expect(
+            record.getByText(name, { exact: true }).first(),
+          ).toBeVisible({ timeout: 90_000 });
+        } finally {
+          await record.close();
+        }
+      }
       await selected.getByLabel("Billing email").fill(actor.email);
       await selected.getByLabel("Offer template").selectOption(kind);
       await expect(selected.getByLabel("Offer timing")).toHaveValue(
@@ -183,6 +239,10 @@ for (const kind of ["continuation", "half", "month"] as const) {
         await expect(
           dealer.getByRole("heading", { name: `Activate ${name}` }),
         ).toBeVisible({ timeout: 60_000 });
+        await dealer.waitForFunction(() => {
+          const checkbox = document.querySelector('[role="checkbox"]');
+          return !!checkbox && Object.keys(checkbox).some(key => key.startsWith("__react"));
+        });
         const chosen = actor.password + "-claimed";
         await dealer.getByLabel(/^New password/).fill(chosen);
         await dealer.getByLabel(/^Confirm new password/).fill(chosen);
@@ -353,3 +413,98 @@ for (const kind of ["continuation", "half", "month"] as const) {
     }
   });
 }
+
+test("admin edits an offer template and reminder settings", async ({
+  page,
+  baseURL,
+}, info) => {
+  test.skip(
+    info.project.name !== "desktop",
+    "Exercise the staging settings once.",
+  );
+  test.setTimeout(150_000);
+  assertLocalStaging(baseURL);
+  const admin = await loginAdmin(page);
+  const name = `E2E offer ${randomUUID()}`;
+  const key = "dealer_billing_simulation_settings";
+  const before = await db.siteSetting.findUnique({ where: { key } });
+  const original = before ? settingsSchema.parse(before.value) : defaults;
+  const testDays = original.paymentReminderDays === 9 ? 10 : 9;
+  try {
+    await admin.getByRole("tab", { name: "Offers" }).click();
+    await admin
+      .getByRole("button", { name: "Create template", exact: true })
+      .click();
+    const create = admin.getByRole("form", { name: "Create template" });
+    await create.getByLabel("Offer name").fill(name);
+    await create.getByRole("button", { name: "Save template" }).click();
+    await admin
+      .getByRole("button", { name: `Edit ${name}`, exact: true })
+      .click();
+    const edit = admin.getByRole("form", { name: "Edit template" });
+    await edit.getByLabel("Free calendar months").fill("2");
+    await edit.getByRole("button", { name: "Save template" }).click();
+    await expect(admin.getByRole("row", { name: new RegExp(name) })).toContainText("2 calendar months free");
+    await expect
+      .poll(async () => {
+        const saved = await db.siteSetting.findUniqueOrThrow({
+          where: { key },
+        });
+        return settingsSchema
+          .parse(saved.value)
+          .templates.find((t) => t.name === name)?.freeMonths;
+      })
+      .toBe(2);
+    await admin.getByRole("tab", { name: "Settings" }).click();
+    const settings = admin.getByRole("form", { name: "Billing settings" });
+    const timing = settings.getByLabel("First collection days before");
+    await timing.fill(String(testDays));
+    await expect(timing).toHaveValue(String(testDays));
+    await settings.getByRole("button", { name: "Save settings" }).click();
+    await expect
+      .poll(async () => {
+        const saved = await db.siteSetting.findUniqueOrThrow({
+          where: { key },
+        });
+        return settingsSchema.parse(saved.value).paymentReminderDays;
+      })
+      .toBe(testDays);
+    await page.reload();
+    await admin.getByRole("tab", { name: "Settings" }).click();
+    await expect(timing).toHaveValue(String(testDays));
+    await admin.getByRole("tab", { name: "Offers" }).click();
+    await admin
+      .getByRole("button", { name: `Edit ${name}`, exact: true })
+      .click();
+    await expect(edit.getByLabel("Free calendar months")).toHaveValue("2");
+  } finally {
+    // Compare-and-swap the fixture's values. A concurrent admin edit must survive teardown.
+    await db.$transaction(async (tx) => {
+      const row = await tx.siteSetting.findUnique({ where: { key } });
+      if (!row) return;
+      const saved = settingsSchema.parse(row.value);
+      const restored = {
+        ...saved,
+        templates: saved.templates.filter((t) => t.name !== name),
+        paymentReminderDays:
+          saved.paymentReminderDays === testDays
+            ? original.paymentReminderDays
+            : saved.paymentReminderDays,
+      };
+      const where = { key, updatedAt: row.updatedAt };
+      const result =
+        !before &&
+        JSON.stringify(restored) ===
+          JSON.stringify(settingsSchema.parse(defaults))
+          ? await tx.siteSetting.deleteMany({ where })
+          : await tx.siteSetting.updateMany({
+              where,
+              data: { value: restored },
+            });
+      if (result.count !== 1)
+        throw new Error(
+          "Settings changed during fixture cleanup. Inspect the E2E template before retrying.",
+        );
+    });
+  }
+});
