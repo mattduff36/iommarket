@@ -221,13 +221,31 @@ export async function applyFrozenPlan(input: {
   if (creates.some(action => soldListingForNewVehicle(action, input.snapshot.listings))) {
     throw new StalePlanError("Sold stock is protected. Generate a fresh review plan.");
   }
-  if (input.snapshot.activeListingCount + creates.length > input.snapshot.listingCap) {
+  const renewals = input.snapshot.actions.filter(action => action.kind === "update" && action.renewal);
+  if (input.snapshot.activeListingCount + creates.length + renewals.length > input.snapshot.listingCap) {
     throw new StalePlanError("The dealer listing cap would be exceeded.");
   }
 
   for (const action of input.snapshot.actions) {
     const before = { action };
-    if (action.kind === "update") await applyUpdate(input.client, action);
+    if (action.kind === "update" && action.renewal) {
+      const evidence = action.review;
+      const listing = input.snapshot.listings.find(row => row.id === action.listingId);
+      const capturedAt = Date.parse(evidence?.capturedAt ?? "");
+      const expiresAt = calculateExpiryDate(new Date(Math.min(capturedAt, input.now.getTime())));
+      if (!listing?.automaticallyExpired || listing.openRevision || listing.stockReviewHeld ||
+        evidence?.availability !== "available" || !(expiresAt.getTime() > input.now.getTime())) throw new StalePlanError();
+      const result = await input.client.listing.updateMany({
+        where: { id: action.listingId, dealerId: input.snapshot.dealer.id, userId: input.snapshot.dealer.userId,
+          status: "EXPIRED", soldAt: null, stockReviewHeld: false, ownerArchivedAt: null, retentionPurgedAt: null,
+          previewPackId: null, lifecycleRevision: action.lifecycleRevision, photoRevision: action.photoRevision },
+        data: { status: "LIVE", expiresAt, featured: false, lifecycleRevision: { increment: 1 } },
+      });
+      if (result.count !== 1) throw new StalePlanError();
+      await input.client.listingStatusEvent.create({ data: { listingId: action.listingId, fromStatus: "EXPIRED",
+        toStatus: "LIVE", action: "REINSTATE_LIVE", source: "ADMIN", changedByUserId: input.actorId,
+        notes: "Renewed from an approved dealer website stock check." } });
+    } else if (action.kind === "update") await applyUpdate(input.client, action);
     if (action.kind === "unpublish") {
       await input.takeDown({
         listingId: action.listingId,

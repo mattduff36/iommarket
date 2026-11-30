@@ -1,4 +1,5 @@
-import type { ListingStatus, Prisma } from "@prisma/client";
+import { type ListingStatus, Prisma } from "@prisma/client";
+import { LISTING_DURATION_DAYS } from "../listing-status";
 import { db } from "@/lib/db";
 import { transitionListingStatus } from "@/lib/listings/status-events";
 
@@ -54,10 +55,40 @@ export async function expireStaleLiveListings(options?: {
       status: "LIVE",
       expiresAt: { lte: new Date(nowMs) },
     },
-    select: { id: true, lifecycleRevision: true },
+    select: { id: true, lifecycleRevision: true, featured: true },
     orderBy: { expiresAt: "asc" },
     take: EXPIRY_SWEEP_BATCH_SIZE,
   });
+
+  const featuredIds = staleListings.filter(listing => listing.featured).map(listing => listing.id);
+  // Featured runs to the original deadline. At rollover only the standard advert continues.
+  if (featuredIds.length) await db.$executeRaw`
+    UPDATE "Listing" l
+    SET featured = false, "expiresAt" = sightings.deadline,
+        "lifecycleRevision" = l."lifecycleRevision" + 1, "updatedAt" = CURRENT_TIMESTAMP
+    FROM (
+      SELECT i."listingId", d.id AS dealer_id, d."userId" AS owner_id,
+        LEAST((a->'review'->>'capturedAt')::timestamptz, r."createdAt" AT TIME ZONE 'UTC')
+          + ${LISTING_DURATION_DAYS} * interval '1 day' AS deadline
+      FROM "DealerStockSourceIdentity" i
+      JOIN "DealerStockSourceBinding" b ON b.id = i."bindingId" AND b."dealerId" = i."dealerId"
+      JOIN "DealerProfile" d ON d.id = b."dealerId"
+      JOIN "User" u ON u.id = d."userId"
+      JOIN "DealerStockSyncReport" r ON r."scrapeRunId" = i."lastSeenRunId" AND r."bindingId" = b.id
+      CROSS JOIN LATERAL jsonb_array_elements(r.plan->'actions') a
+      WHERE i."listingId" IN (${Prisma.join(featuredIds)}) AND b."verifiedAt" IS NOT NULL AND NOT d."isAdminPreview" AND u.role = 'DEALER'
+        AND u."disabledAt" IS NULL AND u."deletedAt" IS NULL AND i."absenceCount" = 0
+        AND r.status <> 'FAILED' AND a->>'listingId' = i."listingId"
+        AND a->>'sourceIdentityKey' = i."sourceIdentityKey" AND a->'review'->>'availability' = 'available'
+        AND (a->>'kind' IN ('unchanged','update') OR
+          (a->>'kind' = 'conflict' AND a->>'reason' IN ('dealer-edited','absent-baseline')))
+    ) sightings
+    WHERE l.id = sightings."listingId" AND l."dealerId" = sightings.dealer_id AND l."userId" = sightings.owner_id
+      AND l.featured AND l.status = 'LIVE' AND l."expiresAt" <= CURRENT_TIMESTAMP AND sightings.deadline > CURRENT_TIMESTAMP
+      AND l."soldAt" IS NULL AND l."ownerArchivedAt" IS NULL AND l."retentionPurgedAt" IS NULL
+      AND l."previewPackId" IS NULL AND NOT l."stockReviewHeld"
+      AND NOT EXISTS (SELECT FROM "ListingRevision" v WHERE v."listingId" = l.id AND v.status IN ('DRAFT','PENDING'))
+  `;
 
   let updated = 0;
   for (const listing of staleListings) {
