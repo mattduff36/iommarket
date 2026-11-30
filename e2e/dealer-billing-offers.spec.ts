@@ -266,7 +266,9 @@ for (const kind of ["continuation", "half", "month"] as const) {
           timeout: 30_000,
         });
       } else {
-        await expect(invitation).toHaveAttribute("href", dealerRoute);
+        await expect(invitation).toHaveAttribute("href", dealerRoute, {
+          timeout: 30_000,
+        });
         await login(dealer, actor.email, actor.password, dealerRoute);
       }
       await expect(

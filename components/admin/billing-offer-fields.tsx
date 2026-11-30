@@ -20,7 +20,7 @@ const date = new Intl.DateTimeFormat("en-GB", {
 
 export const pounds = (pence: number) => money.format(pence / 100);
 export const dateLabel = (iso: string | null) =>
-  iso ? date.format(new Date(iso)) : "â€”";
+  iso ? date.format(new Date(iso)) : "—";
 
 export function termsText(t: OfferTerms) {
   const free = t.freeMonths
@@ -82,7 +82,7 @@ export function OfferFields({ terms }: { terms: OfferTerms }) {
         defaultValue={terms.introMonths}
       />
       <Input
-        label="Introductory monthly price (Â£)"
+        label="Introductory monthly price (£)"
         name="introPrice"
         type="number"
         min="0"
@@ -92,7 +92,7 @@ export function OfferFields({ terms }: { terms: OfferTerms }) {
         defaultValue={(terms.introPence / 100).toFixed(2)}
       />
       <Input
-        label="Ongoing monthly price (Â£)"
+        label="Ongoing monthly price (£)"
         name="monthlyPrice"
         type="number"
         min="0.01"
