@@ -11,6 +11,7 @@ type CardOverlayLinkProps = {
   href: ComponentProps<typeof Link>["href"];
   label: string;
   className?: string;
+  prefetch?: ComponentProps<typeof Link>["prefetch"];
   target?: string;
   rel?: string;
 };
@@ -18,6 +19,7 @@ type CardOverlayLinkProps = {
 export function CardOverlayLink({
   href,
   label,
+  prefetch,
   className,
   target,
   rel,
@@ -25,6 +27,7 @@ export function CardOverlayLink({
   return (
     <Link
       href={href}
+      prefetch={prefetch}
       aria-label={label}
       target={target}
       rel={rel}

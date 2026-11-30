@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { useEffect, useState, type SyntheticEvent } from "react";
 
 const RETRY_DELAYS_MS = [3000, 6000];
 
@@ -20,19 +20,33 @@ export function usePhotoRetry({
   onPhotoUnavailable?: () => void;
 }) {
   const [attempt, setAttempt] = useState(initialAttempt);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (timer.current !== null) clearTimeout(timer.current);
-  }, []);
+  useEffect(() => {
+    if (attempt.status !== "waiting") return;
+    const delay = RETRY_DELAYS_MS[attempt.retries];
+    function resume() {
+      if (!navigator.onLine) return;
+      setAttempt(current => current === attempt
+        ? { ...current, status: "loading", retries: current.retries + 1 }
+        : current);
+    }
+    const timer = setTimeout(() => {
+      if (navigator.onLine) resume();
+      else window.addEventListener("online", resume);
+    }, delay);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("online", resume);
+    };
+  }, [attempt]);
 
   function onLoad({ currentTarget }: SyntheticEvent<HTMLImageElement>) {
-    if (!currentTarget.naturalWidth || timer.current !== null) return;
+    if (!currentTarget.naturalWidth || attempt.status === "waiting") return;
     setAttempt(current => current.status === "ready" ? current : { ...current, status: "ready" });
     if (!decorative) onPhotoLoad?.(currentTarget.currentSrc || currentTarget.src);
   }
 
   function onError({ currentTarget }: SyntheticEvent<HTMLImageElement>) {
-    if (timer.current !== null || attempt.status === "unavailable") return;
+    if (attempt.status === "waiting" || attempt.status === "unavailable") return;
     const delay = RETRY_DELAYS_MS[attempt.retries];
     if (decorative || delay === undefined) {
       setAttempt({ ...attempt, status: "unavailable" });
@@ -40,11 +54,7 @@ export function usePhotoRetry({
       return;
     }
     const failedSource = currentTarget.currentSrc || currentTarget.src;
-    setAttempt({ ...attempt, status: "waiting" });
-    timer.current = setTimeout(() => {
-      timer.current = null;
-      setAttempt({ status: "loading", retries: attempt.retries + 1, failedSource });
-    }, delay);
+    setAttempt({ ...attempt, status: "waiting", failedSource });
   }
 
   return {

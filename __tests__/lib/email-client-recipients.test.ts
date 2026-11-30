@@ -84,6 +84,31 @@ describe("sendResendEmail recipients", () => {
     expect(calls[1][1]?.body).toBe(calls[0][1]?.body);
   });
 
+  it("recovers a temporary burst limit with the same provider delivery key", async () => {
+    const response = jsonResponse({ name: "rate_limit_exceeded", message: "Too many requests" }, 429);
+    response.headers.set("retry-after", "1");
+    vi.mocked(fetch).mockResolvedValueOnce(response);
+    await sendResendEmail({ to: "ops@itrader.im", subject: "Listing", text: "Hello" });
+    const calls = vi.mocked(fetch).mock.calls;
+    expect(calls).toHaveLength(2);
+    const key = new Headers(calls[0][1]?.headers).get("Idempotency-Key");
+    expect(key).toBeTruthy();
+    expect(new Headers(calls[1][1]?.headers).get("Idempotency-Key")).toBe(key);
+    expect(calls[1][1]?.body).toEqual(calls[0][1]?.body);
+  });
+
+  it.each([
+    ["daily_quota_exceeded", "1"], ["monthly_quota_exceeded", "1"],
+    ["rate_limit_exceeded", "10"], ["rate_limit_exceeded", "unrecognised"],
+  ])("leaves %s with retry-after %s visible without an early retry", async (name, delay) => {
+    const response = jsonResponse({ name, message: "Provider limit" }, 429);
+    response.headers.set("retry-after", delay);
+    vi.mocked(fetch).mockResolvedValueOnce(response);
+    await expect(sendResendEmail({ to: "ops@itrader.im", subject: "Alert", text: "Hello" }))
+      .rejects.toThrow("Provider limit");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("preserves caller keys and reports persistent transport failure after two attempts", async () => {
     vi.mocked(fetch).mockRejectedValue(new TypeError("fetch failed"));
     await expect(sendResendEmail({ to: "ops@itrader.im", subject: "Alert", text: "Hello", idempotencyKey: "event-1" }))

@@ -17,7 +17,9 @@ interface ImageProbeResult {
   httpStatus?: number;
 }
 
-async function limitedText(body: ReadableStream<Uint8Array>): Promise<string | null> {
+const photoRoutePrefix = "/api/media/listing-photo?";
+const photoRouteEnd = /["<>\s\\]/;
+async function readPhotoPath(body: ReadableStream<Uint8Array>): Promise<string | null | undefined> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let size = 0;
@@ -25,10 +27,22 @@ async function limitedText(body: ReadableStream<Uint8Array>): Promise<string | n
   try {
     while (true) {
       const chunk = await reader.read();
-      if (chunk.done) return text + decoder.decode();
+      if (chunk.done) return text.startsWith(photoRoutePrefix) && text.length > photoRoutePrefix.length ? text : undefined;
       size += chunk.value.byteLength;
       if (size > 2_000_000) return null;
       text += decoder.decode(chunk.value, { stream: true });
+      while (text.length) {
+        const start = text.indexOf(photoRoutePrefix);
+        if (start < 0) {
+          text = text.slice(1 - photoRoutePrefix.length);
+          break;
+        }
+        text = text.slice(start);
+        const end = text.search(photoRouteEnd);
+        if (end === -1) break;
+        if (end > photoRoutePrefix.length) return text.slice(0, end);
+        text = text.slice(end + 1);
+      }
     }
   } finally { await reader.cancel(); }
 }
@@ -71,11 +85,10 @@ async function probePublicImageResult(origin: string, fetchImpl: typeof fetch = 
       return result(false, homepage.ok ? "missing-body" : "http-status");
     }
     reason = "body-read-failed";
-    const html = await limitedText(homepage.body);
-    if (html === null) return result(false, "homepage-too-large");
-    const path = html.match(/\/api\/media\/listing-photo\?[^"<>\s\\]+/)?.[0]?.replaceAll("&amp;", "&");
+    const path = await readPhotoPath(homepage.body);
+    if (path === null) return result(false, "homepage-too-large");
     if (!path) return result(false, "photo-not-found");
-    let target = new URL(path, site);
+    let target = new URL(path.replaceAll("&amp;", "&"), site);
     target.searchParams.set("w", "320");
     for (let redirects = 0; redirects <= 3; redirects++) {
       if (target.protocol !== "https:" || target.port || target.username || target.password ||

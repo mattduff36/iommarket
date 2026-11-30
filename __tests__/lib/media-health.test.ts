@@ -111,6 +111,27 @@ describe("scheduled image checks", () => {
       .toEqual({ status: "healthy", imageAvailable: true, rateLimitAvailable: true });
     expect(captureBusinessEvent).not.toHaveBeenCalled();
   });
+  it("checks a complete split photo URL without waiting for trailing homepage data", async () => {
+    const cancel = vi.fn();
+    const stream = new ReadableStream({
+      start(controller) {
+        for (const part of ['<img src="/api/media/list', 'ing-photo?imageId=tes', 't&amp;source=listing">']) {
+          controller.enqueue(new TextEncoder().encode(part));
+        }
+      },
+      cancel,
+    });
+    const request = vi.fn().mockResolvedValueOnce(new Response(stream)).mockResolvedValueOnce(jpeg());
+    expect(await probePublicImage("https://itrader.im", request)).toBe(true);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(String(request.mock.calls[1][0])).toContain("imageId=test&source=listing");
+  });
+  it("skips empty candidates before a valid URL in the final chunk", async () => {
+    const page = new Response('<img src="/api/media/listing-photo?"><img src="/api/media/listing-photo?imageId=valid">');
+    const request = vi.fn().mockResolvedValueOnce(page).mockResolvedValueOnce(jpeg());
+    expect(await probePublicImage("https://itrader.im", request)).toBe(true);
+    expect(String(request.mock.calls[1][0])).toContain("imageId=valid");
+  });
   it("follows the public image route and verifies image bytes", async () => {
     const request = vi.fn().mockResolvedValueOnce(home()).mockResolvedValueOnce(redirect()).mockResolvedValueOnce(jpeg());
     expect(await probePublicImage("https://itrader.im", request)).toBe(true);

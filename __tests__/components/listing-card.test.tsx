@@ -5,6 +5,16 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ListingCard } from "@/components/marketplace/listing-card";
 
+const recordLink = vi.hoisted(() => vi.fn());
+
+vi.mock("next/link", async (importOriginal) => {
+  const { default: ActualLink } = await importOriginal<typeof import("next/link")>();
+  return { default: (props: React.ComponentProps<typeof ActualLink>) => {
+    recordLink(props.href, props.prefetch);
+    return <ActualLink {...props} />;
+  } };
+});
+
 const toggleFavouriteMock = vi.fn();
 
 vi.mock("@/actions/user-tools", () => ({
@@ -50,6 +60,7 @@ describe("ListingCard", () => {
 
     const primaryLink = screen.getByRole("link", { name: listing.title });
     expect(primaryLink).toHaveAttribute("href", listing.href);
+    expect(recordLink).toHaveBeenCalledWith(listing.href, false);
     expect(container.querySelectorAll("a")).toHaveLength(1);
     expect(primaryLink.querySelector("a, button")).toBeNull();
   });

@@ -87,7 +87,7 @@ const ListingCard = React.forwardRef<HTMLElement, ListingCardProps>(
         )}
         {...props}
       >
-        {href ? <CardOverlayLink href={href} label={title} /> : null}
+        {href ? <CardOverlayLink href={href} label={title} prefetch={false} /> : null}
         {/* Image container with overlay gradient */}
         <div className="pointer-events-none relative aspect-[4/3] w-full overflow-hidden bg-graphite-800">
           {noImageReview ? (

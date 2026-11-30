@@ -155,6 +155,25 @@ describe("listing photo responsive delivery", () => {
     expect(document.querySelector('link[rel="preload"][as="image"]')).toBeNull();
   });
 
+  it("preserves the retry budget while offline and resumes once after reconnecting", () => {
+    process.env.NEXT_PUBLIC_MEDIA_PROVIDER = "imagekit";
+    vi.useFakeTimers();
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    try {
+      render(<ListingPhoto photo={landscape} frame="card" alt="Car" sizes={LISTING_CARD_SIZES} allowManualRetry />);
+      fireEvent.error(screen.getByRole("img", { name: "Car" }));
+      act(() => vi.advanceTimersByTime(60000));
+      expect(screen.queryByRole("img", { name: "Car" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      online.mockReturnValue(true);
+      act(() => { window.dispatchEvent(new Event("online")); window.dispatchEvent(new Event("online")); });
+      expect(screen.getByRole("img", { name: "Car" }).getAttribute("src")).toContain("retry=1");
+    } finally {
+      online.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("shows loading and retries after 3 and 6 seconds before offering a fresh attempt", () => {
     process.env.NEXT_PUBLIC_MEDIA_PROVIDER = "imagekit";
     vi.useFakeTimers();

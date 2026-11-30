@@ -90,7 +90,18 @@ export async function sendResendEmail(input: {
     if (!result.error) return;
     const transportFailure = result.error.name === "application_error" &&
       result.error.statusCode === null;
-    if (!transportFailure || attempt === 1) throw new Error(result.error.message);
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    if (attempt === 1) throw new Error(result.error.message);
+    let delayMs = 250;
+    if (result.error.name === "rate_limit_exceeded") {
+      // Resend reports its per-second burst limit separately from daily and monthly quotas.
+      const retryAfter = result.headers?.["retry-after"]?.trim();
+      const wait = !retryAfter ? 1_000 : /^\d+(?:\.\d+)?$/.test(retryAfter)
+        ? Number(retryAfter) * 1_000 : Date.parse(retryAfter) - Date.now();
+      if (!Number.isFinite(wait) || wait > 2_000) throw new Error(result.error.message);
+      delayMs = Math.max(1_000, wait);
+    } else if (!transportFailure) {
+      throw new Error(result.error.message);
+    }
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
 }
