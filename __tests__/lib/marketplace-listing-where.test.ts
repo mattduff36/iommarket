@@ -8,7 +8,6 @@ import { liveListingWhere } from "@/lib/listings/expiry";
 import { sampleDealerListingWhere, samplePrivateListingWhere } from "@/lib/listings/sample-visibility";
 import {
   excludePreviewPackListingsWhere,
-  linkedPreviewPackListingWhere,
 } from "@/lib/preview-packs/frontend-visibility";
 import { verifiedStagingEnv } from "./verified-staging-env";
 
@@ -35,24 +34,12 @@ describe("marketplace listing visibility", () => {
     expect(JSON.stringify(production)).toContain('"previewPackId":null');
   });
 
-  it("adds enabled ADMIN_PREVIEW rows only for verified staging admins", () => {
+  it("hides archived rows from all staging viewers even if a caller requests disabled packs", () => {
     const now = new Date("2026-08-23T00:00:00.000Z");
-    expect(marketplaceListingWhere({
-      viewer: { role: "ADMIN" },
-      now,
-      env: verifiedStagingEnv,
-    })).toEqual({
-      OR: [
-        publicMarketplace(now),
-        { status: "ADMIN_PREVIEW", previewPack: { enabled: true } },
-        linkedPreviewPackListingWhere(),
-      ],
-    });
-    expect(marketplaceListingWhere({
-      viewer: { role: "USER" },
-      now,
-      env: verifiedStagingEnv,
-    })).toEqual(publicMarketplace(now));
+    for (const role of ["USER", "DEALER", "ADMIN"]) {
+      expect(marketplaceListingWhere({ viewer: { role }, now, env: verifiedStagingEnv, includeDisabledPreviewPacks: true }))
+        .toEqual(marketplaceListingWhere({ viewer: null, now }));
+    }
   });
 
   it("never puts ADMIN_PREVIEW into the public sitemap query", () => {
@@ -64,37 +51,7 @@ describe("marketplace listing visibility", () => {
     expect(JSON.stringify(liveListingWhere(now))).not.toContain("ADMIN_PREVIEW");
   });
 
-  it("hides disabled packs by default and includes them for staging admin browse surfaces", () => {
-    const now = new Date("2026-08-23T00:00:00.000Z");
-    expect(marketplaceListingWhere({
-      viewer: { role: "ADMIN" },
-      now,
-      env: verifiedStagingEnv,
-    })).toEqual(
-      expect.objectContaining({
-        OR: expect.arrayContaining([
-          { status: "ADMIN_PREVIEW", previewPack: { enabled: true } },
-        ]),
-      }),
-    );
-    expect(marketplaceListingWhere({
-      viewer: { role: "ADMIN" },
-      now,
-      includeDisabledPreviewPacks: true,
-      env: verifiedStagingEnv,
-    })).toEqual(
-      expect.objectContaining({
-        OR: expect.arrayContaining([{ status: "ADMIN_PREVIEW" }]),
-      }),
-    );
-    expect(marketplaceListingWhere({
-      viewer: { role: "ADMIN" },
-      now,
-      includeDisabledPreviewPacks: true,
-    })).toEqual(marketplaceListingWhere({ viewer: null, now }));
-  });
-
-  it("hides seed private listings on staging without removing preview-pack rows from the admin branch", () => {
+  it("hides seed private listings on staging and archived packs from admin queries", () => {
     const now = new Date("2026-08-23T00:00:00.000Z");
     const where = marketplaceListingWhere({
       viewer: { role: "ADMIN" },
@@ -104,14 +61,9 @@ describe("marketplace listing visibility", () => {
     });
     expect(where).toEqual({
       AND: [
-        {
-          OR: [
-            publicMarketplace(now),
-            { status: "ADMIN_PREVIEW", previewPack: { enabled: true } },
-            linkedPreviewPackListingWhere(),
-          ],
-        },
+        publicMarketplace(now),
         { NOT: samplePrivateListingWhere() },
+        excludePreviewPackListingsWhere(),
       ],
     });
   });

@@ -81,7 +81,7 @@ describe("admin profile visibility", () => {
     })).toBe(false);
   });
 
-  it("keeps preview-pack accounts reachable when staging already shows them", () => {
+  it("hides archived preview-pack accounts on staging", () => {
     expect(profileTargetAllowed({
       authUserId: "preview-system:harbour",
       email: "preview+harbour@preview.internal",
@@ -89,7 +89,7 @@ describe("admin profile visibility", () => {
       isAdminPreview: true,
       sampleVisibility: DEFAULT_SAMPLE_VISIBILITY,
       env: verifiedStagingEnv,
-    })).toBe(true);
+    })).toBe(false);
   });
 });
 

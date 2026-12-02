@@ -1,5 +1,4 @@
 import { Prisma, type ListingStatus } from "@prisma/client";
-import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
 import {
   PREVIEW_AUTH_USER_ID_PREFIX,
   PREVIEW_EMAIL_DOMAIN,
@@ -27,11 +26,11 @@ export interface PreviewPackListingSignals {
   ownerEmail?: string | null;
 }
 
-/** Preview packs exist on the frontend only for a verified staging deployment. */
+/** Retained archive rows are private in every deployment. */
 export function previewPacksVisibleOnFrontend(
-  env: NodeJS.ProcessEnv = process.env,
+  _env: NodeJS.ProcessEnv = process.env,
 ): boolean {
-  return isStagingOnlyFeatureEnabled(env);
+  return false;
 }
 
 export function canExposePreviewPacksToViewer(input: {

@@ -101,7 +101,7 @@ describe("getDealerDirectoryQuery", () => {
 });
 
 describe("getMarketplaceDealerSpotlightQuery", () => {
-  it("keeps preview dealers off production homepages and shows enabled packs to staging admins", () => {
+  it("keeps preview dealers off production homepages and staging homepages for admins", () => {
     const listings = { status: "LIVE" as const };
     const production = JSON.stringify(
       getMarketplaceDealerSpotlightQuery(listings, { role: "ADMIN" }).where,
@@ -114,14 +114,8 @@ describe("getMarketplaceDealerSpotlightQuery", () => {
       undefined,
       verifiedStagingEnv,
     );
-    expect(staging.where).toMatchObject({
-      OR: expect.arrayContaining([
-        expect.objectContaining({
-          isAdminPreview: true,
-          previewPack: { enabled: true },
-        }),
-      ]),
-    });
+    expect(JSON.stringify(staging.where)).toContain('"isAdminPreview":false');
+    expect(JSON.stringify(staging.where)).not.toContain('"isAdminPreview":true');
   });
 });
 

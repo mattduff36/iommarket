@@ -1,10 +1,9 @@
 import type { Prisma } from "@prisma/client";
-import { getEnabledPreviewDealerWhere, getMarketplaceDealerWhere, getPublicDealerWhere } from "@/lib/dealers/access";
+import { getMarketplaceDealerWhere, getPublicDealerWhere } from "@/lib/dealers/access";
 import {
   DEFAULT_SAMPLE_VISIBILITY,
   type SampleVisibility,
 } from "@/lib/listings/sample-visibility";
-import { canExposePreviewPacksToViewer } from "@/lib/preview-packs/frontend-visibility";
 
 export interface DealerSpotlight {
   id: string;
@@ -59,7 +58,7 @@ export function getMarketplaceDealerDirectoryQuery(
 
 export function getMarketplaceDealerSpotlightQuery(
   listingWhere: Prisma.ListingWhereInput,
-  viewer?: { role: string } | null,
+  _viewer?: { role: string } | null,
   sampleVisibility: SampleVisibility = DEFAULT_SAMPLE_VISIBILITY,
   env: NodeJS.ProcessEnv = process.env,
 ) {
@@ -67,12 +66,7 @@ export function getMarketplaceDealerSpotlightQuery(
     ...getPublicDealerWhere(new Date(), sampleVisibility, env),
     verified: true,
   };
-  if (!canExposePreviewPacksToViewer({ viewer, env })) {
-    return getDealerCardQuery(listingWhere, publicSpotlight);
-  }
-  return getDealerCardQuery(listingWhere, {
-    OR: [publicSpotlight, getEnabledPreviewDealerWhere()],
-  });
+  return getDealerCardQuery(listingWhere, publicSpotlight);
 }
 
 function getDealerCardQuery(

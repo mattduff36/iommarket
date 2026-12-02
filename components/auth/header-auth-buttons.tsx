@@ -1,6 +1,5 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "@/components/navigation/link";
 import { Button } from "@/components/ui/button";
 import { getAccountNavItems, getRoleLabel, type AuthRole } from "@/lib/navigation";
@@ -9,17 +8,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ChevronDown, Eye, ShieldCheck } from "lucide-react";
-import {
-  PreviewPacksControlList,
-  usePreviewControls,
-} from "@/components/auth/preview-packs-controls";
-
+import { ChevronDown, ShieldCheck } from "lucide-react";
 export interface AuthState {
   user: { email?: string | null } | null;
   displayName: string | null;
@@ -33,42 +24,9 @@ interface Props {
   authState: AuthState;
 }
 
-type FlyoutSide = "left" | "right" | "bottom";
-
-const PREVIEW_FLYOUT_WIDTH = 288;
-
-export function resolveFlyoutSide(trigger: HTMLElement | null): FlyoutSide {
-  if (!trigger) return "left";
-  const rect = trigger.getBoundingClientRect();
-  if (rect.width === 0 && rect.height === 0) return "left";
-  const spaceLeft = rect.left;
-  const spaceRight = window.innerWidth - rect.right;
-  if (spaceLeft >= PREVIEW_FLYOUT_WIDTH) return "left";
-  if (spaceRight >= PREVIEW_FLYOUT_WIDTH) return "right";
-  return "bottom";
-}
-
 export function HeaderAuthButtons({ authState }: Props) {
   const { user, displayName, role, loading, handleSignOut } = authState;
   const accountNavItems = getAccountNavItems(role);
-  const previewControls = usePreviewControls();
-  const isAdmin = role === "ADMIN";
-  const showPreviewPacks = isAdmin && authState.stagingFeaturesEnabled === true;
-  const previewTriggerRef = useRef<HTMLDivElement | null>(null);
-  const [flyoutSide, setFlyoutSide] = useState<FlyoutSide>("left");
-  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-
-  const updateFlyoutSide = useCallback(() => {
-    setFlyoutSide(resolveFlyoutSide(previewTriggerRef.current));
-  }, []);
-
-  useEffect(() => {
-    if (!accountMenuOpen || !showPreviewPacks) return;
-    updateFlyoutSide();
-    window.addEventListener("resize", updateFlyoutSide);
-    return () => window.removeEventListener("resize", updateFlyoutSide);
-  }, [accountMenuOpen, showPreviewPacks, updateFlyoutSide]);
-
   if (loading) {
     return (
       <Button variant="ghost" size="sm" disabled>
@@ -111,17 +69,7 @@ export function HeaderAuthButtons({ authState }: Props) {
       </div>
 
       {/* Desktop: full dropdown */}
-      <DropdownMenu
-        modal={false}
-        open={accountMenuOpen}
-        onOpenChange={(open) => {
-          setAccountMenuOpen(open);
-          if (open && showPreviewPacks) {
-            void previewControls.ensureLoaded();
-            requestAnimationFrame(updateFlyoutSide);
-          }
-        }}
-      >
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
@@ -158,36 +106,6 @@ export function HeaderAuthButtons({ authState }: Props) {
                     {item.label}
                   </Link>
                 </DropdownMenuItem>,
-                showPreviewPacks ? <DropdownMenuSub key="preview-packs">
-                  <DropdownMenuSubTrigger
-                    ref={previewTriggerRef}
-                    chevron={flyoutSide === "bottom" ? "down" : flyoutSide}
-                    className="!text-red-400 hover:!text-red-300 font-medium"
-                  >
-                    <Eye className="mr-2 h-4 w-4 shrink-0" />
-                    Preview packs
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent
-                    side={flyoutSide === "bottom" ? "bottom" : flyoutSide}
-                    align={flyoutSide === "bottom" ? "end" : "start"}
-                    className="max-h-96 w-72 overflow-y-auto p-1"
-                  >
-                    <PreviewPacksControlList
-                      asMenuItems
-                      state={previewControls.state}
-                      error={previewControls.error}
-                      pendingKey={previewControls.pendingKey}
-                      onTogglePack={(pack) => {
-                        setAccountMenuOpen(false);
-                        previewControls.togglePack(pack);
-                      }}
-                      onToggleSample={(kind) => {
-                        setAccountMenuOpen(false);
-                        previewControls.toggleSample(kind);
-                      }}
-                    />
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub> : null,
               ]
             ) : (
               <DropdownMenuItem key={item.href} asChild>

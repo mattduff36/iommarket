@@ -90,9 +90,8 @@ describe("staging archive visibility", () => {
     expect(getMarketplaceDealerWhere({ role: "ADMIN" }, now, sample)).toEqual(
       getPublicDealerWhere(now, sample),
     );
-    expect(getMarketplaceDealerWhere({ role: "ADMIN" }, new Date(), sample, verifiedStagingEnv)).toMatchObject({ AND: [
-      { OR: expect.any(Array) }, { id: { notIn: ["old-dealer"] } },
-    ] });
+    expect(getMarketplaceDealerWhere({ role: "ADMIN" }, now, sample, verifiedStagingEnv))
+      .toEqual(getPublicDealerWhere(now, sample, verifiedStagingEnv));
     expect(isHiddenSampleListing({ listingId: "old-listing", authUserId: "actual-login", dealerId: null, isAdminPreview: false, sampleVisibility: sample })).toBe(true);
     expect(isHiddenSampleListing({ listingId: "other", authUserId: "actual-login", dealerId: "old-dealer", isAdminPreview: false, sampleVisibility: sample })).toBe(true);
     expect(isHiddenSampleDealer({ dealerId: "old-dealer", authUserId: "actual-login", isAdminPreview: true, sampleVisibility: sample })).toBe(true);

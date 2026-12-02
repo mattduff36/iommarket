@@ -67,22 +67,6 @@ vi.mock("@/components/auth/header-auth-buttons", () => ({
   ),
 }));
 
-vi.mock("@/actions/admin/preview-packs", () => ({
-  enablePreviewPack: vi.fn(),
-  disablePreviewPack: vi.fn(),
-}));
-
-vi.mock("@/actions/admin/preview-controls", () => ({
-  getPreviewControls: vi.fn().mockResolvedValue({
-    data: {
-      packs: [],
-      samplePrivateVisible: true,
-      sampleDealerVisible: true,
-    },
-  }),
-  setSampleListingVisibility: vi.fn(),
-}));
-
 vi.mock("@/lib/supabase/client", () => ({
   createSupabaseBrowserClient: () => ({
     auth: {
@@ -215,7 +199,7 @@ describe("SiteHeader auth initialization", () => {
     });
   });
 
-  it("shows the mobile Preview packs expander for admins", async () => {
+  it("omits retired preview packs from the staging admin mobile menu", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
@@ -234,7 +218,7 @@ describe("SiteHeader auth initialization", () => {
     });
     await user.click(screen.getByRole("button", { name: "Toggle menu" }));
     await waitFor(() => {
-      expect(screen.getByText("Preview packs")).toBeTruthy();
+      expect(screen.queryByText("Preview packs")).toBeNull();
     });
   });
 

@@ -197,7 +197,7 @@ export function extractManxVehicleCards(html: string, origin: string) {
     const legacyDerivative = chunk.match(/class="version[^"]*">([^<]+)/i)?.[1];
     const currentDerivative = chunk.match(/id="makemodel"[\s\S]{0,240}?<h4[^>]*>([^<]+)/i)?.[1];
     const priceText = decodeListingText(
-      chunk.match(/class=['"]price\s*['"]>([\s\S]{0,120})</i)?.[1] ?? "",
+      chunk.match(/class=['"]price(?:\s+[^'"]*)?['"]>([\s\S]*?)<\/div>/i)?.[1] ?? "",
     );
     const regDate = typeof finance.RegDate === "string" ? finance.RegDate : "";
     const uuid = href.match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i)?.[0];
@@ -209,9 +209,11 @@ export function extractManxVehicleCards(html: string, origin: string) {
         derivative: decodeListingText(legacyDerivative ?? currentDerivative ?? ""),
         year: parsed.year ?? (regDate ? Number(regDate.slice(0, 4)) : null),
         price: typeof finance.Price === "number" ? finance.Price : priceFrom(chunk),
-        isPoa: /\b(?:poa|reserved)\b/i.test(priceText || decodeListingText(chunk)),
+        isPoa: /\b(?:poa|reserved)\b/i.test(priceText),
+        availability: /\bsold\b/i.test(priceText) ? "sold" : /\breserved\b/i.test(priceText) ? "reserved" : "available",
+        vehicleType: typeof finance.Type === "string" ? finance.Type : null,
         mileage: typeof finance.Mileage === "number" ? finance.Mileage : null,
-        registration: typeof finance.VRM === "string" ? finance.VRM : null,
+        registration: typeof finance.VRM === "string" && !/^TBC$/i.test(finance.VRM.trim()) ? finance.VRM : null,
         image: typeof finance.ImageUrl === "string" ? finance.ImageUrl : null,
       },
     ];

@@ -1,6 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import type { PreviewPackListRow } from "@/lib/preview-packs/archive";
-import type { AdminSortDirection, AdminSortState } from "@/lib/admin/table-state";
+import type { AdminSortState } from "@/lib/admin/table-state";
 
 function tieBreak<T>(order: readonly T[]) {
   return [...order, { id: "asc" as const }];
@@ -190,63 +189,4 @@ export function cancellationOrderBy(
     default:
       return tieBreak([{ requestedAt: direction }]);
   }
-}
-
-function compareText(left: string, right: string, direction: AdminSortDirection) {
-  const compared = left.localeCompare(right, "en-GB", { sensitivity: "base" });
-  return direction === "asc" ? compared : -compared;
-}
-
-function compareNullableNumber(
-  left: number | null,
-  right: number | null,
-  direction: AdminSortDirection,
-) {
-  if (left === null && right === null) return 0;
-  if (left === null) return 1;
-  if (right === null) return -1;
-  return direction === "asc" ? left - right : right - left;
-}
-
-function compareNullableText(
-  left: string | null,
-  right: string | null,
-  direction: AdminSortDirection,
-) {
-  if (left === null && right === null) return 0;
-  if (left === null) return 1;
-  if (right === null) return -1;
-  return compareText(left, right, direction);
-}
-
-function comparePreviewPack(
-  left: PreviewPackListRow,
-  right: PreviewPackListRow,
-  sort: AdminSortState,
-) {
-  switch (sort.column) {
-    case "snapshot":
-      return compareNullableText(left.runId, right.runId, sort.direction);
-    case "importable":
-      return compareNullableNumber(left.importable, right.importable, sort.direction);
-    case "database":
-      return compareNullableNumber(left.listingCount, right.listingCount, sort.direction);
-    case "vehicles":
-      return compareNullableNumber(left.uniqueVehicles, right.uniqueVehicles, sort.direction);
-    case "dealer":
-    default:
-      return compareText(left.displayName, right.displayName, sort.direction);
-  }
-}
-
-export function sortPreviewPackRows(
-  rows: readonly PreviewPackListRow[],
-  sort: AdminSortState,
-) {
-  return [...rows].sort((left, right) => {
-    const compared = comparePreviewPack(left, right, sort);
-    return compared === 0
-      ? left.dealerKey.localeCompare(right.dealerKey, "en-GB")
-      : compared;
-  });
 }

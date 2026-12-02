@@ -20,8 +20,8 @@ const entitledPreviewDealer = {
 };
 
 describe("preview pack frontend boundary", () => {
-  it("fails closed unless every verified staging identity is present", () => {
-    expect(previewPacksVisibleOnFrontend(verifiedStagingEnv)).toBe(true);
+  it("hides retired packs from all viewers, including staging admins", () => {
+    expect(previewPacksVisibleOnFrontend(verifiedStagingEnv)).toBe(false);
     expect(previewPacksVisibleOnFrontend({
       ...verifiedStagingEnv,
       VERCEL_ENV: "production",
@@ -29,7 +29,7 @@ describe("preview pack frontend boundary", () => {
     expect(canExposePreviewPacksToViewer({
       viewer: { role: "ADMIN" },
       env: verifiedStagingEnv,
-    })).toBe(true);
+    })).toBe(false);
     expect(canExposePreviewPacksToViewer({
       viewer: { role: "ADMIN" },
     })).toBe(false);
@@ -81,6 +81,6 @@ describe("preview pack frontend boundary", () => {
       status: { not: "ADMIN_PREVIEW" },
     });
     expect(productionPreviewListingViewSql()).not.toBeNull();
-    expect(productionPreviewListingViewSql(verifiedStagingEnv)).toBeNull();
+    expect(productionPreviewListingViewSql(verifiedStagingEnv)).not.toBeNull();
   });
 });

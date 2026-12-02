@@ -50,7 +50,7 @@ describe("related sample data visibility", () => {
     });
     expect(
       applySampleSubscriptionVisibility({ status: "ACTIVE" }, visible, verifiedStagingEnv),
-    ).toEqual({ status: "ACTIVE" });
+    ).toEqual(applySampleSubscriptionVisibility({ status: "ACTIVE" }, visible));
   });
 
   it("keeps anonymous real-dealer reviews while hiding sample accounts", () => {

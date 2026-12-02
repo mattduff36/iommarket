@@ -20,7 +20,6 @@ export async function AdminArea({
   const stagingFeaturesEnabled = isStagingOnlyFeatureEnabled();
   const navigation = ADMIN_NAV.filter((item) =>
     (item.icon !== "checklist" || checklistEnabled) &&
-    (item.icon !== "preview-packs" || stagingFeaturesEnabled) &&
     (item.href !== "/admin/database" || stagingFeaturesEnabled) &&
     (item.href !== "/admin/trade" || isTradeExchangeEnabled()),
   );

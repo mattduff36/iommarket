@@ -45,6 +45,8 @@ import {
 import { listingOrderBy } from "@/lib/admin/table-order";
 import { AdminPager } from "@/components/admin/admin-pager";
 import { AdminListingFilters } from "@/components/admin/admin-listing-filters";
+import { SampleListingToggles } from "./sample-listing-toggles";
+import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
 import { getSampleVisibility } from "@/lib/listings/sample-visibility";
 
 export const metadata: Metadata = { title: "Moderate Listings" };
@@ -153,10 +155,11 @@ export default async function AdminListingsPage({
   const query = params.q?.trim() ?? "";
   const page = parseAdminPage(params.page);
   const sort = parseAdminSort(params, LISTING_TABLE_COLUMNS, LISTING_TABLE_SORT);
+  const sampleVisibility = await getSampleVisibility();
   const where = buildAdminListingArchiveWhere({
     status,
     query,
-    sampleVisibility: await getSampleVisibility(),
+    sampleVisibility,
   });
   const condition = ["NEW", "USED", "REVIEW"].includes(params.condition ?? "") ? params.condition : undefined;
   if (condition === "NEW" || condition === "USED") where.condition = condition;
@@ -224,6 +227,12 @@ export default async function AdminListingsPage({
         description="Review listing state, pending edits, and reports without leaving the queue."
         meta={<span>{total} {total === 1 ? "listing" : "listings"}</span>}
       />
+      {isStagingOnlyFeatureEnabled() && (
+        <details className="mb-4">
+          <summary className="cursor-pointer text-sm font-medium">Sample listing visibility</summary>
+          <SampleListingToggles samplePrivateVisible={sampleVisibility.privateListings} sampleDealerVisible={sampleVisibility.dealerListings} />
+        </details>
+      )}
       <AdminListingFilters
         featured={featured}
         condition={condition}

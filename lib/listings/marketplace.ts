@@ -8,23 +8,12 @@ import {
   type SampleVisibility,
 } from "@/lib/listings/sample-visibility";
 import {
-  canExposePreviewPacksToViewer,
   excludePreviewPackListingsWhere,
-  linkedPreviewPackListingWhere,
 } from "@/lib/preview-packs/frontend-visibility";
 
 export interface MarketplaceViewer {
   id?: string;
   role: string;
-}
-
-export function adminPreviewListingWhere(input?: {
-  includeDisabled?: boolean;
-}): Prisma.ListingWhereInput {
-  return {
-    status: "ADMIN_PREVIEW",
-    ...(input?.includeDisabled ? {} : { previewPack: { enabled: true } }),
-  };
 }
 
 export function marketplaceListingWhere(input: {
@@ -46,19 +35,8 @@ export function marketplaceListingWhere(input: {
       excludePreviewPackListingsWhere(),
     ],
   };
-  const visible = canExposePreviewPacksToViewer({ viewer: input.viewer, env })
-    ? {
-        OR: [
-          publicWhere,
-          adminPreviewListingWhere({
-            includeDisabled: input.includeDisabledPreviewPacks,
-          }),
-          linkedPreviewPackListingWhere(),
-        ],
-      }
-    : publicWhere;
   return applySampleListingVisibility(
-    visible,
+    publicWhere,
     input.sampleVisibility ?? DEFAULT_SAMPLE_VISIBILITY,
     env,
   );

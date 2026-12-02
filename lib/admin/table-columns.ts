@@ -143,18 +143,3 @@ export const CANCELLATION_TABLE_SORT: AdminSortFallback = {
   column: "requested",
   direction: "desc",
 };
-
-export const PREVIEW_PACK_TABLE_COLUMNS = columns([
-  { id: "dealer", label: "Dealer", defaultDirection: "asc", pinned: true },
-  { id: "snapshot", label: "Snapshot", defaultDirection: "asc" },
-  { id: "importable", label: "Importable", defaultDirection: "desc", align: "end" },
-  { id: "database", label: "In database", defaultDirection: "desc", align: "end" },
-  { id: "vehicles", label: "Unique vehicles", defaultDirection: "desc", align: "end" },
-  { id: "status", label: "Status" },
-  { id: "visible", label: "Visible", pinned: true, headerClassName: adminActionsCellClass },
-]);
-
-export const PREVIEW_PACK_TABLE_SORT: AdminSortFallback = {
-  column: "dealer",
-  direction: "asc",
-};

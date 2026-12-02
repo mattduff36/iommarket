@@ -5,36 +5,36 @@
   "semantic_display_verified_count": 469,
   "deferred_e_candidate_rows": 0,
   "classification_counts": {
-    "displayed": 1127,
-    "internal-only": 1306,
+    "displayed": 1120,
+    "internal-only": 1314,
     "duplicate": 793,
-    "irrelevant": 143
+    "irrelevant": 142
   },
   "rule_counts": {
-    "ast-public-return": 536,
-    "ast-no-public-sink": 869,
+    "ast-public-return": 535,
+    "ast-no-public-sink": 874,
     "exact-source-repeat": 793,
     "ast-value-reaches-return": 16,
     "ast-throw-forwarded": 51,
-    "ast-throw-caller-sink": 102,
+    "ast-throw-caller-sink": 99,
     "ast-binding": 20,
-    "ast-throw-unrendered": 347,
+    "ast-throw-unrendered": 350,
     "ast-diagnostic-call": 71,
     "ast-signature": 6,
     "ast-throw-replaced": 9,
     "ast-branch-condition": 7,
-    "ast-enclosing-public-function": 65,
-    "ast-type-or-import": 104,
+    "ast-enclosing-public-function": 62,
+    "ast-type-or-import": 103,
     "ast-public-sink": 231,
     "ast-jsx-consumer": 126,
     "ast-jsx-close": 10,
     "ast-non-message-attribute": 3,
     "ast-diagnostic-text": 3
   },
-  "exception_rows": 711,
+  "exception_rows": 707,
   "implementation_status_counts": {
-    "journey-c-public-boundary": 153,
-    "deferred-c": 2355,
+    "journey-c-public-boundary": 145,
+    "deferred-c": 2363,
     "journey-c-destructive-boundary": 110,
     "listings-b-public-boundary": 198,
     "payments-b-public-boundary": 125,
@@ -76,8 +76,8 @@
   },
   "family_counts": {
     "public-sink": 1221,
-    "raw-message": 170,
-    "fragment": 587,
+    "raw-message": 171,
+    "fragment": 586,
     "static-literal": 306,
     "thrown": 891,
     "monitoring": 80,
@@ -87,21 +87,21 @@
   "groups": [
     {
       "id": "displayed:ast-public-return:deferred-c:public-sink",
-      "count": 292,
+      "count": 294,
       "example": "actions/account.ts:76",
       "rule_id": "ast-public-return",
       "classification": "displayed"
     },
     {
       "id": "internal-only:ast-throw-unrendered:deferred-c:thrown",
-      "count": 263,
+      "count": 266,
       "example": "actions/dealer-reviews.ts:61",
       "rule_id": "ast-throw-unrendered",
       "classification": "internal-only"
     },
     {
       "id": "internal-only:ast-no-public-sink:deferred-c:fragment",
-      "count": 220,
+      "count": 221,
       "example": "actions/dealer-reviews.ts:49",
       "rule_id": "ast-no-public-sink",
       "classification": "internal-only"
@@ -115,7 +115,7 @@
     },
     {
       "id": "duplicate:exact-source-repeat:deferred-c:public-sink",
-      "count": 192,
+      "count": 196,
       "example": "actions/account.ts:185",
       "rule_id": "exact-source-repeat",
       "classification": "duplicate"
@@ -129,7 +129,7 @@
     },
     {
       "id": "internal-only:ast-no-public-sink:deferred-c:thrown",
-      "count": 155,
+      "count": 158,
       "example": "actions/admin.ts:286",
       "rule_id": "ast-no-public-sink",
       "classification": "internal-only"
@@ -157,16 +157,9 @@
     },
     {
       "id": "displayed:ast-throw-caller-sink:deferred-c:thrown",
-      "count": 90,
+      "count": 87,
       "example": "actions/dealer-onboarding.ts:256",
       "rule_id": "ast-throw-caller-sink",
-      "classification": "displayed"
-    },
-    {
-      "id": "displayed:ast-public-return:journey-c-public-boundary:public-sink",
-      "count": 67,
-      "example": "actions/account.ts:28",
-      "rule_id": "ast-public-return",
       "classification": "displayed"
     },
     {
@@ -177,6 +170,13 @@
       "classification": "internal-only"
     },
     {
+      "id": "displayed:ast-public-return:journey-c-public-boundary:public-sink",
+      "count": 64,
+      "example": "actions/account.ts:28",
+      "rule_id": "ast-public-return",
+      "classification": "displayed"
+    },
+    {
       "id": "displayed:ast-public-return:journey-c-destructive-boundary:public-sink",
       "count": 56,
       "example": "actions/admin.ts:66",
@@ -185,7 +185,7 @@
     },
     {
       "id": "irrelevant:ast-type-or-import:deferred-c:fragment",
-      "count": 50,
+      "count": 49,
       "example": "actions/admin/profile-edit.ts:62",
       "rule_id": "ast-type-or-import",
       "classification": "irrelevant"
@@ -195,13 +195,6 @@
       "count": 45,
       "example": "actions/listings.ts:134",
       "rule_id": "ast-public-return",
-      "classification": "displayed"
-    },
-    {
-      "id": "displayed:ast-enclosing-public-function:deferred-c:thrown",
-      "count": 42,
-      "example": "actions/admin/dealer-tier.ts:140",
-      "rule_id": "ast-enclosing-public-function",
       "classification": "displayed"
     },
     {
@@ -219,6 +212,20 @@
       "classification": "displayed"
     },
     {
+      "id": "displayed:ast-enclosing-public-function:deferred-c:thrown",
+      "count": 39,
+      "example": "actions/admin/dealer-tier.ts:140",
+      "rule_id": "ast-enclosing-public-function",
+      "classification": "displayed"
+    },
+    {
+      "id": "internal-only:ast-no-public-sink:deferred-c:raw-message",
+      "count": 39,
+      "example": "actions/admin.ts:168",
+      "rule_id": "ast-no-public-sink",
+      "classification": "internal-only"
+    },
+    {
       "id": "internal-only:ast-no-public-sink:deferred-c:field-errors",
       "count": 38,
       "example": "actions/admin/profile-edit.ts:427",
@@ -226,23 +233,9 @@
       "classification": "internal-only"
     },
     {
-      "id": "internal-only:ast-no-public-sink:deferred-c:raw-message",
-      "count": 37,
-      "example": "actions/admin.ts:168",
-      "rule_id": "ast-no-public-sink",
-      "classification": "internal-only"
-    },
-    {
       "id": "duplicate:exact-source-repeat:deferred-c-payment-internals:thrown",
       "count": 34,
       "example": "lib/payments/reconcile-payment.ts:89",
-      "rule_id": "exact-source-repeat",
-      "classification": "duplicate"
-    },
-    {
-      "id": "duplicate:exact-source-repeat:journey-c-public-boundary:public-sink",
-      "count": 29,
-      "example": "actions/account.ts:81",
       "rule_id": "exact-source-repeat",
       "classification": "duplicate"
     },
@@ -271,6 +264,13 @@
       "id": "duplicate:exact-source-repeat:deferred-c:field-errors",
       "count": 26,
       "example": "app/(public)/listings/[id]/report-button.tsx:27",
+      "rule_id": "exact-source-repeat",
+      "classification": "duplicate"
+    },
+    {
+      "id": "duplicate:exact-source-repeat:journey-c-public-boundary:public-sink",
+      "count": 26,
+      "example": "actions/account.ts:81",
       "rule_id": "exact-source-repeat",
       "classification": "duplicate"
     },
@@ -339,14 +339,14 @@
     },
     {
       "id": "internal-only:ast-no-public-sink:journey-c-public-boundary:raw-message",
-      "count": 20,
+      "count": 19,
       "example": "actions/account.ts:65",
       "rule_id": "ast-no-public-sink",
       "classification": "internal-only"
     },
     {
       "id": "duplicate:exact-source-repeat:journey-c-public-boundary:fragment",
-      "count": 19,
+      "count": 18,
       "example": "actions/account.ts:249",
       "rule_id": "exact-source-repeat",
       "classification": "duplicate"

@@ -2,7 +2,7 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SampleListingToggles } from "@/app/(admin)/admin/preview-packs/sample-listing-toggles";
+import { SampleListingToggles } from "@/app/(admin)/admin/listings/sample-listing-toggles";
 
 const { setSampleListingVisibilityMock, refreshMock } = vi.hoisted(() => ({
   setSampleListingVisibilityMock: vi.fn(),

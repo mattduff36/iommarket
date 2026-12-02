@@ -1,13 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { PreviewPackListRow } from "@/lib/preview-packs/archive";
 import {
   CANCELLATION_TABLE_COLUMNS,
   DEALER_TABLE_COLUMNS,
   LISTING_TABLE_COLUMNS,
   PAGE_TABLE_COLUMNS,
   PAYMENT_TABLE_COLUMNS,
-  PREVIEW_PACK_TABLE_COLUMNS,
   SUBSCRIPTION_TABLE_COLUMNS,
   USER_TABLE_COLUMNS,
   WAITLIST_TABLE_COLUMNS,
@@ -18,7 +16,6 @@ import {
   dealerOrderBy,
   listingOrderBy,
   paymentOrderBy,
-  sortPreviewPackRows,
   subscriptionOrderBy,
   userOrderBy,
   waitlistOrderBy,
@@ -110,31 +107,6 @@ describe("admin table order mappings", () => {
     }
   });
 
-  it("sorts preview packs in memory and keeps missing numbers last", () => {
-    const rows: PreviewPackListRow[] = [
-      row("b", "Beta", 2, null),
-      row("a", "Alpha", null, 10),
-      row("c", "Alpha", 9, 1),
-    ];
-    expect(sortPreviewPackRows(rows, {
-      column: "dealer",
-      direction: "asc",
-      explicit: true,
-    }).map((item) => item.dealerKey)).toEqual(["a", "c", "b"]);
-    expect(sortPreviewPackRows(rows, {
-      column: "importable",
-      direction: "desc",
-      explicit: true,
-    }).map((item) => item.dealerKey)).toEqual(["c", "b", "a"]);
-    expect(sortPreviewPackRows(rows, {
-      column: "vehicles",
-      direction: "asc",
-      explicit: true,
-    }).map((item) => item.dealerKey)).toEqual(["c", "a", "b"]);
-    expect(PREVIEW_PACK_TABLE_COLUMNS.find((column) => column.id === "status")?.defaultDirection)
-      .toBeUndefined();
-  });
-
   it("backfills the earliest admin approval without replacing a stored date", () => {
     const sql = readFileSync(
       "prisma/migrations/20260929233000_listing_approved_at/migration.sql",
@@ -148,26 +120,3 @@ describe("admin table order mappings", () => {
     expect(sql).toContain('AND listing."approvedAt" IS NULL');
   });
 });
-
-function row(
-  dealerKey: string,
-  displayName: string,
-  importable: number | null,
-  uniqueVehicles: number | null,
-): PreviewPackListRow {
-  return {
-    dealerKey,
-    displayName,
-    runId: `${dealerKey}-run`,
-    importable,
-    uniqueVehicles,
-    listingCount: importable ?? 0,
-    enabled: false,
-    loaded: true,
-    materialized: (importable ?? 0) > 0,
-    slug: null,
-    reviewRequired: false,
-    reviewReasons: [],
-    reviewSourceRunId: null,
-  };
-}

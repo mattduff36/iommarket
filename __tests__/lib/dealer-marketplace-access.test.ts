@@ -5,7 +5,6 @@ import {
   getMarketplaceDealerWhere,
   getPublicDealerWhere,
 } from "@/lib/dealers/access";
-import { previewPackDealerMatchWhere } from "@/lib/preview-packs/frontend-visibility";
 import { verifiedStagingEnv } from "./verified-staging-env";
 
 describe("marketplace dealer access", () => {
@@ -19,14 +18,9 @@ describe("marketplace dealer access", () => {
     expect(serialized).toContain("preview-system:");
   });
 
-  it("lets verified staging admins browse preview dealers without opening them publicly", () => {
+  it("excludes preview dealers from the staging directory for admins and visitors", () => {
     const now = new Date("2026-08-23T00:00:00.000Z");
-    expect(getMarketplaceDealerWhere({ role: "ADMIN" }, now, undefined, verifiedStagingEnv)).toEqual({
-      OR: [
-        getPublicDealerWhere(now, undefined, verifiedStagingEnv),
-        previewPackDealerMatchWhere(),
-      ],
-    });
+    expect(getMarketplaceDealerWhere({ role: "ADMIN" }, now, undefined, verifiedStagingEnv)).toEqual(getPublicDealerWhere(now, undefined, verifiedStagingEnv));
     expect(getMarketplaceDealerWhere(null, now, undefined, verifiedStagingEnv)).toEqual(
       getPublicDealerWhere(now, undefined, verifiedStagingEnv),
     );
@@ -57,7 +51,7 @@ describe("marketplace dealer access", () => {
       ...preview,
       viewer: { role: "ADMIN" },
       env: verifiedStagingEnv,
-    })).toBe(true);
+    })).toBe(false);
     expect(canViewMarketplaceDealerProfile({
       ...preview,
       viewer: { role: "USER" },
@@ -65,14 +59,14 @@ describe("marketplace dealer access", () => {
     })).toBe(false);
   });
 
-  it("lets staging admins view disabled preview dealer pages without opening them to the public", () => {
+  it("hides disabled pack dealer pages from staging admins and visitors", () => {
     expect(canViewMarketplaceDealerProfile({
       viewer: { role: "ADMIN" },
       isAdminPreview: true,
       previewPackEnabled: false,
       hasEntitlement: false,
       env: verifiedStagingEnv,
-    })).toBe(true);
+    })).toBe(false);
     expect(canViewMarketplaceDealerProfile({
       viewer: { role: "USER" },
       isAdminPreview: true,
@@ -106,12 +100,7 @@ describe("marketplace dealer access", () => {
     expect(getMarketplaceDealerWhere({ role: "ADMIN" }, now, hidden)).toEqual(
       getPublicDealerWhere(now, hidden),
     );
-    expect(getMarketplaceDealerWhere({ role: "ADMIN" }, now, hidden, verifiedStagingEnv)).toEqual({
-      OR: [
-        getPublicDealerWhere(now, hidden, verifiedStagingEnv),
-        previewPackDealerMatchWhere(),
-      ],
-    });
+    expect(getMarketplaceDealerWhere({ role: "ADMIN" }, now, hidden, verifiedStagingEnv)).toEqual(getPublicDealerWhere(now, hidden, verifiedStagingEnv));
   });
 });
 

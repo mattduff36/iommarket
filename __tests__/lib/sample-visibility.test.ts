@@ -82,17 +82,17 @@ describe("sample listing identity", () => {
 const visibleSamples = { privateListings: true, dealerListings: true };
 
 describe("sample visibility filters", () => {
-  it("leaves queries unchanged on verified staging when both sample switches are on", () => {
+  it("keeps archived packs hidden on staging with both sample switches on", () => {
     const listingWhere = { status: "LIVE" as const };
     expect(
       applySampleListingVisibility(listingWhere, visibleSamples, verifiedStagingEnv),
-    ).toEqual(listingWhere);
+    ).toEqual({ AND: [listingWhere, excludePreviewPackListingsWhere()] });
     expect(
       applySampleDealerVisibility({ slug: "manx-motors" }, visibleSamples, verifiedStagingEnv),
-    ).toEqual({ slug: "manx-motors" });
+    ).toEqual({ AND: [{ slug: "manx-motors" }, excludePreviewPackDealersWhere()] });
     expect(
       applySampleUserVisibility({ role: "USER" }, visibleSamples, verifiedStagingEnv),
-    ).toEqual({ role: "USER" });
+    ).toEqual({ AND: [{ role: "USER" }, excludePreviewPackUsersWhere()] });
   });
 
   it("excludes preview packs from production metrics even when sample switches are on", () => {
