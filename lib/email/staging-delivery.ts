@@ -5,7 +5,7 @@ import { isApprovedStagingTestEmail } from "@/lib/deployment/staging-access-poli
 
 // Recipients come from server policy, never a form or a site setting.
 export async function sendStagingEmail(
-  message: { to?: string | string[]; subject: string; text: string; html?: string },
+  message: { to?: string | string[]; subject: string; text: string; html?: string; customerTemplate?: "dealer-billing" },
   accountOwner?: string,
   idempotencyKey?: string,
   capturedId?: string,
@@ -36,7 +36,7 @@ export async function sendStagingEmail(
     {
       from: getFromEmail(),
       to: recipient,
-      subject: "[iTrader staging] " + message.subject,
+      subject: message.customerTemplate === "dealer-billing" ? message.subject : "[iTrader staging] " + message.subject,
       text: message.text,
       html: message.html,
     },

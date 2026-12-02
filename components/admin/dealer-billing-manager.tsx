@@ -243,7 +243,7 @@ function IssueOffer({
           </div>
         </details>
         <Button disabled={busy} type="submit">
-          Review simulated invitation
+          Review invitation
         </Button>
       </form>
       {error && <p role="alert">{error}</p>}
@@ -266,14 +266,17 @@ function IssueOffer({
               ? `Free access ends ${dateLabel(review.end)}. A part-day expiry is followed by collection the next calendar day. A midnight expiry bills on that date.`
               : review.terms.freeMonths
                 ? "The free period starts when signup is completed."
-                : "The first simulated payment is due at signup."}
+                : "The first monthly payment is due at signup."}
           </p>
           <p>
             {review.end
-              ? "First simulated collection"
-              : "First simulated collection if signup is completed now"}
+              ? "First monthly payment"
+              : "First monthly payment if signup is completed now"}
             : {dateLabel(review.first)}.
           </p>
+          {(review.end || review.terms.freeMonths > 0) && (
+            <p>A £0.01 card check is due when the dealer sets up billing.</p>
+          )}
           {review.terms.introMonths > 0 && (
             <p>
               Full price from{" "}
@@ -288,9 +291,9 @@ function IssueOffer({
           )}
           <Button
             disabled={busy}
-            onClick={() => submit(review.data, "Simulated invitation issued.")}
+            onClick={() => submit(review.data, "Invitation sent.")}
           >
-            Issue simulated invitation
+            Send invitation
           </Button>
         </section>
       )}
@@ -402,7 +405,7 @@ export function DealerBillingManager({
           {notice && <p role="status">{notice}</p>}
           {claimPath && (
             <a className="underline" href={claimPath}>
-              Open simulated invitation
+              Open invitation
             </a>
           )}
           {view !== "Dealers" ? (
@@ -743,7 +746,7 @@ export function DealerBillingManager({
                               disabled={busy}
                               variant="ghost"
                               onClick={() =>
-                                act("resend", "Simulated invitation reissued.")
+                                act("resend", "Invitation sent again.")
                               }
                             >
                               Resend invitation

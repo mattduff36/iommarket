@@ -8,12 +8,7 @@ export function BillingButtons({ offer }: { offer?: BillingOffer }) {
   const [busy, start] = useTransition(),
     [error, setError] = useState("");
   const router = useRouter();
-  const accept = offer?.status === "INVITED";
-  if (
-    offer &&
-    !accept &&
-    !["ARRANGED", "ACTIVE", "FAILED"].includes(offer.status)
-  )
+  if (offer && !["ARRANGED", "ACTIVE", "FAILED"].includes(offer.status))
     return null;
   return (
     <form
@@ -26,17 +21,9 @@ export function BillingButtons({ offer }: { offer?: BillingOffer }) {
       }
     >
       <input name="offerId" value={offer?.id ?? ""} type="hidden" />
-      <input
-        name="op"
-        value={!offer ? "review" : accept ? "accept" : "cancel"}
-        type="hidden"
-      />
+      <input name="op" value={offer ? "cancel" : "review"} type="hidden" />
       <Button type="submit" disabled={busy}>
-        {!offer
-          ? "Review my continuation offer"
-          : accept
-            ? "Arrange simulated billing"
-            : "Cancel future billing"}
+        {!offer ? "Review my continuation offer" : "Cancel future billing"}
       </Button>
       {error && <p role="alert">{error}</p>}
     </form>

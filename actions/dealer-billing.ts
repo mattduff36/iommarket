@@ -1,5 +1,6 @@
 "use server";
 
+import { dealerBillingEmail } from "@/lib/email/dealer-billing";
 import { sendStagingEmail } from "@/lib/email/staging-delivery";
 import { isStagingDeployment } from "@/lib/deployment/environment";
 import { revalidatePath } from "next/cache";
@@ -68,26 +69,11 @@ export async function adminBilling(
       const result = await issueOffer(form, admin.id);
       refresh();
       if (isStagingDeployment()) {
-        const t = result.terms;
-        const offer =
-          (t.freeMonths ? t.freeMonths + " calendar month(s) free. " : "") +
-          (t.introMonths
-            ? t.introMonths +
-              " payments of £" +
-              (t.introPence / 100).toFixed(2) +
-              ", then "
-            : "") +
-          "£" +
-          (t.monthlyPence / 100).toFixed(2) +
-          " monthly.";
         try {
           await sendStagingEmail({
             to: result.recipient,
-            subject: result.dealerName + " dealer invitation",
-            text:
-              offer +
-              "\nReview your personalised dates and simulated billing terms: https://itrader.dev" +
-              result.claimPath,
+            customerTemplate: "dealer-billing",
+            ...dealerBillingEmail(result, "invitation", new Date(), "https://itrader.dev" + result.claimPath),
           });
         } catch {
           return {
@@ -134,6 +120,7 @@ export async function adminBilling(
         const now = new Date();
         let claimPath: string | undefined;
         let reminder: string | undefined;
+        let expiresAt = o.expiresAt;
         if (op === "collect" || op === "fail") {
           if (form.get("expectedDue") !== o.nextDue?.toISOString())
             throw new OfferError(
@@ -153,7 +140,7 @@ export async function adminBilling(
             },
           });
         } else if (op === "resend" && o.status === "INVITED") {
-          const expiresAt = new Date(
+          expiresAt = new Date(
             Math.min(
               now.getTime() + ONBOARDING_INVITE_TTL_MS,
               o.fixedEnd?.getTime() ?? Infinity,
@@ -209,28 +196,23 @@ export async function adminBilling(
           throw new OfferError(
             "This action is unavailable for the current offer.",
           );
-        const claim = claimPath && o.claimId
+        const claim = (claimPath || (reminder && o.status === "INVITED")) && o.claimId
           ? await tx.dealerOnboardingInvite.findUniqueOrThrow({
               where: { id: o.claimId }, select: { recipientEmailNorm: true },
             })
           : null;
-        return { claimPath, reminder, dealerName: dealer.name, recipient: claim?.recipientEmailNorm ?? o.contact };
+        const kind = claimPath ? "invitation" : o.status === "INVITED" ? "signupReminder" : o.status === "ARRANGED" ? "firstPayment" : "fullPrice";
+        const path = claimPath ?? (o.status !== "INVITED" ? "/dealer/subscription" : o.claimId ? undefined : "/dealer/billing-offer");
+        const email = claimPath || reminder ? dealerBillingEmail(
+          { ...o, dealerName: dealer.name, expiresAt }, kind, now,
+          path ? "https://itrader.dev" + path : undefined,
+        ) : undefined;
+        return { claimPath, email, recipient: claim?.recipientEmailNorm ?? o.contact };
       });
       refresh();
-      if (
-        isStagingDeployment() &&
-        (("claimPath" in result && result.claimPath) ||
-          ("reminder" in result && result.reminder))
-      ) {
+      if (isStagingDeployment() && result.email) {
         try {
-          await sendStagingEmail({
-            to: result.recipient,
-            subject: result.dealerName + " dealer onboarding",
-            text:
-              result.reminder ??
-              "Review your offer and payment schedule: https://itrader.dev" +
-                result.claimPath,
-          });
+          await sendStagingEmail({ to: result.recipient, customerTemplate: "dealer-billing", ...result.email });
         } catch {
           return {
             error:
@@ -238,7 +220,7 @@ export async function adminBilling(
           };
         }
       }
-      return result;
+      return { claimPath: result.claimPath };
     }
     refresh();
     return {};
@@ -272,7 +254,22 @@ export async function dealerBilling(
           }))
         )
           throw new OfferError("Finish claiming your dealer account first.");
-        await arrange(tx, o, new Date());
+        if (o.status !== "INVITED") throw new OfferError("This invitation is no longer available. Review your billing status.");
+        const now = new Date();
+        if (o.expiresAt <= now || (o.mode !== "signup" && (!o.fixedEnd || o.fixedEnd <= now)))
+          throw new OfferError("This invitation has expired. Ask iTrader for an updated offer.");
+        const { dealerCheckoutQuote } = await import("@/lib/dealers/billing/checkout");
+        const { offerView } = await import("@/lib/dealers/billing/repository");
+        const offer = offerView(o);
+        const quote = dealerCheckoutQuote(offer.terms, offer.mode, o.fixedEnd, now);
+        if (form.get("confirmation") !== quote.confirmation)
+          throw new OfferError("Your payment schedule has changed. Return to your offer and review the dates before continuing.");
+        if (form.get("card") === "decline") throw new OfferError("Your test card was declined. Select another card to try again.");
+        if (form.get("card") !== "approve") throw new OfferError("Choose a test card to continue.");
+        const description = quote.deferred
+          ? "Simulated £0.01 card check approved. No membership payment collected today."
+          : "Test card approved for the first membership payment.";
+        await arrange(tx, { ...o, history: [...history(o.history), event(description, now)] }, now);
       } else if (
         form.get("op") === "cancel" &&
         ["ARRANGED", "ACTIVE", "FAILED"].includes(o.status)

@@ -245,7 +245,7 @@ export async function issueOffer(data: FormData, adminId: string) {
         ],
       },
     });
-    return { claimPath, dealerName: dealer.name, terms, recipient: claimId ? ownerContact : contact };
+    return { claimPath, dealerName: dealer.name, terms, mode, fixedEnd: end, expiresAt, recipient: claimId ? ownerContact : contact };
   });
 }
 export async function arrange(tx: Tx, o: DealerBillingOffer, now: Date) {

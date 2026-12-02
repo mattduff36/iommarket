@@ -1,18 +1,24 @@
+import Link from "@/components/navigation/link";
 import { notFound } from "next/navigation";
+import { Button } from "@/components/ui/button";
 import { requireAcceptedUser } from "@/lib/policy/gate";
 import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
 import { processBillingSchedule } from "@/lib/dealers/billing/run-due";
 import { currentOffer, offerView } from "@/lib/dealers/billing/repository";
 import {
-  firstChargeDate,
-  priceAt,
   billingDate,
+  localBillingDay,
+  priceAt,
 } from "@/lib/dealers/billing/schedule";
+import {
+  dealerCheckoutQuote,
+  formatPence,
+} from "@/lib/dealers/billing/checkout";
 import { formatIsleOfManDateTime as date } from "@/lib/dealers/onboarding/campaign-window";
 import { continuationGrant } from "@/lib/dealers/billing/self-service";
 import { BillingButtons } from "./billing-buttons";
+import { DealerCardCheckout } from "./dealer-card-checkout";
 export const dynamic = "force-dynamic";
-const money = (p: number) => "£" + (p / 100).toFixed(2);
 const labels: Record<string, string> = {
   INVITED: "Review your offer",
   ARRANGED: "Billing arranged",
@@ -21,85 +27,165 @@ const labels: Record<string, string> = {
   WITHDRAWN: "Invitation withdrawn",
   FAILED: "Payment needs attention",
 };
-export default async function BillingOfferPage() {
+
+export default async function BillingOfferPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ checkout?: string }>;
+}) {
   if (!isStagingOnlyFeatureEnabled()) notFound();
   const user = await requireAcceptedUser("/dealer/billing-offer");
   if (user.role !== "DEALER" || !user.dealerProfile) notFound();
-  await processBillingSchedule(user.dealerProfile.id);
-  const o = await currentOffer(user.dealerProfile.id);
-  if (!o && (await continuationGrant(user.dealerProfile.id)))
+  const dealer = user.dealerProfile;
+  await processBillingSchedule(dealer.id);
+  const o = await currentOffer(dealer.id);
+  const panel =
+    "mx-auto my-8 w-full max-w-xl space-y-4 rounded-lg border border-border bg-surface p-6";
+  if (!o && (await continuationGrant(dealer.id)))
     return (
-      <main className="mx-auto max-w-xl space-y-4 p-6">
-        <h1>Continue your dealer membership</h1>
-        <p>Review your personal schedule before arranging simulated billing.</p>
+      <main className={panel}>
+        <h1 className="text-2xl font-bold">Continue your dealer membership</h1>
+        <p>
+          See when your free access ends and what your membership will cost.
+        </p>
         <BillingButtons />
       </main>
     );
-  if (!o || ["DRAFT","ON_HOLD"].includes(o.status))
+  if (!o || ["DRAFT", "ON_HOLD"].includes(o.status))
     return (
-      <main className="mx-auto max-w-xl p-6">
-        <h1>No billing invitation yet</h1>
+      <main className={panel}>
+        <h1 className="text-2xl font-bold">No billing invitation yet</h1>
         <p>Contact iTrader to request your offer.</p>
       </main>
     );
   const view = offerView(o),
-    t = view.terms,
+    terms = view.terms,
     now = new Date();
-  const expired = o.status === "INVITED" && o.expiresAt <= now;
-  const first =
-    o.firstDue ??
-    (!expired && o.status === "INVITED"
-      ? firstChargeDate(t, view.mode, o.fixedEnd, now)
-      : null);
+  const invited = o.status === "INVITED";
+  const expired =
+    invited &&
+    (o.expiresAt <= now ||
+      (view.mode !== "signup" && (!o.fixedEnd || o.fixedEnd <= now)));
+  const quote =
+    invited && !expired
+      ? dealerCheckoutQuote(terms, view.mode, o.fixedEnd, now)
+      : null;
+  if (quote && (await searchParams).checkout === "1") {
+    return (
+      <DealerCardCheckout
+        id={o.id}
+        dealer={dealer.name}
+        terms={terms}
+        quote={quote}
+      />
+    );
+  }
+  const firstDay = o.firstDue ? localBillingDay(o.firstDue) : quote?.firstDay;
+  const regularDay =
+    o.firstDue && terms.introMonths
+      ? localBillingDay(billingDate(o.firstDue, terms.introMonths))
+      : quote?.regularDay;
+  const activeSchedule =
+    ["INVITED", "ARRANGED", "ACTIVE", "FAILED"].includes(o.status) && !expired;
+  const nextDay = o.nextDue ? localBillingDay(o.nextDue) : null;
+  const laterPayment = nextDay && nextDay !== firstDay;
+  const paymentTile =
+    "min-w-0 rounded-md border border-border bg-surface-subtle p-4";
+  const paymentLabel = "text-sm font-medium text-text-secondary";
+  const amountStyle =
+    "mt-1 text-2xl font-semibold tabular-nums text-text-primary";
+  const detailStyle = "mt-1 text-sm text-text-secondary";
   return (
-    <main className="mx-auto max-w-xl space-y-4 p-6">
-      <h1 className="text-2xl font-bold">
-        {user.dealerProfile.name} · Dealer{" "}
-        {t.tier === "PRO" ? "Pro" : "Starter"}
-      </h1>
-      <h2 className="text-xl">
-        {expired ? "Invitation expired" : labels[o.status]}
-      </h2>
-      <p>Staging simulation. No card details or real payments are taken.</p>
-      {o.fixedEnd ? (
-        <p>Free access ends {date(o.fixedEnd)}.</p>
-      ) : t.freeMonths > 0 ? (
-        <p>
-          {t.freeMonths} calendar {t.freeMonths === 1 ? "month" : "months"} free
-          from completed billing setup.
+    <main className={panel}>
+      <header className="space-y-2 border-b border-border pb-5">
+        <p className="text-sm font-medium text-text-secondary">
+          {dealer.name} · Dealer {terms.tier === "PRO" ? "Pro" : "Starter"}
         </p>
-      ) : null}
-      <p>
-        {t.introMonths > 0
-          ? `Your first ${t.introMonths} monthly payments are ${money(t.introPence)} each, then ${money(t.monthlyPence)} monthly.`
-          : `${money(t.monthlyPence)} monthly.`}
-      </p>
-      {first && (
-        <p>
-          First simulated collection: {date(first)} · {money(priceAt(t, 0))}.
-        </p>
+        <h1 className="text-3xl font-bold tracking-tight">
+          {expired ? "Invitation expired" : labels[o.status]}
+        </h1>
+      </header>
+      {activeSchedule && (
+        <>
+          {o.fixedEnd ? (
+            <p>Free access ends {date(o.fixedEnd)}.</p>
+          ) : (
+            terms.freeMonths > 0 && (
+              <p>
+                {terms.freeMonths} calendar{" "}
+                {terms.freeMonths === 1 ? "month" : "months"} free from
+                completed signup.
+              </p>
+            )
+          )}
+          <dl className="grid gap-3 sm:grid-cols-2">
+            {quote && (
+              <div className={paymentTile}>
+                <dt className={paymentLabel}>Due today</dt>
+                <dd className={amountStyle}>{formatPence(quote.todayPence)}</dd>
+                <dd className={detailStyle}>
+                  {quote.deferred
+                    ? "Card verification only"
+                    : `First monthly payment · ${firstDay}`}
+                </dd>
+              </div>
+            )}
+            {(!quote || quote.deferred) && firstDay && (
+              <div className={paymentTile}>
+                <dt className={paymentLabel}>First monthly payment</dt>
+                <dd className={amountStyle}>
+                  {formatPence(priceAt(terms, 0))}
+                </dd>
+                <dd className={detailStyle}>{firstDay}</dd>
+              </div>
+            )}
+            {laterPayment && (
+              <div className={paymentTile}>
+                <dt className={paymentLabel}>Next monthly payment</dt>
+                <dd className={amountStyle}>
+                  {formatPence(priceAt(terms, o.paidCount))}
+                </dd>
+                <dd className={detailStyle}>{nextDay}</dd>
+              </div>
+            )}
+          </dl>
+          <div className="space-y-1 border-l-2 border-border pl-3">
+            <h2 className="font-semibold">Monthly membership</h2>
+            <p className="text-sm text-text-secondary">
+              {terms.introMonths
+                ? `Your first ${terms.introMonths} payments are ${formatPence(terms.introPence)} each, then ${formatPence(terms.monthlyPence)} monthly${regularDay ? " from " + regularDay : ""}.`
+                : `Your membership renews at ${formatPence(terms.monthlyPence)} a month.`}
+            </p>
+          </div>
+        </>
       )}
-      {first && t.introMonths > 0 && (
-        <p>
-          Full monthly price starts {date(billingDate(first, t.introMonths))}.
-        </p>
-      )}
-      {o.nextDue && (
-        <p>
-          Next collection: {date(o.nextDue)} · {money(priceAt(t, o.paidCount))}.
-        </p>
-      )}
-      {o.status === "INVITED" && !expired && (
-        <p>
-          Accept by {date(o.expiresAt)}. You can cancel future collections from
-          this page.
-        </p>
+      {quote && (
+        <div className="space-y-3 border-t border-border pt-4">
+          {quote.deferred && (
+            <p className="text-sm text-text-secondary">
+              To avoid the first monthly payment, cancel by the day before it is
+              due.
+            </p>
+          )}
+          <Button asChild variant="trust" className="w-full">
+            <Link href="/dealer/billing-offer?checkout=1">Continue to payment</Link>
+          </Button>
+          <p className="text-center text-xs text-text-tertiary">
+            Accept by {date(o.expiresAt)}.
+          </p>
+        </div>
       )}
       {expired ? (
         <p>Ask iTrader to send an updated invitation.</p>
       ) : (
-        <BillingButtons offer={view} />
+        !invited && <BillingButtons offer={view} />
       )}
+      {o.status === "CANCELLED" && (
+        <p>Your future membership payments have been cancelled.</p>
+      )}
+      <Link className="block text-sm underline" href="/dealer/dashboard">
+        Back to dealer dashboard
+      </Link>
     </main>
   );
 }

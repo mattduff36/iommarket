@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import Link from "@/components/navigation/link";
 import { db } from "@/lib/db";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { formatPence } from "@/lib/dealers/billing/checkout";
 import { Button } from "@/components/ui/button";
 import { readOnboardingClaimCookie } from "@/lib/dealers/onboarding/claim-cookie";
 import { ONBOARDING_PRO_END_LABEL } from "@/lib/dealers/onboarding/grant-plan";
@@ -38,6 +39,9 @@ export default async function DealerOnboardingAcceptPage() {
   }
   const billing = isStagingOnlyFeatureEnabled() ? await db.dealerBillingOffer.findUnique({where:{claimId:invite.id}}) : null;
   const offer = billing ? offerView(billing) : null;
+  const membershipPrice = offer && (offer.terms.introMonths
+    ? `Your first ${offer.terms.introMonths} payments are ${formatPence(offer.terms.introPence)} each, then ${formatPence(offer.terms.monthlyPence)} monthly.`
+    : `Membership costs ${formatPence(offer.terms.monthlyPence)} monthly.`);
   if (invite.status === "COMPLETED") {
     return (
       <div className="mx-auto max-w-xl space-y-4 px-4 py-12">
@@ -46,7 +50,7 @@ export default async function DealerOnboardingAcceptPage() {
           Sign in with the owner email and the password you chose.
         </p>
         <Button asChild>
-          <Link href={offer ? "/sign-in?next=%2Fdealer%2Fbilling-offer" : "/sign-in"}>{offer ? "Sign in and arrange simulated billing" : "Sign in"}</Link>
+          <Link href={offer ? "/sign-in?next=%2Fdealer%2Fbilling-offer" : "/sign-in"}>{offer ? "Sign in to review your offer" : "Sign in"}</Link>
         </Button>
       </div>
     );
@@ -69,7 +73,7 @@ export default async function DealerOnboardingAcceptPage() {
     <div className="mx-auto max-w-xl px-4 py-12">
       <h1 className="text-2xl font-bold text-text-primary">Activate {invite.dealer.name}</h1>
       <p className="mt-3 text-sm text-text-secondary">
-        {offer ? `After account activation, review and accept your ${offer.terms.name} offer in the billing simulator. No payment details are required.` : resolveOnboardingOfferTerms(invite.originalEmail) === "calendar-month"
+        {offer ? `After you activate your account, sign in to review your offer and set up billing. ${membershipPrice}` : resolveOnboardingOfferTerms(invite.originalEmail) === "calendar-month"
           ? "Complimentary Dealer Pro starts when you accept and lasts for one calendar month. After that month, Dealer Pro requires paid checkout."
           : `Complimentary Dealer Pro starts when you accept and ends at ${ONBOARDING_PRO_END_LABEL}.`} Your existing dealer profile and listings stay on this account.
       </p>

@@ -25,7 +25,7 @@ export function OnboardingAcceptForm({billing=false}:{billing?:boolean}={}) {
           Sign in with the owner email from the invitation and the password you just chose.
         </p>
         <Button asChild>
-          <Link href={billing?"/sign-in?next=%2Fdealer%2Fbilling-offer":"/sign-in"}>{billing?"Sign in and arrange simulated billing":"Sign in"}</Link>
+          <Link href={billing?"/sign-in?next=%2Fdealer%2Fbilling-offer":"/sign-in"}>{billing?"Sign in to review your offer":"Sign in"}</Link>
         </Button>
       </div>
     );

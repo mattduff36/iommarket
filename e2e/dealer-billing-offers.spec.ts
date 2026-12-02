@@ -204,7 +204,7 @@ for (const kind of ["continuation", "half", "month"] as const) {
         kind === "continuation" ? "grant" : "signup",
       );
       await selected
-        .getByRole("button", { name: "Review simulated invitation" })
+        .getByRole("button", { name: "Review invitation" })
         .click();
       const preview = selected.getByRole("region", {
         name: "Invitation preview",
@@ -217,10 +217,10 @@ for (const kind of ["continuation", "half", "month"] as const) {
         }[kind],
       );
       await preview
-        .getByRole("button", { name: "Issue simulated invitation" })
+        .getByRole("button", { name: "Send invitation" })
         .click();
       const invitation = admin.getByRole("link", {
-        name: "Open simulated invitation",
+        name: "Open invitation",
       });
       const dealer = await buyer.newPage();
       if (kind === "month") {
@@ -274,16 +274,27 @@ for (const kind of ["continuation", "half", "month"] as const) {
       await expect(
         dealer.getByRole("heading", { name: "Review your offer" }),
       ).toBeVisible({ timeout: 30_000 });
-      await dealer
-        .getByRole("button", { name: "Arrange simulated billing" })
-        .click();
-      await expect(
-        dealer.getByRole("button", { name: "Cancel future billing" }),
-      ).toBeVisible({ timeout: 30_000 });
+      await dealer.getByRole("link", { name: "Continue to payment" }).click();
+      const checkout = dealer.getByRole("region", { name: "Dealer card checkout" });
+      await expect(checkout).toContainText(kind === "half" ? "£24.99" : "£0.01");
+      await expect(checkout).toContainText("£49.99");
+      const confirm = dealer.getByRole("button", {
+        name: kind === "half" ? "Pay £24.99 and subscribe" : "Confirm £0.01 card check",
+      });
+      if (kind === "continuation") {
+        await dealer.getByRole("radio", { name: "Declined test card" }).check();
+        await confirm.click();
+        await expect(checkout.getByRole("alert")).toContainText(/declined/i);
+      }
+      await dealer.getByRole("radio", { name: "Approved test card" }).check();
+      await confirm.click();
+      await expect(dealer).toHaveURL(url => url.pathname === "/dealer/dashboard", { timeout: 30_000 });
+      await expect(dealer.getByRole("heading", { name: "Your billing is set up" })).toBeVisible();
+      await dealer.getByRole("link", { name: "Manage billing", exact: true }).click();
+      await expect(dealer).toHaveURL(url => url.pathname === dealerRoute);
+      await expect(dealer.getByRole("button", { name: "Cancel future billing" })).toBeVisible();
       await dealer.reload();
-      await expect(
-        dealer.getByRole("button", { name: "Arrange simulated billing" }),
-      ).toHaveCount(0);
+      await expect(dealer.getByRole("link", { name: "Continue to payment" })).toHaveCount(0);
 
       if (kind === "continuation") {
         await expect(
