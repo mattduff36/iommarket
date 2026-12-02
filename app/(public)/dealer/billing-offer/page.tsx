@@ -1,12 +1,13 @@
 import Link from "@/components/navigation/link";
 import { notFound, redirect } from "next/navigation";
-import { Button } from "@/components/ui/button";
+import { OfferShowroom } from "./offer-showroom";
 import { requireAcceptedUser } from "@/lib/policy/gate";
 import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
 import { processBillingSchedule } from "@/lib/dealers/billing/run-due";
 import { currentOffer, offerView } from "@/lib/dealers/billing/repository";
 import {
   billingDate,
+  firstChargeDate,
   localBillingDay,
   priceAt,
 } from "@/lib/dealers/billing/schedule";
@@ -71,7 +72,8 @@ export default async function BillingOfferPage({
       ? dealerCheckoutQuote(terms, view.mode, o.fixedEnd, now)
       : null;
   const checkout = (await searchParams).checkout === "1";
-  if (checkout && (o.status === "ARRANGED" || o.status === "ACTIVE")) redirect("/dealer/dashboard");
+  if (checkout && (o.status === "ARRANGED" || o.status === "ACTIVE"))
+    redirect("/dealer/dashboard");
   if (quote && checkout) {
     return (
       <DealerCardCheckout
@@ -82,11 +84,25 @@ export default async function BillingOfferPage({
       />
     );
   }
-  const firstDay = o.firstDue ? localBillingDay(o.firstDue) : quote?.firstDay;
+  if (quote) {
+    return (
+      <OfferShowroom
+        dealer={dealer}
+        ownerId={user.id}
+        avatar={user.avatarUrl}
+        terms={terms}
+        quote={quote}
+        firstDue={firstChargeDate(terms, view.mode, o.fixedEnd, now)}
+        fixedEnd={o.fixedEnd}
+        expires={o.expiresAt}
+      />
+    );
+  }
+  const firstDay = o.firstDue ? localBillingDay(o.firstDue) : null;
   const regularDay =
     o.firstDue && terms.introMonths
       ? localBillingDay(billingDate(o.firstDue, terms.introMonths))
-      : quote?.regularDay;
+      : null;
   const activeSchedule =
     ["INVITED", "ARRANGED", "ACTIVE", "FAILED"].includes(o.status) && !expired;
   const nextDay = o.nextDue ? localBillingDay(o.nextDue) : null;
@@ -121,18 +137,7 @@ export default async function BillingOfferPage({
             )
           )}
           <dl className="grid gap-3 sm:grid-cols-2">
-            {quote && (
-              <div className={paymentTile}>
-                <dt className={paymentLabel}>Due today</dt>
-                <dd className={amountStyle}>{formatPence(quote.todayPence)}</dd>
-                <dd className={detailStyle}>
-                  {quote.deferred
-                    ? "Card verification only"
-                    : `First monthly payment · ${firstDay}`}
-                </dd>
-              </div>
-            )}
-            {(!quote || quote.deferred) && firstDay && (
+            {firstDay && (
               <div className={paymentTile}>
                 <dt className={paymentLabel}>First monthly payment</dt>
                 <dd className={amountStyle}>
@@ -160,22 +165,6 @@ export default async function BillingOfferPage({
             </p>
           </div>
         </>
-      )}
-      {quote && (
-        <div className="space-y-3 border-t border-border pt-4">
-          {quote.deferred && (
-            <p className="text-sm text-text-secondary">
-              To avoid the first monthly payment, cancel by the day before it is
-              due.
-            </p>
-          )}
-          <Button asChild variant="trust" className="w-full">
-            <Link href="/dealer/billing-offer?checkout=1">Continue to payment</Link>
-          </Button>
-          <p className="text-center text-xs text-text-tertiary">
-            Accept by {date(o.expiresAt)}.
-          </p>
-        </div>
       )}
       {expired ? (
         <p>Ask iTrader to send an updated invitation.</p>

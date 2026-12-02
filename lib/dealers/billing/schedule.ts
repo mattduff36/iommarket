@@ -40,6 +40,12 @@ function localParts(value: Date): WallTime {
   };
 }
 
+/** Use the previous Isle of Man calendar date, including around clock changes. */
+export function cancellationDay(first: Date): string {
+  const { year, month, day } = localParts(first);
+  return localBillingDay(new Date(Date.UTC(year, month - 1, day - 1, 12)));
+}
+
 function validateCount(value: number) {
   if (!Number.isSafeInteger(value) || value < 0) {
     throw new Error("Invalid number of billing periods.");
