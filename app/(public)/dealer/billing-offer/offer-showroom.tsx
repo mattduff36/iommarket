@@ -1,3 +1,4 @@
+import { ExternalLink } from "lucide-react";
 import Link from "@/components/navigation/link";
 import { DealerLogo } from "@/components/dealers/dealer-logo";
 import { ListingPhoto } from "@/components/marketplace/listing-photo";
@@ -166,8 +167,15 @@ export async function OfferShowroom({
             </p>
           )}
           <Button asChild variant="trust" className="w-full">
-            <Link href="/dealer/billing-offer?checkout=1">
+            <Link
+              href="/dealer/billing-offer?checkout=1"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-description="Opens in a new tab"
+              title="Opens in a new tab"
+            >
               Continue to payment
+              <ExternalLink aria-hidden="true" className="size-4" />
             </Link>
           </Button>
           <p className="text-xs text-text-secondary">

@@ -223,7 +223,7 @@ for (const kind of ["continuation", "half", "month"] as const) {
       const invitation = admin.getByRole("link", {
         name: "Open invitation",
       });
-      const dealer = await buyer.newPage();
+      const offerTab = await buyer.newPage();
       if (kind === "month") {
         await expect(invitation).toHaveAttribute(
           "href",
@@ -231,51 +231,56 @@ for (const kind of ["continuation", "half", "month"] as const) {
         );
         const href = await invitation.getAttribute("href");
         if (!href) throw new Error("Prepared account invitation unavailable.");
-        await dealer.goto(href);
-        const consent = dealer.getByRole("button", {
+        await offerTab.goto(href);
+        const consent = offerTab.getByRole("button", {
           name: /accept all|^accept$/i,
         });
         if (await consent.isVisible()) await consent.click();
-        await dealer.getByRole("button", { name: "Continue securely" }).click();
+        await offerTab.getByRole("button", { name: "Continue securely" }).click();
         await expect(
-          dealer.getByRole("heading", { name: `Activate ${name}` }),
+          offerTab.getByRole("heading", { name: `Activate ${name}` }),
         ).toBeVisible({ timeout: 60_000 });
-        await dealer.waitForFunction(() => {
+        await offerTab.waitForFunction(() => {
           const checkbox = document.querySelector('[role="checkbox"]');
           return !!checkbox && Object.keys(checkbox).some(key => key.startsWith("__react"));
         });
         const chosen = actor.password + "-claimed";
-        await dealer.getByLabel(/^New password/).fill(chosen);
-        await dealer.getByLabel(/^Confirm new password/).fill(chosen);
-        await dealer.getByRole("checkbox", { name: /18 or over/ }).check();
-        await dealer
+        await offerTab.getByLabel(/^New password/).fill(chosen);
+        await offerTab.getByLabel(/^Confirm new password/).fill(chosen);
+        await offerTab.getByRole("checkbox", { name: /18 or over/ }).check();
+        await offerTab
           .getByRole("checkbox", { name: /acknowledge and accept/ })
           .check();
-        await dealer
+        await offerTab
           .getByRole("button", { name: "Accept and activate account" })
           .click();
-        await expect(dealer).toHaveURL(
+        await expect(offerTab).toHaveURL(
           (url) =>
             url.pathname === "/sign-in" &&
             url.searchParams.get("next") === dealerRoute,
           { timeout: 30_000 },
         );
-        await dealer.getByLabel(/^email/i).fill(actor.email);
-        await dealer.getByLabel(/^password/i).fill(chosen);
-        await dealer.getByRole("button", { name: /^sign in$/i }).click();
-        await expect(dealer).toHaveURL((url) => url.pathname === dealerRoute, {
+        await offerTab.getByLabel(/^email/i).fill(actor.email);
+        await offerTab.getByLabel(/^password/i).fill(chosen);
+        await offerTab.getByRole("button", { name: /^sign in$/i }).click();
+        await expect(offerTab).toHaveURL((url) => url.pathname === dealerRoute, {
           timeout: 30_000,
         });
       } else {
         await expect(invitation).toHaveAttribute("href", dealerRoute, {
           timeout: 30_000,
         });
-        await login(dealer, actor.email, actor.password, dealerRoute);
+        await login(offerTab, actor.email, actor.password, dealerRoute);
       }
       await expect(
-        dealer.getByRole("heading", { name: "Review your offer" }),
+        offerTab.getByRole("heading", { name: "Review your offer" }),
       ).toBeVisible({ timeout: 30_000 });
-      await dealer.getByRole("link", { name: "Continue to payment" }).click();
+      const [dealer] = await Promise.all([
+        offerTab.waitForEvent("popup"),
+        offerTab.getByRole("link", { name: "Continue to payment" }).click(),
+      ]);
+      await expect(offerTab).toHaveURL(url => url.pathname === dealerRoute && !url.searchParams.has("checkout"));
+      await expect(dealer).toHaveURL(url => url.pathname === dealerRoute && url.searchParams.get("checkout") === "1");
       const checkout = dealer.getByRole("region", { name: "Dealer card checkout" });
       await expect(checkout).toContainText(kind === "half" ? "£24.99" : "£0.01");
       await expect(checkout).toContainText("£49.99");
