@@ -71,7 +71,7 @@ export async function OfferShowroom({
   const hero = listings.find((l) => l.photo)?.photo;
   const packageName = terms.tier === "PRO" ? "Dealer Pro" : "Dealer Starter";
   return (
-    <main className="mx-auto w-full max-w-7xl space-y-4 px-4 py-6 sm:px-6 lg:py-8">
+    <div className="mx-auto w-full max-w-7xl space-y-4 px-4 py-6 sm:px-6 lg:py-8">
       <div className="grid items-stretch gap-4 lg:grid-cols-[1.48fr_1fr]">
         <section
           className="relative isolate flex min-h-60 items-end overflow-hidden rounded-lg border border-border p-5 sm:min-h-80 sm:p-7"
@@ -184,6 +184,6 @@ export async function OfferShowroom({
       >
         Back to dealer dashboard
       </Link>
-    </main>
+    </div>
   );
 }
