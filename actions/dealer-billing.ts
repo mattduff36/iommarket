@@ -3,6 +3,7 @@
 import { dealerBillingEmail } from "@/lib/email/dealer-billing";
 import { sendStagingEmail } from "@/lib/email/staging-delivery";
 import { isStagingDeployment } from "@/lib/deployment/environment";
+import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -306,4 +307,12 @@ export async function dealerBilling(
   } catch (e) {
     return { error: message(e) };
   }
+}
+
+/** Finish the checkout request with a server redirect after the offer is committed. */
+export async function submitDealerCheckout(_previous: string, data: FormData): Promise<string> {
+  data.set("op", "accept");
+  const result = await dealerBilling(data);
+  if (result.error) return result.error;
+  redirect("/dealer/dashboard");
 }

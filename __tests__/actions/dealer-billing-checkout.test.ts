@@ -32,7 +32,7 @@ vi.mock("@/lib/dealers/billing/repository", async (importOriginal) => ({
   >()),
   assertBillingSimulation: mocks.simulation,
 }));
-import { dealerBilling } from "@/actions/dealer-billing";
+import { dealerBilling, submitDealerCheckout } from "@/actions/dealer-billing";
 
 const now = new Date("2026-12-02T12:00:00Z");
 const terms = defaults.templates.find((t) => t.id === "month")!;
@@ -79,6 +79,11 @@ describe("dealer-authorised sample checkout", () => {
       expect(mocks.arrange).not.toHaveBeenCalled();
     },
   );
+  it("returns declined cards to checkout and redirects successful submissions to the dealer dashboard", async () => {
+    await expect(submitDealerCheckout("", confirmation("decline"))).resolves.toMatch(/declined/i);
+    await expect(submitDealerCheckout("", confirmation("approve"))).rejects.toThrow("redirect:/dealer/dashboard");
+  });
+
   it("rechecks the displayed quote even when a dealer submits an approved test card", async () => {
     const form = confirmation("approve");
     mocks.offer.mockResolvedValue({

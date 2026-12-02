@@ -1,5 +1,5 @@
 import Link from "@/components/navigation/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { requireAcceptedUser } from "@/lib/policy/gate";
 import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
@@ -70,7 +70,9 @@ export default async function BillingOfferPage({
     invited && !expired
       ? dealerCheckoutQuote(terms, view.mode, o.fixedEnd, now)
       : null;
-  if (quote && (await searchParams).checkout === "1") {
+  const checkout = (await searchParams).checkout === "1";
+  if (checkout && (o.status === "ARRANGED" || o.status === "ACTIVE")) redirect("/dealer/dashboard");
+  if (quote && checkout) {
     return (
       <DealerCardCheckout
         id={o.id}

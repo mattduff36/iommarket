@@ -1,10 +1,9 @@
 "use client";
 
 import { CreditCard } from "lucide-react";
-import { useRouter } from "next/navigation";
 import Link from "@/components/navigation/link";
-import { useState, useTransition } from "react";
-import { dealerBilling } from "@/actions/dealer-billing";
+import { useActionState, useState } from "react";
+import { submitDealerCheckout } from "@/actions/dealer-billing";
 import {
   formatPence,
   type DealerCheckoutQuote,
@@ -24,9 +23,7 @@ export function DealerCardCheckout({
   quote: DealerCheckoutQuote;
 }) {
   const [card, setCard] = useState("");
-  const [error, setError] = useState("");
-  const [busy, start] = useTransition();
-  const router = useRouter();
+  const [error, submit, busy] = useActionState(submitDealerCheckout, "");
   return (
     <main className="flowpay-page">
       <h1 className="flowpay-logo">FlowPay</h1>
@@ -51,27 +48,7 @@ export function DealerCardCheckout({
             <span>Card</span>
             <CreditCard size={24} aria-hidden="true" />
           </div>
-          <form
-            className="flowpay-content"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (busy || !card) return;
-              setError("");
-              const data = new FormData(event.currentTarget);
-              start(async () => {
-                try {
-                  const result = await dealerBilling(data);
-                  if (result.error) setError(result.error);
-                  else router.replace("/dealer/dashboard");
-                } catch {
-                  setError(
-                    "We could not confirm the result. Return to your offer to check your billing status.",
-                  );
-                }
-              });
-            }}
-          >
-            <input type="hidden" name="op" value="accept" />
+          <form className="flowpay-content" action={submit}>
             <input type="hidden" name="offerId" value={id} />
             <input
               type="hidden"
@@ -80,7 +57,7 @@ export function DealerCardCheckout({
             />
             <p className="mb-4">
               {quote.deferred
-                ? `A £0.01 card check is reversed straight away. Your first membership payment is ${formatPence(quote.firstPence)} on ${quote.firstDay}.`
+                ? `A £0.01 card check verifies your card today. Your first membership payment is ${formatPence(quote.firstPence)} on ${quote.firstDay}.`
                 : `Your first monthly payment is ${formatPence(quote.firstPence)} today.`}{" "}
               {terms.introMonths
                 ? `Your first ${terms.introMonths} payments are ${formatPence(terms.introPence)} each, then ${formatPence(terms.monthlyPence)} monthly from ${quote.regularDay}.`
@@ -100,10 +77,7 @@ export function DealerCardCheckout({
                     }
                     value={choice}
                     checked={card === choice}
-                    onChange={() => {
-                      setCard(choice);
-                      setError("");
-                    }}
+                    onChange={() => setCard(choice)}
                   />
                   <span>
                     <span className="flowpay-cardnumber">

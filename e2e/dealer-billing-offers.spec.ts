@@ -197,6 +197,7 @@ for (const kind of ["continuation", "half", "month"] as const) {
         } finally {
           await record.close();
         }
+        await selectDealer();
       }
       await selected.getByLabel("Billing email").fill(actor.email);
       await selected.getByLabel("Offer template").selectOption(kind);
