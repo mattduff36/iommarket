@@ -82,6 +82,7 @@ export async function adminBilling(
           " monthly.";
         try {
           await sendStagingEmail({
+            to: result.recipient,
             subject: result.dealerName + " dealer invitation",
             text:
               offer +
@@ -91,7 +92,7 @@ export async function adminBilling(
         } catch {
           return {
             error:
-              "Invitation saved. Admin email delivery could not be confirmed. Use Resend invitation to retry.",
+              "Invitation saved. Email delivery could not be confirmed. Use Resend invitation to retry.",
             claimPath: result.claimPath,
           };
         }
@@ -208,7 +209,12 @@ export async function adminBilling(
           throw new OfferError(
             "This action is unavailable for the current offer.",
           );
-        return { claimPath, reminder, dealerName: dealer.name };
+        const claim = claimPath && o.claimId
+          ? await tx.dealerOnboardingInvite.findUniqueOrThrow({
+              where: { id: o.claimId }, select: { recipientEmailNorm: true },
+            })
+          : null;
+        return { claimPath, reminder, dealerName: dealer.name, recipient: claim?.recipientEmailNorm ?? o.contact };
       });
       refresh();
       if (
@@ -218,6 +224,7 @@ export async function adminBilling(
       ) {
         try {
           await sendStagingEmail({
+            to: result.recipient,
             subject: result.dealerName + " dealer onboarding",
             text:
               result.reminder ??
@@ -227,7 +234,7 @@ export async function adminBilling(
         } catch {
           return {
             error:
-              "Action recorded. Admin email delivery could not be confirmed.",
+              "Action recorded. Email delivery could not be confirmed.",
           };
         }
       }

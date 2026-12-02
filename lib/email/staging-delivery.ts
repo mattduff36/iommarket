@@ -1,15 +1,22 @@
 import { isStagingDeployment } from "@/lib/deployment/environment";
 import { getFromEmail, getResendClient } from "@/lib/email/client";
 
+import { isApprovedStagingTestEmail } from "@/lib/deployment/staging-access-policy";
+
 // Recipients come from server policy, never a form or a site setting.
 export async function sendStagingEmail(
-  message: { subject: string; text: string; html?: string },
+  message: { to?: string | string[]; subject: string; text: string; html?: string },
   accountOwner?: string,
   idempotencyKey?: string,
   capturedId?: string,
 ) {
   if (!isStagingDeployment()) throw new Error("Verified staging is required.");
-  let recipient = accountOwner;
+  const intended = Array.isArray(message.to) ? message.to : message.to ? [message.to] : [];
+  const approved = [...new Set(intended.map(address => address.trim().toLowerCase()))];
+  let recipient: string | string[] | undefined = accountOwner;
+  if (recipient === undefined && approved.length && approved.every(isApprovedStagingTestEmail)) {
+    recipient = approved.length === 1 ? approved[0] : approved;
+  }
   if (recipient === undefined) {
     const { requireRole } = await import("@/lib/auth");
     const admin = await requireRole("ADMIN").catch(() => null);
@@ -22,7 +29,7 @@ export async function sendStagingEmail(
   const client = getResendClient();
   if (!client) throw new Error("Staging email is not configured.");
   if (
-    !/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(recipient)
+    !(Array.isArray(recipient) ? recipient : [recipient]).every(address => /^[^\s@,;<>]+@[^\s@,;<>]+$/.test(address))
   )
     throw new Error("A single account email is required.");
   const result = await client.emails.send(

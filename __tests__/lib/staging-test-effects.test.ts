@@ -140,6 +140,16 @@ describe("staging test communications", () => {
     expect(effects).not.toHaveBeenCalled();
   });
 
+  it("delivers approved test account mail directly, including without an admin session", async () => {
+    applyEnv(verified);
+    actor.mockRejectedValue(new Error("No admin"));
+    await sendStrictResendEmail({ ...email, to: "MattDuff36@gmail.com" });
+    await sendResendEmail({ ...email, to: "matt.mpdee@gmail.com" });
+    expect(send.mock.calls.map(([message]) => message.to)).toEqual(["mattduff36@gmail.com", "matt.mpdee@gmail.com"]);
+    await sendResendEmail({ ...email, to: ["mattduff36@gmail.com", "dealer@example.org"] });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps business mail captured without an admin session",async()=>{applyEnv(verified);actor.mockRejectedValue(new Error("No admin"));expect(await sendStrictResendEmail(email)).toEqual({id:"sim_audit123"});expect(send).not.toHaveBeenCalled();});
 
   it("captures when Resend is not configured and does not fall through", async () => {

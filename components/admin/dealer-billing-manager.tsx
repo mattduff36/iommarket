@@ -374,7 +374,7 @@ export function DealerBillingManager({
   return (
     <section aria-label="Dealer billing" className="my-8 space-y-4">
       <p className="rounded-md border border-border bg-surface-subtle px-4 py-3 text-sm text-text-secondary">
-        Staging test emails go to the admin performing the action. Scheduled
+        Approved staging testers receive their own emails. Other dealer emails go to the admin performing the action. Scheduled
         reminders and collections are simulated.
       </p>
       <Tabs

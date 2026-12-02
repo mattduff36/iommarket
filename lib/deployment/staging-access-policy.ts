@@ -7,6 +7,10 @@ const APPROVED_STAGING_TEST_EMAILS = new Set([
   "matt.mpdee@gmail.com",
 ]);
 
+export function isApprovedStagingTestEmail(email: string): boolean {
+  return APPROVED_STAGING_TEST_EMAILS.has(email.trim().toLowerCase());
+}
+
 /** Every hosted preview running this code is private, regardless of its branch. */
 export function requiresStagingAdmin(env: RuntimeEnv = process.env): boolean {
   return env.VERCEL_ENV === "preview" || env.ITRADER_DEPLOYMENT_ROLE === "staging";
@@ -66,6 +70,6 @@ export function hasStagingAccess(user: {
 
   const verifiedEmail = user.verifiedAuthEmail.trim().toLowerCase();
   return user.email.trim().toLowerCase() === verifiedEmail &&
-    (APPROVED_STAGING_TEST_EMAILS.has(verifiedEmail) ||
+    (isApprovedStagingTestEmail(verifiedEmail) ||
       (user.role === "DEALER" && verifiedEmail === "dealer-onboarding-test@example.com"));
 }
