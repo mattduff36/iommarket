@@ -5,6 +5,7 @@ const {
   mockDb,
   getUserMock,
   updateUserMock,
+  loginMock,
   signOutMock,
   getSessionMock,
   commitMock,
@@ -17,10 +18,12 @@ const {
 } = vi.hoisted(() => ({
   mockDb: {
     dealerOnboardingInvite: { findUnique: vi.fn(), updateMany: vi.fn() },
+    dealerBillingOffer: { count: vi.fn() },
     $transaction: vi.fn(),
   },
   getUserMock: vi.fn(),
   updateUserMock: vi.fn(),
+  loginMock: vi.fn(),
   signOutMock: vi.fn(),
   getSessionMock: vi.fn(),
   commitMock: vi.fn(),
@@ -32,6 +35,9 @@ const {
   rawToken: "claim-token-claim-token-claim-token-xyz",
 }));
 
+vi.mock("@/lib/dealers/billing/campaign", async original => ({
+  ...await original<object>(), billingCampaignAvailable: () => true,
+}));
 vi.mock("@/lib/db", () => ({ db: mockDb }));
 vi.mock("@/lib/dealers/onboarding/claim-cookie", () => ({
   readOnboardingClaimCookie: vi.fn(async () => rawToken),
@@ -45,6 +51,7 @@ vi.mock("@/lib/supabase/server", () => ({
       updateUser: updateUserMock,
       getSession: getSessionMock,
       signOut: signOutMock,
+      signInWithPassword: loginMock,
     },
   }),
 }));
@@ -54,6 +61,7 @@ vi.mock("@/lib/dealers/onboarding/activate", () => ({
   OnboardingClaimError: class OnboardingClaimError extends Error {},
 }));
 vi.mock("@/lib/dealers/onboarding/auth-admin", () => ({
+  findAuthUserByEmail: vi.fn(async () => null),
   updateAuthUserEmail: updateAuthEmailMock,
   revokeAuthUserSessions: revokeMock,
   invalidateDealerAuthSessions: invalidateMock,
@@ -90,6 +98,22 @@ describe("completeDealerOnboardingClaim", () => {
     revokeMock.mockResolvedValue(undefined);
     invalidateMock.mockResolvedValue(undefined);
     mockDb.$transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({}));
+  });
+
+  it.each([true, false])("routes the activated billing dealer according to fresh sign-in success (%s)", async (success) => {
+    mockDb.dealerOnboardingInvite.findUnique.mockResolvedValue({
+      ...invite, campaign: { key: "live-dealer-billing-offers" },
+    });
+    mockDb.dealerBillingOffer.count.mockResolvedValue(1);
+    loginMock.mockResolvedValue({ error: success ? null : new Error("Unavailable"), data: {
+      session: success ? { user: { id: invite.targetAuthUserId }, access_token: "fresh" } : null,
+    } });
+    await expect(completeDealerOnboardingClaim({
+      password: "new-password", confirmPassword: "new-password", ageAttested: true,
+      accountPoliciesAccepted: true, dealerPoliciesAccepted: true,
+    })).rejects.toThrow(success ? "redirect:/dealer/billing-offer" : "redirect:/sign-in?next=%2Fdealer%2Fbilling-offer");
+    expect(loginMock).toHaveBeenCalledWith({email: invite.recipientEmailNorm, password: "new-password"});
+    expect(markMock.mock.invocationCallOrder[0]).toBeLessThan(loginMock.mock.invocationCallOrder[0]);
   });
 
   it("requires all three explicit checks", async () => {

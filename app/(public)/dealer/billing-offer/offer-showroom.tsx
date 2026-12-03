@@ -17,6 +17,7 @@ import { ShowroomGallery } from "./showroom-gallery";
 export async function OfferShowroom({
   offerId,
   live,
+  started,
   dealer,
   ownerId,
   avatar,
@@ -27,6 +28,7 @@ export async function OfferShowroom({
 }: {
   offerId: string;
   live?: boolean;
+  started?: boolean;
   dealer: { id: string; name: string; logoUrl: string | null };
   ownerId: string;
   avatar: string | null;
@@ -166,7 +168,7 @@ export async function OfferShowroom({
               {formatPence(terms.monthlyPence)} monthly from {quote.regularDay}.
             </p>
           )}
-          <ContinueToPayment offerId={offerId} live={live} confirmation={quote.confirmation} />
+          <ContinueToPayment offerId={offerId} live={live} started={started} confirmation={quote.confirmation} />
           <p className="text-xs text-text-secondary">
             {quote.cancellationNotice && quote.cancellationNotice + " "}
             {invitationExpiryNotice(expires)}

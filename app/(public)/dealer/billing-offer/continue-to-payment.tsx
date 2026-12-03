@@ -7,14 +7,14 @@ import { Button } from "@/components/ui/button";
 
 const checkoutUrl = "/dealer/billing-offer?checkout=1";
 
-export function ContinueToPayment({ offerId, live = false, confirmation, pendingOnly = false }: { offerId: string; live?: boolean; confirmation?: string; pendingOnly?: boolean }) {
-  const [waiting, setWaiting] = useState(pendingOnly);
+export function ContinueToPayment({ offerId, live = false, started = false, confirmation, pendingOnly = false }: { offerId: string; live?: boolean; started?: boolean; confirmation?: string; pendingOnly?: boolean }) {
+  const [waiting, setWaiting] = useState(pendingOnly || started);
   const [offline, setOffline] = useState(false);
   useDealerOnboardingHandoff(offerId, waiting);
 
   useEffect(() => {
-    setWaiting(pendingOnly || new URL(window.location.href).searchParams.get("resume") === offerId);
-  }, [offerId, pendingOnly]);
+    setWaiting(pendingOnly || started || new URL(window.location.href).searchParams.get("resume") === offerId);
+  }, [offerId, pendingOnly, started]);
 
   useEffect(() => {
     let active = true;
@@ -67,10 +67,10 @@ export function ContinueToPayment({ offerId, live = false, confirmation, pending
 
   return (
     <>
-      {live ? <form hidden={waiting} method="post" action="/dealer/billing-offer/checkout" target="_blank" rel="noopener" onSubmit={rememberCheckout}>
+      {live ? <form method="post" action="/dealer/billing-offer/checkout" target="_blank" rel="noopener" onSubmit={rememberCheckout}>
         <input type="hidden" name="offerId" value={offerId} />
         <input type="hidden" name="confirmation" value={confirmation} />
-        <Button variant="trust" className="w-full" type="submit">Continue to payment <ExternalLink className="size-4" aria-label="Opens in a new tab" /></Button>
+        <Button variant="trust" className="w-full" type="submit">{waiting ? "Reopen payment window" : "Continue to payment"} <ExternalLink className="size-4" aria-label="Opens in a new tab" /></Button>
       </form> : <Button asChild variant="trust" className="w-full">
         <a href={checkoutUrl} target="_blank" rel="noopener noreferrer" onClick={rememberCheckout}
           aria-description="Opens in a new tab" title="Opens in a new tab">
@@ -78,8 +78,8 @@ export function ContinueToPayment({ offerId, live = false, confirmation, pending
         </a>
       </Button>}
       {waiting && <div className="space-y-2 text-sm text-text-secondary">
-        <p role="status">Complete payment setup in the checkout tab. {live ? "If you closed it, refresh this page to check your setup." : "If you closed it, you can reopen it using Continue to payment."}</p>
-        {live ? <a className="underline" href="/dealer/billing-offer">Check payment setup</a> : <a href={checkoutUrl} className="underline">Open payment in this tab</a>}
+        <p role="status">Complete payment setup in the checkout tab. {live ? "If you closed it before completing the card check, reopen it above. If Ripple confirmed your card check, wait here for your dashboard." : "If you closed it, you can reopen it using Continue to payment."}</p>
+        {!live && <a href={checkoutUrl} className="underline">Open payment in this tab</a>}
       </div>}
       {offline && <p role="status" className="text-sm text-text-secondary">We couldn’t check your billing status. Reconnect and refresh this page before trying again.</p>}
     </>

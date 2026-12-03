@@ -64,3 +64,11 @@ export function getRippleCustomerDetails(
   if (!name || !email) return null;
   return { name, email };
 }
+
+export function addRippleCustomerDetails(url: URL, payer: RippleCheckoutPayer) {
+  const details = getRippleCustomerDetails(payer);
+  if (details) {
+    url.searchParams.set("name", details.name);
+    url.searchParams.set("email", details.email);
+  }
+}

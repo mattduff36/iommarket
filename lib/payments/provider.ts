@@ -15,7 +15,7 @@ import {
 import { parseRippleWebhookEnvelope } from "@/lib/payments/ripple-contract";
 import { createRippleReference } from "@/lib/payments/ripple-reference";
 import {
-  getRippleCustomerDetails,
+  addRippleCustomerDetails,
   type RippleCheckoutPayer,
 } from "@/lib/payments/ripple-customer-details";
 import { verifyRippleWebhookSignature } from "@/lib/payments/ripple-signature";
@@ -86,11 +86,7 @@ function buildFixedCheckoutUrl(
   const url = new URL(baseUrl);
   url.search = "";
   url.searchParams.set("reference", merchantReference);
-  const customerDetails = getRippleCustomerDetails(params.payer);
-  if (customerDetails) {
-    url.searchParams.set("name", customerDetails.name);
-    url.searchParams.set("email", customerDetails.email);
-  }
+  addRippleCustomerDetails(url, params.payer);
   return {
     provider: "RIPPLE",
     merchantReference,

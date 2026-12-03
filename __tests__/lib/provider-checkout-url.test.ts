@@ -296,7 +296,7 @@ describe("RIP-PRICE-001 fixed Ripple checkout URLs", () => {
     const setter = /searchParams\.set\(\s*["'](?:name|email)["']/;
     const offenders = ["lib", "actions", "app", "components"].flatMap(sourceFiles).filter((file) => {
       const normalized = file.replaceAll("\\", "/");
-      if (normalized.endsWith("lib/payments/provider.ts")) return false;
+      if (normalized.endsWith("lib/payments/ripple-customer-details.ts")) return false;
       return setter.test(readFileSync(file, "utf8"));
     });
     expect(offenders).toEqual([]);
