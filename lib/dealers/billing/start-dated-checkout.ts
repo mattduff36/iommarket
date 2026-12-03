@@ -1,3 +1,4 @@
+import { addRippleCustomerDetails } from "@/lib/payments/ripple-customer-details";
 import { db } from "@/lib/db";
 import { createRippleReference, parseRippleReference } from "@/lib/payments/ripple-reference";
 import { dealerCheckoutQuote } from "./checkout";
@@ -15,7 +16,8 @@ export async function startDatedCheckout(dealerId: string, userId: string, offer
     const offer = await tx.dealerBillingOffer.findFirst({where:{dealerId}, orderBy:{createdAt:"desc"}});
     if (dealer.userId !== userId || !offer || offer.id !== offerId) throw new OfferError("Review your current invitation.");
     if (offer.rippleSignupId && ["ARRANGED", "ACTIVE"].includes(offer.status)) return null;
-    if (offer.rippleCheckoutStartedAt || offer.rippleMerchantReference) throw new DatedCheckoutPending();
+    if (offer.rippleSignupId || Boolean(offer.rippleCheckoutStartedAt) !== Boolean(offer.rippleMerchantReference))
+      throw new DatedCheckoutPending();
     const now = new Date();
     if (offer.status !== "INVITED" || offer.expiresAt <= now || !offer.fixedEnd || offer.fixedEnd <= now ||
         (offer.mode !== "grant" && offer.mode !== "fixed")) throw new OfferError("Ask iTrader to update your invitation.");
@@ -30,12 +32,25 @@ export async function startDatedCheckout(dealerId: string, userId: string, offer
     const link = resolveOnboardingRippleLink({dealerSlug:dealer.slug, terms, firstDue:firstChargeDate(terms, offer.mode, offer.fixedEnd, now)});
     if (!link || offer.rippleLinkCode !== link.code || quote.confirmation !== confirmation)
       throw new OfferError("Review your current payment schedule before continuing.");
-    const reference = createRippleReference({purpose:"dealer_onboarding", targetId:offer.id, linkCode:link.code});
+    if (offer.rippleCheckoutStartedAt) {
+      const started = new Date(Math.floor(offer.rippleCheckoutStartedAt.getTime() / 1000) * 1000);
+      const receipt = await tx.paymentWebhookInbox.findFirst({
+        where: { eventType: "payment.received", recurring: true, linkCode: link.code,
+          eventTimestamp: { gte: started }, OR: [
+            { merchantReference: offer.rippleMerchantReference! },
+            { merchantReference: null, customerEmailNorm: offer.contact.trim().toLowerCase() },
+          ] },
+        select: { id: true },
+      });
+      if (receipt) throw new DatedCheckoutPending();
+    }
+    const reference = offer.rippleMerchantReference ?? createRippleReference({purpose:"dealer_onboarding", targetId:offer.id, linkCode:link.code});
     const claims = parseRippleReference(reference, link.code);
     if (claims?.purpose !== "dealer_onboarding" || claims.targetId !== offer.id) throw new OfferError("Contact iTrader to review this checkout.");
-    await tx.dealerBillingOffer.update({where:{id:offer.id}, data:{rippleMerchantReference:reference, rippleCheckoutStartedAt:now}});
+    if (!offer.rippleMerchantReference) await tx.dealerBillingOffer.update({where:{id:offer.id}, data:{rippleMerchantReference:reference, rippleCheckoutStartedAt:now}});
     const url = new URL(link.url);
     url.searchParams.set("reference", reference);
+    addRippleCustomerDetails(url, { dealerName: dealer.name, accountName: null, email: offer.contact });
     return {url:url.href, reference, code:link.code};
   });
 }

@@ -1,3 +1,19 @@
+import type { Session, SupabaseClient } from "@supabase/supabase-js";
+
+export async function hasFreshOnboardingSession(
+  auth: SupabaseClient["auth"],
+  session: Session | null,
+  expectedUserId: string | undefined,
+) {
+  for (let attempt = 0; session && session.user.id === expectedUserId; attempt++) {
+    if (!isOnboardingSessionStale(session.user.app_metadata, session.access_token)) return true;
+    if (attempt === 3) break;
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    session = (await auth.refreshSession()).data.session;
+  }
+  return false;
+}
+
 export const ONBOARDING_SESSION_INVALID_BEFORE = "onboarding_session_invalid_before";
 
 export function readOnboardingSessionInvalidBefore(appMetadata: unknown) {

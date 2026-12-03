@@ -1,6 +1,7 @@
 "use server";
 
 import { billingCampaignAvailable, isBillingCampaign } from "@/lib/dealers/billing/campaign";
+import { hasFreshOnboardingSession } from "@/lib/dealers/onboarding/session-cutoff";
 import { redirect } from "next/navigation";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -153,6 +154,7 @@ export async function completeDealerOnboardingClaim(input: {
   }
 
   const now = new Date();
+  let signedIn = false;
   const leaseToken = invite.status === "COMPLETED" ? null : createLeaseToken();
   try {
     if (!billingCampaignAvailable(invite.campaign?.key, invite.dealerId)) return {error:"This billing invitation is currently unavailable."};
@@ -226,6 +228,18 @@ export async function completeDealerOnboardingClaim(input: {
       );
     }
     if (!billing) return { data: { completed: true as const } };
+    // Activation is durable. A temporary sign-in failure can use ordinary password login.
+    try {
+      const login = await supabase.auth.signInWithPassword({
+        email: invite.recipientEmailNorm,
+        password: parsed.data.password,
+      });
+      signedIn = !login.error && await hasFreshOnboardingSession(
+        supabase.auth, login.data.session, invite.targetAuthUserId,
+      );
+    } catch {
+      signedIn = false;
+    }
   } catch (error) {
     const known = onboardingPublicMessage(error);
     if (known) return { error: known };
@@ -251,7 +265,7 @@ export async function completeDealerOnboardingClaim(input: {
       tags: { inviteId: invite.id },
     });
   }
-  redirect("/sign-in?next=%2Fdealer%2Fbilling-offer");
+  redirect(signedIn ? "/dealer/billing-offer" : "/sign-in?next=%2Fdealer%2Fbilling-offer");
 }
 
 async function generateRecoveryForInvite(invite: {
