@@ -259,6 +259,31 @@ describe("verified dated Ripple billing", () => {
     });
     expect(record).not.toHaveBeenCalled();
   });
+  it("acknowledges only a refund of this signup's own setup penny", async () => {
+    const refund = event("payment.refunded", { merchant_reference: null, link_code: null }).event;
+    tx.dealerBillingOffer.findUnique.mockResolvedValue({ id: "dealer-offer", rippleLinkCode: code });
+    tx.dealerBillingOffer.findUniqueOrThrow.mockResolvedValue({ ...offer(), rippleSignupId: "signup-42" });
+    await expect(handleDatedRippleEvent(refund)).rejects.toThrow(/Unmatched/);
+    tx.providerPaymentClaim.findUnique.mockResolvedValue({ onboardingSetupOfferId: "dealer-offer" });
+    expect(await handleDatedRippleEvent(refund)).toBe(true);
+    expect(tx.dealerBillingOffer.update).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+  });
+  it("replays a currency-less cancellation only for its already bound signup", async () => {
+    const parsed = event("subscription.cancelled", { currency: undefined, amount: undefined, link_code: null, merchant_reference: null });
+    const replay = eventFromMinimizedPayload({ minimized: parsed.minimized, customerEmailNorm: null });
+    expect(replay.currency).toBeNull();
+    await expect(handleDatedRippleEvent(replay)).rejects.toThrow(/bound Ripple signup/);
+    expect(tx.dealerBillingOffer.update).not.toHaveBeenCalled();
+    tx.dealerBillingOffer.findUnique.mockResolvedValue({ id: "dealer-offer", rippleLinkCode: code });
+    tx.dealerBillingOffer.findUniqueOrThrow.mockResolvedValue({ ...offer(), firstDue: due, rippleSignupId: "signup-42", status: "ARRANGED" });
+    await handleDatedRippleEvent(replay);
+    expect(tx.dealerBillingOffer.update.mock.calls[0][0].data).toMatchObject({ status: "CANCELLED", nextDue: null });
+    expect(record).not.toHaveBeenCalled();
+    for (const currency of ["usd", "", 826]) expect(() => event("subscription.cancelled", { currency })).toThrow(/currency/);
+    expect(() => event("subscription.cancelled", { currency: undefined, signup_id: null })).toThrow(/currency/);
+    expect(() => event("payment.refunded", { currency: undefined })).toThrow(/currency/);
+  });
   it("requires valid local billing days, checks reported period end and preserves the DST anchor", () => {
     expect(rippleDayStart("2027-06-01").toISOString()).toBe("2027-05-31T23:00:00.000Z");
     expect(() => rippleDayStart("2027-02-30")).toThrow();

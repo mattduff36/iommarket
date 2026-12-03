@@ -270,10 +270,11 @@ async function recurring(tx: Tx, o: DealerBillingOffer, e: Event) {
 
 export async function handleDatedRippleEvent(e: Event): Promise<boolean> {
   const link = getOnboardingRippleLink(e.linkCode);
+  const cancellationWithoutCurrency = e.type === "subscription.cancelled" && e.currency === null;
   // Explicit ordinary links never enter the onboarding payment flow.
   if (!link && !e.signupId) return false;
   if (!isProductionDealerBillingTarget()) {
-    if (link) throw new Error("Dated Ripple payments require the verified production database");
+    if (link || cancellationWithoutCurrency) throw new Error("Dated Ripple payments require the verified production database");
     return false;
   }
   const bound =
@@ -283,6 +284,7 @@ export async function handleDatedRippleEvent(e: Event): Promise<boolean> {
           select: { id: true, rippleLinkCode: true },
         })
       : null;
+  if (cancellationWithoutCurrency && !bound) throw new Error("Missing bound Ripple signup for cancellation");
   if (bound && e.linkCode && bound.rippleLinkCode !== e.linkCode)
     throw new Error("Conflicting link for dated Ripple signup");
   if (!link && !bound) {
@@ -304,7 +306,7 @@ export async function handleDatedRippleEvent(e: Event): Promise<boolean> {
       throw new Error("Awaiting verified Ripple setup");
     return false;
   }
-  if (!e.signupId || e.signupId.length > 255 || !e.eventTimestamp || e.currency !== "gbp") {
+  if (!e.signupId || e.signupId.length > 255 || !e.eventTimestamp || (e.currency !== "gbp" && !cancellationWithoutCurrency)) {
     throw new Error("Dated Ripple webhook missing signup ID, currency or timestamp");
   }
   const code = link?.code ?? bound?.rippleLinkCode;
@@ -320,6 +322,7 @@ export async function handleDatedRippleEvent(e: Event): Promise<boolean> {
     const offer = await tx.dealerBillingOffer.findUniqueOrThrow({ where: { id: offerId } });
     if (
       offer.rippleLinkCode !== configured.code ||
+      (cancellationWithoutCurrency && offer.rippleSignupId !== e.signupId) ||
       (offer.rippleSignupId && offer.rippleSignupId !== e.signupId) ||
       (claims && (claims.targetId !== offer.id || e.providerReference !== offer.rippleMerchantReference))
     )
@@ -327,6 +330,13 @@ export async function handleDatedRippleEvent(e: Event): Promise<boolean> {
     if (e.type === "payment.received") {
       if (!claims || !link) throw new Error("Invalid Ripple reference for dated setup");
       await applyDatedRippleSetup(tx, offer, e, configured.firstDay);
+    } else if (e.type === "payment.refunded" && e.amount === 1 && e.providerPaymentId) {
+      // The setup penny has its own claim. Its refund neither grants nor removes access.
+      const claim = await tx.providerPaymentClaim.findUnique({
+        where: { paymentProvider_providerPaymentId: { paymentProvider: "RIPPLE", providerPaymentId: e.providerPaymentId } },
+      });
+      if (offer.rippleSignupId !== e.signupId || claim?.onboardingSetupOfferId !== offer.id)
+        throw new Error("Unmatched dated Ripple card-check refund");
     } else {
       await recurring(tx, offer, e);
     }
