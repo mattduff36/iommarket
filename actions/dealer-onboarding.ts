@@ -62,6 +62,11 @@ export async function beginDealerOnboardingClaim(input: { token: string }) {
     if (!invite || !onboardingTokenMatches(parsed.data.token, invite.tokenHash)) {
       return { error: "This invitation link is not valid." };
     }
+    if (invite.status === "COMPLETED" && isStagingOnlyFeatureEnabled() &&
+        await db.dealerBillingOffer.count({ where: { claimId: invite.id } })) {
+      // A used invitation may resume normal sign-in, never grant another recovery session.
+      return { resumeBilling: true };
+    }
     const displayed = displayOnboardingStatus(invite.status, invite.expiresAt, now);
     if (displayed === "EXPIRED") {
       await db.dealerOnboardingInvite.updateMany({

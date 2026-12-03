@@ -1,0 +1,15 @@
+[data-offer-navigation-locked] {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+/* Keep the dealership's photographs clear while marking their links unavailable. */
+[data-offer-navigation-locked]:has(img, picture, video) {
+  opacity: 1;
+  filter: saturate(0.8);
+}
+
+[data-offer-navigation-locked]:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}

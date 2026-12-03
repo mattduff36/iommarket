@@ -1,15 +1,13 @@
-import { ExternalLink } from "lucide-react";
-import Link from "@/components/navigation/link";
+import { ContinueToPayment } from "./continue-to-payment";
 import { DealerLogo } from "@/components/dealers/dealer-logo";
 import { ListingPhoto } from "@/components/marketplace/listing-photo";
-import { Button } from "@/components/ui/button";
 import { HERO_GRADIENT } from "@/lib/brand/hero-gradient";
 import { db } from "@/lib/db";
 import {
   formatPence,
   type DealerCheckoutQuote,
 } from "@/lib/dealers/billing/checkout";
-import { cancellationDay } from "@/lib/dealers/billing/schedule";
+import { invitationExpiryNotice } from "@/lib/dealers/billing/schedule";
 import type { OfferTerms } from "@/lib/dealers/billing/types";
 import { formatIsleOfManDateTime } from "@/lib/dealers/onboarding/campaign-window";
 import { listingPhotoSelect, toListingPhotoSource } from "@/lib/images/photo";
@@ -17,21 +15,21 @@ import { marketplaceListingWhereWithSettings } from "@/lib/listings/marketplace"
 import { ShowroomGallery } from "./showroom-gallery";
 
 export async function OfferShowroom({
+  offerId,
   dealer,
   ownerId,
   avatar,
   terms,
   quote,
-  firstDue,
   fixedEnd,
   expires,
 }: {
+  offerId: string;
   dealer: { id: string; name: string; logoUrl: string | null };
   ownerId: string;
   avatar: string | null;
   terms: OfferTerms;
   quote: DealerCheckoutQuote;
-  firstDue: Date;
   fixedEnd: Date | null;
   expires: Date;
 }) {
@@ -73,7 +71,7 @@ export async function OfferShowroom({
   const packageName = terms.tier === "PRO" ? "Dealer Pro" : "Dealer Starter";
   return (
     <div className="mx-auto w-full max-w-7xl space-y-4 px-4 py-6 sm:px-6 lg:py-8">
-      <div className="grid items-stretch gap-4 lg:grid-cols-[1.48fr_1fr]">
+      <div className="grid items-stretch gap-4 lg:grid-cols-[1fr_1.48fr]">
         <section
           className="relative isolate flex min-h-60 items-end overflow-hidden rounded-lg border border-border p-5 sm:min-h-80 sm:p-7"
           style={{ background: HERO_GRADIENT }}
@@ -166,32 +164,14 @@ export async function OfferShowroom({
               {formatPence(terms.monthlyPence)} monthly from {quote.regularDay}.
             </p>
           )}
-          <Button asChild variant="trust" className="w-full">
-            <Link
-              href="/dealer/billing-offer?checkout=1"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-description="Opens in a new tab"
-              title="Opens in a new tab"
-            >
-              Continue to payment
-              <ExternalLink aria-hidden="true" className="size-4" />
-            </Link>
-          </Button>
+          <ContinueToPayment offerId={offerId} />
           <p className="text-xs text-text-secondary">
-            {quote.deferred &&
-              `To avoid the first monthly payment, request cancellation by ${cancellationDay(firstDue)}. `}
-            Accept by {formatIsleOfManDateTime(expires)}.
+            {quote.cancellationNotice && quote.cancellationNotice + " "}
+            {invitationExpiryNotice(expires)}
           </p>
         </section>
       </div>
       {listings.length > 0 && <ShowroomGallery listings={listings} />}
-      <Link
-        className="inline-block text-sm text-text-secondary underline"
-        href="/dealer/dashboard"
-      >
-        Back to dealer dashboard
-      </Link>
     </div>
   );
 }

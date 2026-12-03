@@ -1,5 +1,6 @@
 import {
   billingDate,
+  cancellationNotice,
   firstChargeDate,
   localBillingDay,
   priceAt,
@@ -26,6 +27,7 @@ export function dealerCheckoutQuote(
     : null;
   return {
     deferred,
+    cancellationNotice: deferred ? cancellationNotice(due) : null,
     firstDay,
     firstPence,
     regularDay,

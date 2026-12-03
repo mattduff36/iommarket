@@ -93,6 +93,11 @@ describe("dealer-authorised sample checkout", () => {
     expect((await dealerBilling(form)).error).toMatch(/schedule has changed/i);
     expect(mocks.arrange).not.toHaveBeenCalled();
   });
+  it("recovers a successful submission from a second tab without arranging billing again", async () => {
+    mocks.offer.mockResolvedValue({ ...offer, status: "ARRANGED" });
+    await expect(submitDealerCheckout("", confirmation("approve"))).rejects.toThrow("redirect:/dealer/dashboard");
+    expect(mocks.arrange).not.toHaveBeenCalled();
+  });
   it("requires the invited account claim to be complete", async () => {
     mocks.offer.mockResolvedValue({ ...offer, claimId: "claim" });
     mocks.claim.mockResolvedValue(0);

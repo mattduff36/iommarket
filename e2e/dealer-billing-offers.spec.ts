@@ -275,15 +275,46 @@ for (const kind of ["continuation", "half", "month"] as const) {
       await expect(
         offerTab.getByRole("heading", { name: "Review your offer" }),
       ).toBeVisible({ timeout: 30_000 });
-      const [dealer] = await Promise.all([
-        offerTab.waitForEvent("popup"),
-        offerTab.getByRole("link", { name: "Continue to payment" }).click(),
-      ]);
+      const openPayment = async () => {
+        const [payment] = await Promise.all([
+          offerTab.waitForEvent("popup"),
+          offerTab.getByRole("link", { name: "Continue to payment" }).click(),
+        ]);
+        await expect(payment).toHaveURL(url =>
+          url.pathname === dealerRoute && url.searchParams.get("checkout") === "1",
+          { timeout: 30_000 },
+        );
+        return payment;
+      };
+      if (kind === "continuation") {
+        const home = offerTab.getByRole("navigation", { name: "Main" })
+          .getByRole("link", { name: "Home", exact: true });
+        await expect(home).toHaveAttribute("aria-disabled", "true");
+        await home.focus();
+        await offerTab.keyboard.press("Enter");
+        await expect(offerTab.getByText("Finish setting up your membership", { exact: true }).first()).toBeVisible();
+        await expect(offerTab).toHaveURL(url => url.pathname === dealerRoute);
+
+        const abandoned = await openPayment();
+        await abandoned.close();
+        await offerTab.bringToFront();
+        const fallback = offerTab.getByRole("link", { name: "Open payment in this tab" });
+        await expect(fallback).toBeVisible();
+        await fallback.click();
+        await expect(offerTab.getByRole("region", { name: "Dealer card checkout" })).toBeVisible();
+        await offerTab.getByRole("link", { name: "Return to offer" }).click();
+        await expect(offerTab.getByRole("link", { name: "Continue to payment" })).toBeVisible();
+        await offerTab.reload();
+      }
+      const dealer = await openPayment();
       await expect(offerTab).toHaveURL(url => url.pathname === dealerRoute && !url.searchParams.has("checkout"));
-      await expect(dealer).toHaveURL(url => url.pathname === dealerRoute && url.searchParams.get("checkout") === "1");
       const checkout = dealer.getByRole("region", { name: "Dealer card checkout" });
       await expect(checkout).toContainText(kind === "half" ? "£24.99" : "£0.01");
       await expect(checkout).toContainText("£49.99");
+      await dealer.waitForFunction(() => {
+        const radio = document.querySelector("input[name=card]");
+        return radio && Object.keys(radio).some(key => key.startsWith("__reactProps"));
+      });
       const confirm = dealer.getByRole("button", {
         name: kind === "half" ? "Pay £24.99 and subscribe" : "Confirm £0.01 card check",
       });
@@ -291,11 +322,22 @@ for (const kind of ["continuation", "half", "month"] as const) {
         await dealer.getByRole("radio", { name: "Declined test card" }).check();
         await confirm.click();
         await expect(checkout.getByRole("alert")).toContainText(/declined/i);
+        // Reload loses the original tab's in-memory reference to the payment window.
+        await offerTab.reload();
+        await offerTab.bringToFront();
+        await expect(offerTab.getByRole("heading", { name: "Review your offer" })).toBeVisible();
+        await dealer.bringToFront();
       }
       await dealer.getByRole("radio", { name: "Approved test card" }).check();
       await confirm.click();
       await expect(dealer).toHaveURL(url => url.pathname === "/dealer/dashboard", { timeout: 30_000 });
       await expect(dealer.getByRole("heading", { name: "Your billing is set up" })).toBeVisible();
+      if (kind === "continuation") {
+        await offerTab.bringToFront();
+        await expect(offerTab).toHaveURL(url => url.pathname === "/dealer/dashboard", { timeout: 30_000 });
+        await expect(offerTab.getByRole("heading", { name: "Your billing is set up" })).toBeVisible();
+        await dealer.bringToFront();
+      }
       await dealer.getByRole("link", { name: "Manage billing", exact: true }).click();
       await expect(dealer).toHaveURL(url => url.pathname === dealerRoute);
       await expect(dealer.getByRole("button", { name: "Cancel future billing" })).toBeVisible();

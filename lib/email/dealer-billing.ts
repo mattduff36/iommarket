@@ -1,4 +1,4 @@
-import { billingDate, cancellationDay, firstChargeDate, localBillingDay, priceAt } from "@/lib/dealers/billing/schedule";
+import { billingDate, cancellationNotice, invitationExpiryNotice, firstChargeDate, localBillingDay, priceAt } from "@/lib/dealers/billing/schedule";
 import { termsSchema } from "@/lib/dealers/billing/types";
 import { renderBrandedEmail } from "./layout";
 
@@ -33,16 +33,14 @@ export function dealerBillingEmail(offer: Offer, kind: Kind, now: Date, href?: s
     if (offer.mode === "fixed" || offer.mode === "grant") {
       const first = firstChargeDate(t, offer.mode, offer.fixedEnd, now);
       when = "on " + localBillingDay(first);
-      const cancelBy = cancellationDay(first);
-      notice = "To avoid the first subscription payment, please request cancellation by " + cancelBy + ".";
+      notice = cancellationNotice(first);
     } else if (t.freeMonths) {
       when = t.freeMonths + " calendar " + (t.freeMonths === 1 ? "month" : "months") + " after you complete signup";
-      notice = "To avoid the first subscription payment, please request cancellation by the day before it is due.";
+      notice = cancellationNotice();
     }
     paragraphs.push("If you accept this offer, your first payment of " + firstPrice + " is due " + when + ".");
     if (future) paragraphs.push("When you set up your payment details, we’ll carry out a 1p card check.");
-    const time = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Isle_of_Man", timeStyle: "short" }).format(offer.expiresAt);
-    paragraphs.push("Your invitation expires at " + time + " on " + localBillingDay(offer.expiresAt) + " (Isle of Man time).");
+    paragraphs.push(invitationExpiryNotice(offer.expiresAt));
     if (!href) paragraphs.push("To sign up, open the secure link in your most recent iTrader invitation.");
   } else {
     if (!offer.firstDue) throw new Error("A confirmed first payment date is required.");

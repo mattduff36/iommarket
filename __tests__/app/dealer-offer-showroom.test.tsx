@@ -30,16 +30,15 @@ vi.mock("@/components/dealers/dealer-logo", () => ({
   }) => <span data-logo={logoUrl}>{fallbackText}</span>,
 }));
 
-const firstDue = new Date("2027-01-02T00:00:00Z"),
-  grantEnd = new Date("2027-01-01T19:48:00Z"),
+const grantEnd = new Date("2027-01-01T19:48:00Z"),
   now = new Date("2026-12-02T12:00:00Z");
 const terms = defaults.templates.find((t) => t.id === "month")!;
 const params = {
+  offerId: "test-offer",
   dealer: { id: "dealer-a", name: "Van Mossel Motor Mall", logoUrl: null },
   ownerId: "owner-a",
   avatar: "/avatars/own-logo",
   terms,
-  firstDue,
   fixedEnd: grantEnd,
   expires: grantEnd,
   quote: dealerCheckoutQuote(terms, "grant", grantEnd, now),
@@ -90,7 +89,7 @@ describe("signed-in dealer showroom", () => {
     expect(html).toContain('data-logo="/avatars/own-logo"');
     expect(html).toContain("Your Dealer Pro offer");
     expect(html).toContain("£0.01");
-    expect(html).toContain("request cancellation by 1 January 2027");
+    expect(html).toContain("request cancellation by 30 December 2026");
     expect(html).toContain('href="/dealer/billing-offer?checkout=1"');
     expect(html).not.toContain("Your live listings");
   });
@@ -100,7 +99,6 @@ describe("signed-in dealer showroom", () => {
       await OfferShowroom({
         ...params,
         terms: half,
-        firstDue: now,
         fixedEnd: null,
         quote: dealerCheckoutQuote(half, "signup", null, now),
       }),

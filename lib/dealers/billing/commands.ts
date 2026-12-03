@@ -4,6 +4,7 @@ import { z } from "zod";
 import { assertBillingSimulation, history } from "./repository";
 import {
   billingDate,
+  billingInvitationExpiry,
   firstChargeDate,
   localBillingDay,
   priceAt,
@@ -13,7 +14,6 @@ import { RIPPLE_CANONICAL_PRODUCTS } from "@/lib/payments/ripple-config";
 import {
   createOnboardingToken,
   hashOnboardingToken,
-  ONBOARDING_INVITE_TTL_MS,
 } from "@/lib/dealers/onboarding/tokens";
 import { isPlaceholderAuthUserId } from "@/lib/listings/sample-visibility";
 import { isPreviewSystemAuthUserId } from "@/lib/preview-packs/safety";
@@ -168,12 +168,7 @@ export async function issueOffer(data: FormData, adminId: string) {
     const first = firstChargeDate(terms, mode, end, now);
     if (grant && first < grant)
       reject("The first payment must honour the existing grant.");
-    const expiresAt = new Date(
-      Math.min(
-        now.getTime() + ONBOARDING_INVITE_TTL_MS,
-        end?.getTime() ?? Infinity,
-      ),
-    );
+    const expiresAt = billingInvitationExpiry(now, end);
     let claimId: string | null = null,
       claimPath = "/dealer/billing-offer";
     if (dealer.user.email.endsWith(".preview")) {

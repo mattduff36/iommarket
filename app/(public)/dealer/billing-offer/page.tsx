@@ -1,5 +1,6 @@
 import Link from "@/components/navigation/link";
 import { notFound, redirect } from "next/navigation";
+import { ActiveOfferNavigation } from "./active-offer-navigation";
 import { OfferShowroom } from "./offer-showroom";
 import { requireAcceptedUser } from "@/lib/policy/gate";
 import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
@@ -7,7 +8,6 @@ import { processBillingSchedule } from "@/lib/dealers/billing/run-due";
 import { currentOffer, offerView } from "@/lib/dealers/billing/repository";
 import {
   billingDate,
-  firstChargeDate,
   localBillingDay,
   priceAt,
 } from "@/lib/dealers/billing/schedule";
@@ -32,7 +32,7 @@ const labels: Record<string, string> = {
 export default async function BillingOfferPage({
   searchParams,
 }: {
-  searchParams: Promise<{ checkout?: string }>;
+  searchParams: Promise<{ checkout?: string; resume?: string }>;
 }) {
   if (!isStagingOnlyFeatureEnabled()) notFound();
   const user = await requireAcceptedUser("/dealer/billing-offer");
@@ -71,31 +71,39 @@ export default async function BillingOfferPage({
     invited && !expired
       ? dealerCheckoutQuote(terms, view.mode, o.fixedEnd, now)
       : null;
-  const checkout = (await searchParams).checkout === "1";
-  if (checkout && (o.status === "ARRANGED" || o.status === "ACTIVE"))
+  const params = await searchParams;
+  const checkout = params.checkout === "1";
+  if (
+    (checkout || params.resume === o.id) &&
+    (o.status === "ARRANGED" || o.status === "ACTIVE")
+  )
     redirect("/dealer/dashboard");
   if (quote && checkout) {
     return (
-      <DealerCardCheckout
-        id={o.id}
-        dealer={dealer.name}
-        terms={terms}
-        quote={quote}
-      />
+      <ActiveOfferNavigation>
+        <DealerCardCheckout
+          id={o.id}
+          dealer={dealer.name}
+          terms={terms}
+          quote={quote}
+        />
+      </ActiveOfferNavigation>
     );
   }
   if (quote) {
     return (
-      <OfferShowroom
-        dealer={dealer}
-        ownerId={user.id}
-        avatar={user.avatarUrl}
-        terms={terms}
-        quote={quote}
-        firstDue={firstChargeDate(terms, view.mode, o.fixedEnd, now)}
-        fixedEnd={o.fixedEnd}
-        expires={o.expiresAt}
-      />
+      <ActiveOfferNavigation>
+        <OfferShowroom
+          offerId={o.id}
+          dealer={dealer}
+          ownerId={user.id}
+          avatar={user.avatarUrl}
+          terms={terms}
+          quote={quote}
+          fixedEnd={o.fixedEnd}
+          expires={o.expiresAt}
+        />
+      </ActiveOfferNavigation>
     );
   }
   const firstDay = o.firstDue ? localBillingDay(o.firstDue) : null;

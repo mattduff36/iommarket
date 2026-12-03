@@ -3,12 +3,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { mockDb, recoveryMock, writeCookieMock } = vi.hoisted(() => ({
   mockDb: {
     dealerOnboardingInvite: { findUnique: vi.fn(), updateMany: vi.fn() },
+    dealerBillingOffer: { count: vi.fn() },
   },
   recoveryMock: vi.fn(),
   writeCookieMock: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({ db: mockDb }));
+vi.mock("@/lib/deployment/environment", async (original) => ({
+  ...await original<typeof import("@/lib/deployment/environment")>(),
+  isStagingOnlyFeatureEnabled: () => true,
+}));
 vi.mock("@/lib/dealers/onboarding/auth-admin", () => ({
   generateDealerRecoveryLink: (...args: unknown[]) => recoveryMock(...args),
   invalidateDealerAuthSessions: vi.fn(),
@@ -75,6 +80,14 @@ describe("beginDealerOnboardingClaim", () => {
     await expect(beginDealerOnboardingClaim({ token })).resolves.toEqual({
       error: "This invitation link is not valid.",
     });
+    expect(recoveryMock).not.toHaveBeenCalled();
+    expect(writeCookieMock).not.toHaveBeenCalled();
+  });
+
+  it("resumes ordinary billing sign-in without reissuing recovery credentials for a completed claim", async () => {
+    mockDb.dealerOnboardingInvite.findUnique.mockResolvedValue({ ...invite, status: "COMPLETED" });
+    mockDb.dealerBillingOffer.count.mockResolvedValue(1);
+    await expect(beginDealerOnboardingClaim({ token })).resolves.toEqual({ resumeBilling: true });
     expect(recoveryMock).not.toHaveBeenCalled();
     expect(writeCookieMock).not.toHaveBeenCalled();
   });

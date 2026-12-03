@@ -5,7 +5,7 @@ import { sendStagingEmail } from "@/lib/email/staging-delivery";
 import { isStagingDeployment } from "@/lib/deployment/environment";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { requireRole } from "@/lib/auth";
+import { AuthenticationRequiredError, requireRole } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { z } from "zod";
 import {
@@ -28,10 +28,10 @@ import { settingsSchema } from "@/lib/dealers/billing/types";
 import {
   createOnboardingToken,
   hashOnboardingToken,
-  ONBOARDING_INVITE_TTL_MS,
 } from "@/lib/dealers/onboarding/tokens";
 import { updateOutreachHold } from "@/lib/dealers/billing/outreach-hold";
 import { prepareContinuation } from "@/lib/dealers/billing/self-service";
+import { billingInvitationExpiry } from "@/lib/dealers/billing/schedule";
 import { reminderFor } from "@/lib/dealers/billing/reminders";
 
 function refresh() {
@@ -141,12 +141,7 @@ export async function adminBilling(
             },
           });
         } else if (op === "resend" && o.status === "INVITED") {
-          expiresAt = new Date(
-            Math.min(
-              now.getTime() + ONBOARDING_INVITE_TTL_MS,
-              o.fixedEnd?.getTime() ?? Infinity,
-            ),
-          );
+          expiresAt = billingInvitationExpiry(now, o.fixedEnd);
           if (expiresAt <= now)
             throw new OfferError(
               "The offer end date has passed. Issue revised terms.",
@@ -248,6 +243,8 @@ export async function dealerBilling(
         where: { id: String(form.get("offerId")), dealerId },
       });
       if (form.get("op") === "accept") {
+        // Another checkout tab may have completed this same offer while this one was open.
+        if (o.status === "ARRANGED" || o.status === "ACTIVE") return;
         if (
           o.claimId &&
           !(await tx.dealerOnboardingInvite.count({
@@ -307,6 +304,29 @@ export async function dealerBilling(
   } catch (e) {
     return { error: message(e) };
   }
+}
+
+export async function readDealerCheckoutStatus(offerId: string) {
+  assertBillingSimulation();
+  let user;
+  try {
+    user = await requireRole("DEALER");
+  } catch (error) {
+    if (error instanceof AuthenticationRequiredError) return "sign-in";
+    throw error;
+  }
+  if (user.role !== "DEALER" || !user.dealerProfile) return "changed";
+  const offer = await db.dealerBillingOffer.findFirst({
+    where: { dealerId: user.dealerProfile.id },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, status: true, expiresAt: true, fixedEnd: true, mode: true },
+  });
+  if (offer?.id !== offerId) return "changed";
+  if (offer.status === "ARRANGED" || offer.status === "ACTIVE") return "complete";
+  const now = new Date();
+  if (offer.status !== "INVITED" || offer.expiresAt <= now ||
+      (offer.mode !== "signup" && (!offer.fixedEnd || offer.fixedEnd <= now))) return "changed";
+  return "pending";
 }
 
 /** Finish the checkout request with a server redirect after the offer is committed. */

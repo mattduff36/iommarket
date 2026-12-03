@@ -3,6 +3,7 @@
 import { CreditCard } from "lucide-react";
 import Link from "@/components/navigation/link";
 import { useActionState, useState } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { submitDealerCheckout } from "@/actions/dealer-billing";
 import {
   formatPence,
@@ -23,7 +24,14 @@ export function DealerCardCheckout({
   quote: DealerCheckoutQuote;
 }) {
   const [card, setCard] = useState("");
-  const [error, submit, busy] = useActionState(submitDealerCheckout, "");
+  const [error, submit, busy] = useActionState(async (previous: string, data: FormData) => {
+    try {
+      return await submitDealerCheckout(previous, data);
+    } catch (cause) {
+      unstable_rethrow(cause);
+      return "We couldn’t confirm the result. Reconnect and reload this checkout to check your billing status before trying again.";
+    }
+  }, "");
   return (
     <main className="flowpay-page">
       <h1 className="flowpay-logo">FlowPay</h1>
@@ -63,6 +71,7 @@ export function DealerCardCheckout({
                 ? `Your first ${terms.introMonths} payments are ${formatPence(terms.introPence)} each, then ${formatPence(terms.monthlyPence)} monthly from ${quote.regularDay}.`
                 : `Membership renews at ${formatPence(terms.monthlyPence)} monthly.`}
             </p>
+            {quote.cancellationNotice && <p className="mb-4">{quote.cancellationNotice}</p>}
             <fieldset className="flowpay-saved" disabled={busy}>
               <legend>Select a test card</legend>
               {(["approve", "decline"] as const).map((choice) => (

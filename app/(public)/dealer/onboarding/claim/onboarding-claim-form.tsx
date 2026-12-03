@@ -41,6 +41,10 @@ export function OnboardingClaimForm({ token }: { token: string }) {
         setError(null);
         startTransition(async () => {
           const result = await beginDealerOnboardingClaim({ token });
+          if (result?.resumeBilling) {
+            window.location.assign("/sign-in?next=%2Fdealer%2Fbilling-offer");
+            return;
+          }
           if (result?.error) {
             setError(result.error);
             return;

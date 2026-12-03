@@ -14,8 +14,8 @@ describe("dealer billing customer mail", () => {
     expect(mail.text).toContain("1p card check");
     for (const body of [mail.html, mail.text]) {
       expect(body).toContain("Your dealer invitation");
-      expect(body).toContain("request cancellation by 1 January 2027");
-      expect(body).toContain("expires at 09:00 on 9 December 2026");
+      expect(body).toContain("request cancellation by 30 December 2026");
+      expect(body).toContain("expires partway through 9 December 2026");
       expect(body.indexOf("request cancellation")).toBeGreaterThan(body.indexOf("Review your offer"));
     }
     expect(mail.html).toContain("logo-itrader");
@@ -23,11 +23,11 @@ describe("dealer billing customer mail", () => {
     expect(mail.html).toContain("https://itrader.dev/dealer/billing-offer");
     expect(mail.text).not.toMatch(/simulated|staging|refund/i);
   });
-  it("uses the previous Isle of Man calendar date when a grant ends at local midnight", () => {
+  it("uses the buffered Isle of Man deadline when a grant ends at local midnight", () => {
     const summer = { ...offer, fixedEnd: new Date("2027-05-31T23:00:00Z") };
     const { text } = dealerBillingEmail(summer, "invitation", now);
     expect(text).toContain("£49.99 is due on 1 June 2027");
-    expect(text).toContain("request cancellation by 31 May 2027");
+    expect(text).toContain("request cancellation by 27 May 2027");
   });
   it("describes a signup-relative trial without promising a date before acceptance", () => {
     const mail = dealerBillingEmail({ ...offer, mode: "signup", terms: { ...terms, freeMonths: 3 } }, "signupReminder", now);

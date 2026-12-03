@@ -40,10 +40,56 @@ function localParts(value: Date): WallTime {
   };
 }
 
-/** Use the previous Isle of Man calendar date, including around clock changes. */
-export function cancellationDay(first: Date): string {
+// Published Isle of Man Government bank holidays. Extend coverage when Treasury
+// publishes another year, including exceptional or substitute dates.
+// https://iom-web.matrix.squiz.cloud/categories/home-and-neighbourhood/bank-holidays
+const bankHolidays: Record<number, ReadonlySet<string>> = {
+  2026: new Set(["01-01", "04-03", "04-06", "05-04", "05-25", "06-05", "07-06", "08-31", "12-25", "12-28"]),
+  2027: new Set(["01-01", "03-26", "03-29", "05-03", "05-31", "06-11", "07-05", "08-30", "12-27", "12-28"]),
+  2028: new Set(["01-03", "04-14", "04-17", "05-01", "05-29", "06-09", "07-05", "08-28", "12-25", "12-26"]),
+};
+
+/** Two working days before the provider's previous-calendar-day cutoff. */
+export function cancellationDay(first: Date): string | null {
   const { year, month, day } = localParts(first);
-  return localBillingDay(new Date(Date.UTC(year, month - 1, day - 1, 12)));
+  const date = new Date(Date.UTC(year, month - 1, day - 1, 12));
+  let remaining = 2;
+  while (remaining > 0) {
+    date.setUTCDate(date.getUTCDate() - 1);
+    if (date.getUTCDay() === 0 || date.getUTCDay() === 6) continue;
+    const holidays = bankHolidays[date.getUTCFullYear()];
+    if (!holidays) return null;
+    if (!holidays.has(date.toISOString().slice(5, 10))) remaining--;
+  }
+  return localBillingDay(date);
+}
+
+export function cancellationNotice(first?: Date): string {
+  const day = first && cancellationDay(first);
+  return day
+    ? "To avoid the first subscription payment, please request cancellation by " + day + "."
+    : "To avoid the first subscription payment, please request cancellation two Isle of Man working days before the day preceding payment. Weekends and Isle of Man bank holidays do not count.";
+}
+
+/** Exclusive local midnight after the last advertised day, capped by the grant. */
+export function billingInvitationExpiry(now: Date, end: Date | null): Date {
+  const { year, month, day } = localParts(now);
+  const invitationDays = 7;
+  const next = new Date(Date.UTC(year, month - 1, day + invitationDays + 1));
+  const midnight = wallTimeToUtc({
+    year: next.getUTCFullYear(), month: next.getUTCMonth() + 1, day: next.getUTCDate(),
+    hour: 0, minute: 0,
+  }, zone);
+  return end && end < midnight ? end : midnight;
+}
+
+export function invitationExpiryNotice(expires: Date): string {
+  const { hour, minute } = localParts(expires);
+  if (!hour && !minute && !expires.getUTCSeconds() && !expires.getUTCMilliseconds()) {
+    return "Accept your invitation by " + localBillingDay(new Date(expires.getTime() - 1)) + ".";
+  }
+  // Existing invitations and short grants can have a part-day cutoff.
+  return "Your invitation expires partway through " + localBillingDay(expires) + ".";
 }
 
 function validateCount(value: number) {
