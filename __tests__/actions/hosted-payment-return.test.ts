@@ -54,6 +54,9 @@ vi.mock("@/lib/db", () => ({
 
 import { confirmHostedListingPayment, readHostedCheckoutLink } from "@/actions/hosted-payment-return";
 
+const reconcileDated = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/payments/reconcile-dated-setup", () => ({ reconcileDatedSetup: reconcileDated }));
+
 const context = {
   userId: "user-1",
   paymentId: "payment-1",
@@ -116,6 +119,16 @@ describe("confirmHostedListingPayment", () => {
     expect(await readHostedCheckoutLink()).toEqual({ status: "review" });
     expect(await confirmHostedListingPayment(longPaymentJobRef)).toEqual({ status: "review" });
     expect(reconcileMock).not.toHaveBeenCalled();
+  });
+
+  it("pairs a returned CashFlow job reference with the authenticated dated offer", async () => {
+    decodeContextMock.mockReturnValue({ ...context, kind: "dealer_subscription", dealerId: "dealer", offerId: "offer", productCode: "product" });
+    liveOnboarding.mockReturnValue(true);
+    offerFindFirst.mockResolvedValue({ status: "INVITED", rippleSignupId: null });
+    reconcileDated.mockResolvedValue("confirmed");
+    expect(await readHostedCheckoutLink(longPaymentJobRef)).toMatchObject({ status: "confirmed", offerId: "offer" });
+    expect(reconcileDated).toHaveBeenCalledWith({ source: "hosted return", userId: context.userId, email: context.email,
+      merchantReference: context.merchantReference, productCode: "product", dealerId: "dealer", offerId: "offer", paymentJobRef: longPaymentJobRef });
   });
 
   it("does not reconcile when the return cookie is absent or invalid", async () => {
