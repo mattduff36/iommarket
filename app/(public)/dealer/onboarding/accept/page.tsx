@@ -37,7 +37,7 @@ export default async function DealerOnboardingAcceptPage() {
       />
     );
   }
-  if (!billingCampaignAvailable(invite.campaign?.key)) return <OnboardingMessage title="This invitation is unavailable" body="Contact iTrader for help with your offer." />;
+  if (!billingCampaignAvailable(invite.campaign?.key, invite.dealerId)) return <OnboardingMessage title="This invitation is unavailable" body="Contact iTrader for help with your offer." />;
   const billing = isBillingCampaign(invite.campaign?.key) ? await db.dealerBillingOffer.findUnique({where:{claimId:invite.id}}) : null;
   if (isBillingCampaign(invite.campaign?.key) && !billing) return <OnboardingMessage title="This invitation is unavailable" body="Contact iTrader for help with your offer." />;
   const offer = billing ? offerView(billing) : null;

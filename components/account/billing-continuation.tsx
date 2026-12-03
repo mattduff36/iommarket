@@ -6,9 +6,9 @@ import { localBillingDay, priceAt } from "@/lib/dealers/billing/schedule";
 import { dealerBillingAvailable, isLiveDealerOnboardingEnabled } from "@/lib/dealers/billing/ripple-links";
 
 export async function BillingContinuation({ dealerId }: { dealerId: string }) {
-  if (!dealerBillingAvailable()) return null;
+  if (!dealerBillingAvailable(dealerId)) return null;
   const offer = await currentOffer(dealerId);
-  if (offer && Boolean(offer.rippleLinkCode) !== isLiveDealerOnboardingEnabled()) return null;
+  if (offer && Boolean(offer.rippleLinkCode) !== isLiveDealerOnboardingEnabled(process.env, dealerId)) return null;
   if (!offer && !(await continuationGrant(dealerId))) return null;
   if (offer && ["DRAFT", "WITHDRAWN", "ON_HOLD"].includes(offer.status))
     return null;

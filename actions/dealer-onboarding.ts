@@ -62,7 +62,7 @@ export async function beginDealerOnboardingClaim(input: { token: string }) {
     if (!invite || !onboardingTokenMatches(parsed.data.token, invite.tokenHash)) {
       return { error: "This invitation link is not valid." };
     }
-    if (!billingCampaignAvailable(invite.campaign?.key)) return {error:"This billing invitation is currently unavailable."};
+    if (!billingCampaignAvailable(invite.campaign?.key, invite.dealerId)) return {error:"This billing invitation is currently unavailable."};
     const billing = isBillingCampaign(invite.campaign?.key);
     if (billing && !await db.dealerBillingOffer.count({
       where:{claimId:invite.id,dealerId:invite.dealerId,...(invite.status === "COMPLETED" ? {} : {status:"INVITED",expiresAt:{gt:now}})},
@@ -155,7 +155,7 @@ export async function completeDealerOnboardingClaim(input: {
   const now = new Date();
   const leaseToken = invite.status === "COMPLETED" ? null : createLeaseToken();
   try {
-    if (!billingCampaignAvailable(invite.campaign?.key)) return {error:"This billing invitation is currently unavailable."};
+    if (!billingCampaignAvailable(invite.campaign?.key, invite.dealerId)) return {error:"This billing invitation is currently unavailable."};
     const billing = isBillingCampaign(invite.campaign?.key);
     if (billing && !await db.dealerBillingOffer.count({where:{claimId:invite.id}})) return {error:"This billing invitation is unavailable."};
     if (leaseToken && billing) {
