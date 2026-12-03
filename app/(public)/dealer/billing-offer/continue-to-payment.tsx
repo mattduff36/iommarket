@@ -67,11 +67,11 @@ export function ContinueToPayment({ offerId, live = false, confirmation, pending
 
   return (
     <>
-      {live ? (waiting ? null : <form method="post" action="/dealer/billing-offer/checkout" target="_blank" rel="noopener" onSubmit={rememberCheckout}>
+      {live ? <form hidden={waiting} method="post" action="/dealer/billing-offer/checkout" target="_blank" rel="noopener" onSubmit={rememberCheckout}>
         <input type="hidden" name="offerId" value={offerId} />
         <input type="hidden" name="confirmation" value={confirmation} />
         <Button variant="trust" className="w-full" type="submit">Continue to payment <ExternalLink className="size-4" aria-label="Opens in a new tab" /></Button>
-      </form>) : <Button asChild variant="trust" className="w-full">
+      </form> : <Button asChild variant="trust" className="w-full">
         <a href={checkoutUrl} target="_blank" rel="noopener noreferrer" onClick={rememberCheckout}
           aria-description="Opens in a new tab" title="Opens in a new tab">
           Continue to payment <ExternalLink aria-hidden="true" className="size-4" />
