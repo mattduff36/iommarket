@@ -85,7 +85,7 @@ export default async function BillingOfferPage({
   if (live && invited && o.rippleCheckoutStartedAt && params.issue === "pending") {
     return <ActiveOfferNavigation><main className={panel}>
       <h1 className="text-2xl font-bold">Confirming your billing setup</h1>
-      <p>We're checking the result with Ripple. Please leave this page open. Your dashboard will open when billing is confirmed.</p>
+      <p>We are checking the result with Ripple. Please leave this page open. Your dashboard will open when billing is confirmed.</p>
       <ContinueToPayment offerId={o.id} pendingOnly />
     </main></ActiveOfferNavigation>;
   }
