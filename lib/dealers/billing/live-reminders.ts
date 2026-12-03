@@ -1,0 +1,152 @@
+import { createHash } from "node:crypto";
+import { db } from "@/lib/db";
+import { dealerBillingEmail } from "@/lib/email/dealer-billing";
+import { event, lockDealer, OfferError } from "./commands";
+import { billingEmailUrl, deliverBillingEmail } from "./delivery";
+import { reminderFor } from "./reminders";
+import { history, loadSettings, offerView } from "./repository";
+import {
+  isLiveDealerOnboardingEnabled,
+  resolveOnboardingRippleLink,
+} from "./ripple-links";
+import { firstChargeDate } from "./schedule";
+import type { BillingSettings } from "./types";
+
+export async function sendLiveBillingReminder(
+  dealerId: string,
+  id: string,
+  settings: BillingSettings,
+) {
+  if (!isLiveDealerOnboardingEnabled()) return false;
+  return db.$transaction(
+    async (tx) => {
+      const dealer = await lockDealer(tx, dealerId);
+      await tx.$queryRaw`SELECT id FROM "DealerBillingOffer" WHERE id = ${id} AND "dealerId" = ${dealerId} FOR UPDATE`;
+      const offer = await tx.dealerBillingOffer.findFirst({
+        where: { id, dealerId, rippleLinkCode: { not: null } },
+      });
+      if (
+        !offer ||
+        !offer.rippleLinkCode ||
+        (offer.status !== "INVITED" && offer.status !== "ARRANGED")
+      )
+        return false;
+      const now = new Date();
+      const waiting = offer.status === "INVITED";
+      if (waiting && (offer.rippleCheckoutStartedAt || offer.rippleSignupId))
+        return false;
+      if (!waiting && !offer.rippleSignupId) return false;
+      const view = offerView(offer);
+      if (
+        !offer.fixedEnd ||
+        view.mode === "signup" ||
+        (waiting && offer.fixedEnd <= now)
+      )
+        return false;
+      const firstDue = waiting
+        ? firstChargeDate(view.terms, view.mode, offer.fixedEnd, now)
+        : offer.firstDue;
+      if (
+        !firstDue ||
+        resolveOnboardingRippleLink({
+          dealerSlug: dealer.slug,
+          terms: view.terms,
+          firstDue,
+        })?.code !== offer.rippleLinkCode
+      )
+        return false;
+      const claim =
+        waiting && offer.claimId
+          ? await tx.dealerOnboardingInvite.findUniqueOrThrow({
+              where: { id: offer.claimId },
+              select: { recipientEmailNorm: true, status: true },
+            })
+          : null;
+      if (
+        claim &&
+        !["SENT", "CLAIMING", "FINALIZING_AUTH", "COMPLETED"].includes(
+          claim.status,
+        )
+      )
+        return false;
+      const recipient = claim?.recipientEmailNorm ?? offer.contact;
+      const notice = reminderFor(offer, settings, now, true, recipient);
+      if (!notice) return false;
+      const href = !waiting
+        ? billingEmailUrl("/dealer/subscription")
+        : !claim || claim.status === "COMPLETED"
+          ? billingEmailUrl("/dealer/billing-offer")
+          : undefined;
+      const mail = dealerBillingEmail(
+        { ...offer, dealerName: dealer.name },
+        waiting ? "signupReminder" : "firstPayment",
+        now,
+        href,
+      );
+      // The dealer lock serialises admin, cron and withdrawal. The provider key covers
+      // retries when Resend accepted the message but the transaction did not commit.
+      const key = createHash("sha256")
+        .update(JSON.stringify([id, notice, recipient]))
+        .digest("hex");
+      await deliverBillingEmail(recipient, mail, "dealer-reminder-" + key);
+      await tx.dealerBillingOffer.update({
+        where: { id },
+        data: { history: [...history(offer.history), event(notice, now)] },
+      });
+      return true;
+    },
+    { timeout: 15000 },
+  );
+}
+
+export async function processLiveBillingReminders() {
+  if (!isLiveDealerOnboardingEnabled()) return { sent: 0, failed: 0 };
+  const settings = await loadSettings();
+  const now = new Date();
+  const due = (days: number) => ({
+    gte: now,
+    lte: new Date(now.getTime() + days * 86400000),
+  });
+  const candidates = await db.dealerBillingOffer.findMany({
+    where: {
+      dealer: {
+        isAdminPreview: false,
+        user: { role: "DEALER", disabledAt: null, deletedAt: null },
+      },
+      rippleLinkCode: { not: null },
+      OR: [
+        ...(settings.signupEmails
+          ? [
+              {
+                status: "INVITED" as const,
+                rippleCheckoutStartedAt: null,
+                rippleSignupId: null,
+                expiresAt: due(settings.signupReminderDays),
+              },
+            ]
+          : []),
+        ...(settings.paymentEmails
+          ? [
+              {
+                status: "ARRANGED" as const,
+                rippleSignupId: { not: null },
+                firstDue: due(settings.paymentReminderDays),
+              },
+            ]
+          : []),
+      ],
+    },
+    select: { id: true, dealerId: true },
+  });
+  let sent = 0,
+    failed = 0;
+  for (const offer of candidates) {
+    try {
+      if (await sendLiveBillingReminder(offer.dealerId, offer.id, settings))
+        sent++;
+    } catch (error) {
+      if (!(error instanceof OfferError)) failed++;
+    }
+  }
+  return { sent, failed };
+}

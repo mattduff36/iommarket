@@ -1,6 +1,15 @@
 export const dynamic = "force-dynamic";
 
 import { Badge } from "@/components/ui/badge";
+import {
+  dealerBillingAvailable,
+  isLiveDealerOnboardingEnabled,
+  onboardingRippleFirstDays,
+} from "@/lib/dealers/billing/ripple-links";
+import {
+  liveBillingCampaign,
+  stagingBillingCampaign,
+} from "@/lib/dealers/billing/campaign";
 import { DealerBillingManager } from "@/components/admin/dealer-billing-manager";
 import { processBillingSchedule } from "@/lib/dealers/billing/run-due";
 import { loadDealers, loadSettings } from "@/lib/dealers/billing/repository";
@@ -49,7 +58,8 @@ export default async function AdminDealerOnboardingPage({
   await requireRole("ADMIN");
   const stagingBilling = isStagingOnlyFeatureEnabled();
   if (stagingBilling) await processBillingSchedule();
-  const billing = stagingBilling
+  const liveBilling = isLiveDealerOnboardingEnabled();
+  const billing = dealerBillingAvailable()
     ? await Promise.all([loadDealers(), loadSettings()])
     : null;
   const params = await searchParams;
@@ -62,9 +72,9 @@ export default async function AdminDealerOnboardingPage({
     db.dealerOnboardingInvite.findMany({
       where: {
         dealer: excludePreviewPackDealersWhere(),
-        ...(stagingBilling && {
-          campaign: { key: { not: "staging-billing-offers" } },
-        }),
+        campaign: {
+          key: { notIn: [liveBillingCampaign, stagingBillingCampaign] },
+        },
       },
       orderBy: { createdAt: "desc" },
       take: 50,
@@ -178,7 +188,9 @@ export default async function AdminDealerOnboardingPage({
       <AdminPageHeader
         title="Dealer onboarding"
         actions={
-          billing ? <Badge variant="warning">Staging preview</Badge> : undefined
+          stagingBilling ? (
+            <Badge variant="warning">Staging preview</Badge>
+          ) : undefined
         }
         description={
           billing
@@ -188,6 +200,8 @@ export default async function AdminDealerOnboardingPage({
       />
       {billing ? (
         <DealerBillingManager
+          liveBilling={liveBilling}
+          firstDays={liveBilling ? onboardingRippleFirstDays : []}
           dealers={billing[0]}
           settings={billing[1]}
           initialDealerId={params.dealer}

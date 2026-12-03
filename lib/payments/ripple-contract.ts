@@ -42,6 +42,8 @@ export interface RippleMinimizedPayload {
   package: string | null;
   description: string | null;
   reason: string | null;
+  signup_id?: string;
+  subscription?: { amount: number | null; next_billing_date: string | null };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -143,6 +145,10 @@ export function parseRippleWebhookEnvelope(payload: unknown): {
   const merchantReference = asString(data.merchant_reference);
   const linkCode = asString(data.link_code)?.toUpperCase() ?? null;
   const packageName = asString(data.package) ?? asString(data.description);
+  const signupId = asString(data.signup_id) ?? (Number.isSafeInteger(data.signup_id) ? String(data.signup_id) : null);
+  const subscription = isRecord(data.subscription) ? data.subscription : null;
+  const subscriptionAmount = parsePoundsToPence(subscription?.amount);
+  const nextBillingDate = asString(subscription?.next_billing_date);
   const customerEmail = asString(data.customer_email);
   const amount = parsePoundsToPence(data.amount);
   const currency = asString(data.currency)?.toLowerCase();
@@ -185,7 +191,7 @@ export function parseRippleWebhookEnvelope(payload: unknown): {
   const fingerprint = crypto
     .createHash("sha256")
     .update(
-      [rawType, clientId, eventTimestamp.toISOString(), paymentReference ?? "", merchantReference ?? ""].join("|")
+      [rawType, clientId, eventTimestamp.toISOString(), paymentReference ?? "", merchantReference ?? "", ...(signupId ? [signupId] : [])].join("|")
     )
     .digest("hex");
 
@@ -203,6 +209,8 @@ export function parseRippleWebhookEnvelope(payload: unknown): {
     package: packageName,
     description: asString(data.description),
     reason: asString(data.reason),
+    ...(signupId && { signup_id: signupId }),
+    ...(subscription && { subscription: { amount: subscriptionAmount === null ? null : subscriptionAmount / 100, next_billing_date: nextBillingDate } }),
   };
 
   return {
@@ -215,6 +223,9 @@ export function parseRippleWebhookEnvelope(payload: unknown): {
       providerPaymentId: paymentReference,
       providerReference: merchantReference,
       providerSubscriptionId: null,
+      signupId,
+      subscriptionAmount,
+      nextBillingDate,
       providerPlanId: product?.code ?? linkCode ?? packageName,
       paymentStatus:
         rawType === "payment.failed"
@@ -256,6 +267,8 @@ export function eventFromMinimizedPayload(input: {
     timestamp: input.minimized.timestamp,
     data: {
       amount: input.minimized.amount,
+      signup_id: input.minimized.signup_id,
+      subscription: input.minimized.subscription,
       currency: input.minimized.currency,
       payment_reference: input.minimized.payment_reference,
       merchant_reference: input.minimized.merchant_reference,

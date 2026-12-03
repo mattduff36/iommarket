@@ -49,6 +49,7 @@ export function PaymentReturnActions({
         next = { status: "waiting" };
       }
       if (stopped) return;
+      if (next.offerId) next = { status: "review" };
       attempts += 1;
       setLink(next);
       if (next.status === "confirmed") {

@@ -1,3 +1,4 @@
+import { getOnboardingRippleLink } from "@/lib/dealers/billing/ripple-links";
 import type { DealerTier } from "@prisma/client";
 import {
   RIPPLE_CANONICAL_PRODUCTS,
@@ -75,6 +76,7 @@ export function getDealerTierFromRippleProduct(
 export function getDealerTierFromProviderPlanId(
   planId: string | null | undefined
 ): DealerTier | null {
+  if (getOnboardingRippleLink(planId)) return "PRO";
   const product =
     getRippleProductByLinkCode(planId) ?? getRippleProductByPackageName(planId);
   return getDealerTierFromRippleProduct(product);

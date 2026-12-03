@@ -508,6 +508,14 @@ async function createDealerSubscriptionBody(input: {
     return { error: "You must have a dealer profile to subscribe" };
   }
 
+  const { isProductionDealerBillingTarget, getOnboardingRippleLink } = await import("@/lib/dealers/billing/ripple-links");
+  if (isProductionDealerBillingTarget() && (await db.dealerBillingOffer.findMany({
+    where: { dealerId: user.dealerProfile.id, rippleLinkCode: { not: null }, OR: [
+      {status: {in:["ARRANGED","ACTIVE","FAILED"]}}, {status:"INVITED", expiresAt:{gt:new Date()}}, {status:"INVITED", rippleCheckoutStartedAt:{not:null}}
+    ] }, select: {rippleLinkCode:true},
+  })).some(offer => getOnboardingRippleLink(offer.rippleLinkCode))) {
+    return {error:"You have a Dealer Pro billing arrangement. Review your existing offer from your dealer dashboard."};
+  }
   const parsed = createDealerSubscriptionSchema.safeParse({
     dealerId: user.dealerProfile.id,
     tier: input.tier ?? "STARTER",

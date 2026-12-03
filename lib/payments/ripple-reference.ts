@@ -10,7 +10,8 @@ export type RippleReferencePurpose =
   | "listing_payment"
   | "listing_and_featured"
   | "featured_upgrade"
-  | "dealer_subscription";
+  | "dealer_subscription"
+  | "dealer_onboarding";
 
 export interface RippleReferenceClaims {
   version: "v1";
@@ -26,6 +27,7 @@ const PURPOSE_ALIASES: Record<string, RippleReferencePurpose> = {
   listing_and_featured: "listing_and_featured",
   featured_upgrade: "featured_upgrade",
   dealer_subscription: "dealer_subscription",
+  dealer_onboarding: "dealer_onboarding",
 };
 
 function hmacHex(secret: string, payload: string): string {
@@ -168,5 +170,5 @@ export function normalizeRippleEmail(email: string): string {
 export function checkoutTypeFromReferencePurpose(
   purpose: RippleReferencePurpose
 ): RippleCheckoutType {
-  return purpose;
+  return purpose === "dealer_onboarding" ? "dealer_subscription" : purpose;
 }

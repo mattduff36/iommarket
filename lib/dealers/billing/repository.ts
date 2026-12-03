@@ -10,14 +10,32 @@ import {
   type BillingMode,
 } from "./types";
 import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
-export const settingsKey = "dealer_billing_simulation_settings";
+import { isLiveDealerOnboardingEnabled } from "./ripple-links";
+export const settingsKey = () =>
+  isLiveDealerOnboardingEnabled()
+    ? "dealer_billing_live_settings"
+    : "dealer_billing_simulation_settings";
 export function assertBillingSimulation() {
   if (!isStagingOnlyFeatureEnabled())
     throw new Error("Dealer billing simulation is available only on staging.");
 }
 export async function loadSettings() {
-  const row = await db.siteSetting.findUnique({ where: { key: settingsKey } });
-  return row ? settingsSchema.parse(row.value) : defaults;
+  const row = await db.siteSetting.findUnique({
+    where: { key: settingsKey() },
+  });
+  if (row) return settingsSchema.parse(row.value);
+  if (isLiveDealerOnboardingEnabled()) {
+    const continuation = defaults.templates.find(
+      (template) => template.id === "continuation",
+    )!;
+    return {
+      ...defaults,
+      templates: [continuation],
+      defaultTemplate: continuation.id,
+      defaultMode: "fixed" as const,
+    };
+  }
+  return defaults;
 }
 export function history(value: Prisma.JsonValue) {
   return Array.isArray(value)
@@ -42,6 +60,9 @@ export function offerView(o: DealerBillingOffer): BillingOffer {
     firstDue: o.firstDue?.toISOString() ?? null,
     nextDue: o.nextDue?.toISOString() ?? null,
     paidCount: o.paidCount,
+    ripplePending:
+      o.status === "INVITED" &&
+      Boolean(o.rippleCheckoutStartedAt || o.rippleSignupId),
     history: history(o.history),
   };
 }
@@ -54,7 +75,12 @@ export function currentOffer(dealerId: string) {
 export async function loadDealers(): Promise<BillingDealer[]> {
   const now = new Date();
   const rows = await db.dealerProfile.findMany({
-    where: { AND: [excludePreviewPackDealersWhere(), { user: { deletedAt: null, role: "DEALER" } }] },
+    where: {
+      AND: [
+        excludePreviewPackDealersWhere(),
+        { user: { deletedAt: null, role: "DEALER" } },
+      ],
+    },
     orderBy: { name: "asc" },
     select: {
       id: true,
@@ -81,7 +107,8 @@ export async function loadDealers(): Promise<BillingDealer[]> {
     id: d.id,
     name: d.name,
     tier: d.tier,
-    email: d.billingContact?.email ||
+    email:
+      d.billingContact?.email ||
       d.billingOffers[0]?.contact ||
       d.correspondenceSettings?.verifiedEmail ||
       (d.user.email.endsWith(".preview") ? "" : d.user.email),

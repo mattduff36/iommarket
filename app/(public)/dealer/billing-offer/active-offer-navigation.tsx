@@ -38,6 +38,7 @@ const systemControls = "[data-billing-system-control]";
 
 function allowedAnchor(anchor: HTMLAnchorElement, panel: HTMLElement) {
   const target = new URL(anchor.href, window.location.href);
+  if (panel.contains(anchor) && target.protocol === "mailto:" && target.pathname === "hello@itrader.im") return true;
   // Same-page fragments (e.g. the accessibility skip link) don't leave setup.
   if (
     anchor.hash &&

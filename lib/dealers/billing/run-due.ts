@@ -6,7 +6,7 @@ import type { DealerBillingOffer } from "@prisma/client";
 import type { BillingSettings } from "./types";
 
 function pending(o: DealerBillingOffer, settings: BillingSettings, now: Date) {
-  if (!["INVITED", "ACTIVE", "ARRANGED"].includes(o.status)) return null;
+  if (o.rippleLinkCode || !["INVITED", "ACTIVE", "ARRANGED"].includes(o.status)) return null;
   if (o.nextDue && o.nextDue <= now) return { collect: true } as const;
   const notice = reminderFor(o, settings, now);
   return notice ? ({ notice } as const) : null;
@@ -19,6 +19,7 @@ export async function processBillingSchedule(dealerId?: string) {
   const candidates = await db.dealerBillingOffer.findMany({
     where: {
       dealerId,
+      rippleLinkCode: null,
       dealer: {
         isAdminPreview: false,
         user: { role: "DEALER", disabledAt: null, deletedAt: null },

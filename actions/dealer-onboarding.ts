@@ -1,6 +1,6 @@
 "use server";
 
-import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
+import { billingCampaignAvailable, isBillingCampaign } from "@/lib/dealers/billing/campaign";
 import { redirect } from "next/navigation";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -57,13 +57,17 @@ export async function beginDealerOnboardingClaim(input: { token: string }) {
   if (bootstrapRateError) return { error: bootstrapRateError };
 
   try {
-    const invite = await db.dealerOnboardingInvite.findUnique({ where: { tokenHash } });
+    const invite = await db.dealerOnboardingInvite.findUnique({ where: { tokenHash }, include: { campaign: { select: {key:true} } } });
     const now = new Date();
     if (!invite || !onboardingTokenMatches(parsed.data.token, invite.tokenHash)) {
       return { error: "This invitation link is not valid." };
     }
-    if (invite.status === "COMPLETED" && isStagingOnlyFeatureEnabled() &&
-        await db.dealerBillingOffer.count({ where: { claimId: invite.id } })) {
+    if (!billingCampaignAvailable(invite.campaign?.key)) return {error:"This billing invitation is currently unavailable."};
+    const billing = isBillingCampaign(invite.campaign?.key);
+    if (billing && !await db.dealerBillingOffer.count({
+      where:{claimId:invite.id,dealerId:invite.dealerId,...(invite.status === "COMPLETED" ? {} : {status:"INVITED",expiresAt:{gt:now}})},
+    })) return {error:"This billing invitation is unavailable."};
+    if (invite.status === "COMPLETED" && billing) {
       // A used invitation may resume normal sign-in, never grant another recovery session.
       return { resumeBilling: true };
     }
@@ -132,7 +136,7 @@ export async function completeDealerOnboardingClaim(input: {
   );
   if (submitRateError) return { error: submitRateError };
 
-  const invite = await db.dealerOnboardingInvite.findUnique({ where: { tokenHash } });
+  const invite = await db.dealerOnboardingInvite.findUnique({ where: { tokenHash }, include: { campaign: { select: {key:true} } } });
   if (!invite || !onboardingTokenMatches(cookieToken, invite.tokenHash)) {
     return { error: "This invitation link is not valid." };
   }
@@ -151,7 +155,9 @@ export async function completeDealerOnboardingClaim(input: {
   const now = new Date();
   const leaseToken = invite.status === "COMPLETED" ? null : createLeaseToken();
   try {
-    const billing = isStagingOnlyFeatureEnabled() && await db.dealerBillingOffer.count({ where: { claimId: invite.id } });
+    if (!billingCampaignAvailable(invite.campaign?.key)) return {error:"This billing invitation is currently unavailable."};
+    const billing = isBillingCampaign(invite.campaign?.key);
+    if (billing && !await db.dealerBillingOffer.count({where:{claimId:invite.id}})) return {error:"This billing invitation is unavailable."};
     if (leaseToken && billing) {
       const owner = await findAuthUserByEmail(invite.recipientEmailNorm);
       if (owner && owner.id !== invite.targetAuthUserId) {

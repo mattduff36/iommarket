@@ -2,17 +2,19 @@
 
 import { useEffect, useState } from "react";
 import { ExternalLink } from "lucide-react";
+import { useDealerOnboardingHandoff } from "@/components/payments/use-dealer-onboarding-handoff";
 import { Button } from "@/components/ui/button";
 
 const checkoutUrl = "/dealer/billing-offer?checkout=1";
 
-export function ContinueToPayment({ offerId }: { offerId: string }) {
-  const [waiting, setWaiting] = useState(false);
+export function ContinueToPayment({ offerId, live = false, confirmation, pendingOnly = false }: { offerId: string; live?: boolean; confirmation?: string; pendingOnly?: boolean }) {
+  const [waiting, setWaiting] = useState(pendingOnly);
   const [offline, setOffline] = useState(false);
+  useDealerOnboardingHandoff(offerId, waiting);
 
   useEffect(() => {
-    setWaiting(new URL(window.location.href).searchParams.get("resume") === offerId);
-  }, [offerId]);
+    setWaiting(pendingOnly || new URL(window.location.href).searchParams.get("resume") === offerId);
+  }, [offerId, pendingOnly]);
 
   useEffect(() => {
     let active = true;
@@ -61,17 +63,23 @@ export function ContinueToPayment({ offerId }: { offerId: string }) {
     setWaiting(true);
   }
 
+  if (pendingOnly) return <p role="status">{offline ? "Reconnect and refresh to check your billing status." : "Checking for confirmation…"}</p>;
+
   return (
     <>
-      <Button asChild variant="trust" className="w-full">
+      {live ? (waiting ? null : <form method="post" action="/dealer/billing-offer/checkout" target="_blank" rel="noopener" onSubmit={rememberCheckout}>
+        <input type="hidden" name="offerId" value={offerId} />
+        <input type="hidden" name="confirmation" value={confirmation} />
+        <Button variant="trust" className="w-full" type="submit">Continue to payment <ExternalLink className="size-4" aria-label="Opens in a new tab" /></Button>
+      </form>) : <Button asChild variant="trust" className="w-full">
         <a href={checkoutUrl} target="_blank" rel="noopener noreferrer" onClick={rememberCheckout}
           aria-description="Opens in a new tab" title="Opens in a new tab">
           Continue to payment <ExternalLink aria-hidden="true" className="size-4" />
         </a>
-      </Button>
+      </Button>}
       {waiting && <div className="space-y-2 text-sm text-text-secondary">
-        <p role="status">Complete payment setup in the checkout tab. If you closed it, you can reopen it using Continue to payment.</p>
-        <a href={checkoutUrl} className="underline">Open payment in this tab</a>
+        <p role="status">Complete payment setup in the checkout tab. {live ? "If you closed it, refresh this page to check your setup." : "If you closed it, you can reopen it using Continue to payment."}</p>
+        {live ? <a className="underline" href="/dealer/billing-offer">Check payment setup</a> : <a href={checkoutUrl} className="underline">Open payment in this tab</a>}
       </div>}
       {offline && <p role="status" className="text-sm text-text-secondary">We couldn’t check your billing status. Reconnect and refresh this page before trying again.</p>}
     </>

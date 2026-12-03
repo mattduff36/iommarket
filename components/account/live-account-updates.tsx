@@ -84,6 +84,7 @@ export function LiveAccountUpdates() {
         ? parsePaymentReturnEvent(storageEvent.newValue)
         : null;
       if (storageEvent.key !== PAYMENT_RETURN_STORAGE_KEY && storageEvent.key !== PAYMENT_UPDATE_STORAGE_KEY) return;
+      if (parsed?.offerId) return;
       router.refresh();
       if (!parsed) return;
       try {

@@ -28,6 +28,7 @@ interface Props {
   settings: BillingSettings;
   submit: SubmitBilling;
   busy: boolean;
+  liveBilling?: boolean;
   view: "Offers" | "Settings";
 }
 
@@ -76,7 +77,13 @@ const empty: OfferTerms = {
   monthlyPence: 4999,
 };
 
-export function BillingSettingsView({ settings, submit, busy, view }: Props) {
+export function BillingSettingsView({
+  settings,
+  submit,
+  busy,
+  view,
+  liveBilling = false,
+}: Props) {
   const [editor, setEditor] = useState<string | null>(null);
   const existing = settings.templates.find((t) => t.id === editor);
   function save(next: BillingSettings, success: string) {
@@ -118,7 +125,9 @@ export function BillingSettingsView({ settings, submit, busy, view }: Props) {
                 <TableCell className="font-medium text-text-primary">
                   {t.name}
                   {t.id === settings.defaultTemplate && (
-                    <Badge variant="info" className="ml-2">Default</Badge>
+                    <Badge variant="info" className="ml-2">
+                      Default
+                    </Badge>
                   )}
                 </TableCell>
                 <TableCell className="text-sm text-text-secondary">
@@ -223,7 +232,9 @@ export function BillingSettingsView({ settings, submit, busy, view }: Props) {
               name="defaultMode"
               defaultValue={settings.defaultMode}
             >
-              <option value="signup">When signup is completed</option>
+              {!liveBilling && (
+                <option value="signup">When signup is completed</option>
+              )}
               <option value="fixed">Fixed date</option>
             </select>
           </label>

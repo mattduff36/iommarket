@@ -36,6 +36,9 @@ export interface NormalizedProviderWebhookEvent {
   rawType: string;
   providerPaymentId: string | null;
   providerReference: string | null;
+  signupId?: string | null;
+  subscriptionAmount?: number | null;
+  nextBillingDate?: string | null;
   providerSubscriptionId: string | null;
   providerPlanId: string | null;
   paymentStatus: string | null;

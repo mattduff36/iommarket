@@ -1,13 +1,14 @@
 import Link from "@/components/navigation/link";
 import { notFound, redirect } from "next/navigation";
+import { ContinueToPayment } from "./continue-to-payment";
 import { ActiveOfferNavigation } from "./active-offer-navigation";
 import { OfferShowroom } from "./offer-showroom";
 import { requireAcceptedUser } from "@/lib/policy/gate";
-import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
+import { dealerBillingAvailable, isLiveDealerOnboardingEnabled, resolveOnboardingRippleLink } from "@/lib/dealers/billing/ripple-links";
 import { processBillingSchedule } from "@/lib/dealers/billing/run-due";
 import { currentOffer, offerView } from "@/lib/dealers/billing/repository";
 import {
-  billingDate,
+  billingDate, firstChargeDate,
   localBillingDay,
   priceAt,
 } from "@/lib/dealers/billing/schedule";
@@ -32,13 +33,14 @@ const labels: Record<string, string> = {
 export default async function BillingOfferPage({
   searchParams,
 }: {
-  searchParams: Promise<{ checkout?: string; resume?: string }>;
+  searchParams: Promise<{ checkout?: string; resume?: string; issue?: string }>;
 }) {
-  if (!isStagingOnlyFeatureEnabled()) notFound();
+  if (!dealerBillingAvailable()) notFound();
+  const live = isLiveDealerOnboardingEnabled();
   const user = await requireAcceptedUser("/dealer/billing-offer");
   if (user.role !== "DEALER" || !user.dealerProfile) notFound();
   const dealer = user.dealerProfile;
-  await processBillingSchedule(dealer.id);
+  if (!live) await processBillingSchedule(dealer.id);
   const o = await currentOffer(dealer.id);
   const panel =
     "mx-auto my-8 w-full max-w-xl space-y-4 rounded-lg border border-border bg-surface p-6";
@@ -52,7 +54,7 @@ export default async function BillingOfferPage({
         <BillingButtons />
       </main>
     );
-  if (!o || ["DRAFT", "ON_HOLD"].includes(o.status))
+  if (!o || Boolean(o.rippleLinkCode) !== live || ["DRAFT", "ON_HOLD"].includes(o.status))
     return (
       <main className={panel}>
         <h1 className="text-2xl font-bold">No billing invitation yet</h1>
@@ -72,12 +74,23 @@ export default async function BillingOfferPage({
       ? dealerCheckoutQuote(terms, view.mode, o.fixedEnd, now)
       : null;
   const params = await searchParams;
-  const checkout = params.checkout === "1";
+  const checkout = !live && params.checkout === "1";
+  if (live && quote && (view.mode === "signup" || resolveOnboardingRippleLink({dealerSlug:dealer.slug, terms, firstDue:firstChargeDate(terms, view.mode, o.fixedEnd, now)})?.code !== o.rippleLinkCode))
+    return <main className={panel}>Please contact iTrader for an updated payment invitation.</main>;
   if (
     (checkout || params.resume === o.id) &&
     (o.status === "ARRANGED" || o.status === "ACTIVE")
   )
     redirect("/dealer/dashboard");
+  if (live && invited && o.rippleCheckoutStartedAt) {
+    return <ActiveOfferNavigation><main className={panel}>
+      <h1 className="text-2xl font-bold">Waiting for payment setup</h1>
+      <p>If your payment tab is still open, finish the card check there. Once Ripple confirms it, your dealer dashboard will open.</p>
+      <p>If you closed the payment tab, contact iTrader so we can check the arrangement before you try again.</p>
+      <a className="underline" href="mailto:hello@itrader.im?subject=Dealer%20payment%20setup">Email iTrader</a>
+      <ContinueToPayment offerId={o.id} pendingOnly />
+    </main></ActiveOfferNavigation>;
+  }
   if (quote && checkout) {
     return (
       <ActiveOfferNavigation>
@@ -93,7 +106,8 @@ export default async function BillingOfferPage({
   if (quote) {
     return (
       <ActiveOfferNavigation>
-        <OfferShowroom
+        {params.issue === "checkout" && <p className={panel} role="alert">Checkout could not be opened. Review your offer and try again. If the problem continues, contact iTrader.</p>}
+        <OfferShowroom live={live}
           offerId={o.id}
           dealer={dealer}
           ownerId={user.id}
@@ -177,7 +191,8 @@ export default async function BillingOfferPage({
       {expired ? (
         <p>Ask iTrader to send an updated invitation.</p>
       ) : (
-        !invited && <BillingButtons offer={view} />
+        !invited && (live ? (["ACTIVE","ARRANGED","FAILED"].includes(o.status) &&
+          <a href="mailto:hello@itrader.im?subject=Dealer%20Pro%20cancellation%20request" className="underline">Request cancellation</a>) : <BillingButtons offer={view} />)
       )}
       {o.status === "CANCELLED" && (
         <p>Your future membership payments have been cancelled.</p>

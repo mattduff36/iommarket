@@ -95,14 +95,27 @@ function IssueOffer({
   settings,
   busy,
   submit,
+  liveBilling,
+  firstDays,
 }: {
+  firstDays: string[];
+  liveBilling: boolean;
   dealer: BillingDealer;
   settings: BillingSettings;
   busy: boolean;
   submit: SubmitBilling;
 }) {
+  const templates = liveBilling
+    ? settings.templates.filter(
+        (t) =>
+          t.tier === "PRO" &&
+          t.monthlyPence === 4999 &&
+          !t.introMonths &&
+          !t.freeMonths,
+      )
+    : settings.templates;
   const initial =
-    settings.templates.find(
+    templates.find(
       (t) =>
         t.id ===
         (dealer.offer?.status === "DRAFT"
@@ -110,10 +123,10 @@ function IssueOffer({
           : dealer.grantEnd
             ? "continuation"
             : settings.defaultTemplate),
-    ) ?? settings.templates[0];
+    ) ?? templates[0];
   const [templateId, setTemplateId] = useState(initial?.id ?? "");
   const [mode, setMode] = useState<string>(
-    dealer.grantEnd ? "grant" : settings.defaultMode,
+    dealer.grantEnd ? "grant" : liveBilling ? "fixed" : settings.defaultMode,
   );
   const [review, setReview] = useState<{
     data: FormData;
@@ -122,7 +135,7 @@ function IssueOffer({
     first: string;
   } | null>(null);
   const [error, setError] = useState("");
-  const template = settings.templates.find((t) => t.id === templateId);
+  const template = templates.find((t) => t.id === templateId);
   if (!template)
     return <p>Create an offer template before issuing an invitation.</p>;
   return (
@@ -136,7 +149,7 @@ function IssueOffer({
           setError("");
           try {
             const data = new FormData(e.currentTarget);
-            const terms = readTerms(data, templateId);
+            const terms = liveBilling ? template : readTerms(data, templateId);
             const end =
               mode === "fixed"
                 ? wallTimeToUtc(
@@ -200,7 +213,7 @@ function IssueOffer({
               value={templateId}
               onChange={(e) => setTemplateId(e.target.value)}
             >
-              {settings.templates.map((t) => (
+              {templates.map((t) => (
                 <option value={t.id} key={t.id}>
                   {t.name}
                 </option>
@@ -218,7 +231,9 @@ function IssueOffer({
               {dealer.grantEnd && (
                 <option value="grant">After the existing grant</option>
               )}
-              <option value="signup">From completed signup</option>
+              {!liveBilling && (
+                <option value="signup">From completed signup</option>
+              )}
               <option value="fixed">Use an agreed end date</option>
             </select>
           </label>
@@ -236,12 +251,20 @@ function IssueOffer({
             mode === "signup" ? template : { ...template, freeMonths: 0 },
           )}
         </p>
-        <details key={template.id}>
-          <summary>Override terms for this dealer</summary>
-          <div className="mt-4">
-            <OfferFields terms={template} />
-          </div>
-        </details>
+        {liveBilling ? (
+          <p className="text-sm text-text-secondary">
+            Available first payment dates:{" "}
+            {firstDays.map((day) => dateLabel(day + "T12:00:00Z")).join(" or ")}
+            .
+          </p>
+        ) : (
+          <details key={template.id}>
+            <summary>Override terms for this dealer</summary>
+            <div className="mt-4">
+              <OfferFields terms={template} />
+            </div>
+          </details>
+        )}
         <Button disabled={busy} type="submit">
           Review invitation
         </Button>
@@ -306,7 +329,11 @@ export function DealerBillingManager({
   settings,
   children,
   initialDealerId,
+  liveBilling = false,
+  firstDays = [],
 }: {
+  liveBilling?: boolean;
+  firstDays?: string[];
   children?: ReactNode;
   initialDealerId?: string;
   dealers: BillingDealer[];
@@ -377,8 +404,9 @@ export function DealerBillingManager({
   return (
     <section aria-label="Dealer billing" className="my-8 space-y-4">
       <p className="rounded-md border border-border bg-surface-subtle px-4 py-3 text-sm text-text-secondary">
-        Approved staging testers receive their own emails. Other dealer emails go to the admin performing the action. Scheduled
-        reminders and collections are simulated.
+        {liveBilling
+          ? "Invitations go to the dealer. Ripple collects £49.99 monthly from the approved first payment date."
+          : "Approved staging testers receive their own emails. Other dealer emails go to the admin performing the action. Scheduled reminders and collections are simulated."}
       </p>
       <Tabs
         value={view}
@@ -410,6 +438,7 @@ export function DealerBillingManager({
           )}
           {view !== "Dealers" ? (
             <BillingSettingsView
+              liveBilling={liveBilling}
               key={JSON.stringify(settings)}
               settings={settings}
               submit={submit}
@@ -638,9 +667,10 @@ export function DealerBillingManager({
                   {!selected.paid &&
                     !selected.preview &&
                     (!offer ||
-                      ["DRAFT", "CANCELLED", "WITHDRAWN", "ON_HOLD"].includes(
-                        offer.status,
-                      )) && (
+                      (!offer.ripplePending &&
+                        ["DRAFT", "CANCELLED", "WITHDRAWN", "ON_HOLD"].includes(
+                          offer.status,
+                        ))) && (
                       <details className={panel}>
                         <summary>
                           {offer?.status === "ON_HOLD"
@@ -740,7 +770,12 @@ export function DealerBillingManager({
                         </>
                       )}
                       <div className="flex flex-wrap gap-2">
-                        {offer.status === "INVITED" && (
+                        {offer.ripplePending && (
+                          <p>
+                            Ripple checkout has started. Awaiting confirmation.
+                          </p>
+                        )}
+                        {offer.status === "INVITED" && !offer.ripplePending && (
                           <>
                             <Button
                               disabled={busy}
@@ -762,43 +797,50 @@ export function DealerBillingManager({
                             </Button>
                           </>
                         )}
-                        {["INVITED", "ARRANGED", "ACTIVE"].includes(
-                          offer.status,
-                        ) && (
-                          <Button
-                            disabled={busy}
-                            variant="ghost"
-                            onClick={() =>
-                              act("remind", "Reminder check complete.")
-                            }
-                          >
-                            Simulate reminder
-                          </Button>
-                        )}
-                        {["ARRANGED", "ACTIVE", "FAILED"].includes(
-                          offer.status,
-                        ) && (
-                          <>
+                        {!offer.ripplePending &&
+                          ["INVITED", "ARRANGED", "ACTIVE"].includes(
+                            offer.status,
+                          ) && (
                             <Button
                               disabled={busy}
                               variant="ghost"
                               onClick={() =>
-                                act("collect", "Simulated collection recorded.")
+                                act("remind", "Reminder check complete.")
                               }
                             >
-                              Simulate successful collection
+                              {liveBilling
+                                ? "Send reminder"
+                                : "Simulate reminder"}
                             </Button>
-                            <Button
-                              disabled={busy}
-                              variant="ghost"
-                              onClick={() =>
-                                act("fail", "Simulated failure recorded.")
-                              }
-                            >
-                              Simulate failed collection
-                            </Button>
-                          </>
-                        )}
+                          )}
+                        {!liveBilling &&
+                          ["ARRANGED", "ACTIVE", "FAILED"].includes(
+                            offer.status,
+                          ) && (
+                            <>
+                              <Button
+                                disabled={busy}
+                                variant="ghost"
+                                onClick={() =>
+                                  act(
+                                    "collect",
+                                    "Simulated collection recorded.",
+                                  )
+                                }
+                              >
+                                Simulate successful collection
+                              </Button>
+                              <Button
+                                disabled={busy}
+                                variant="ghost"
+                                onClick={() =>
+                                  act("fail", "Simulated failure recorded.")
+                                }
+                              >
+                                Simulate failed collection
+                              </Button>
+                            </>
+                          )}
                       </div>
                       <details>
                         <summary>Offer history</summary>
@@ -826,12 +868,15 @@ export function DealerBillingManager({
                     <p>This dealer already has paid membership.</p>
                   ) : (
                     (!offer ||
-                      ["DRAFT", "CANCELLED", "WITHDRAWN", "INVITED"].includes(
-                        offer.status,
-                      )) && (
+                      (!offer.ripplePending &&
+                        ["DRAFT", "CANCELLED", "WITHDRAWN", "INVITED"].includes(
+                          offer.status,
+                        ))) && (
                       <IssueOffer
                         key={`${offer?.id ?? selected.id}-${selected.email}`}
                         dealer={selected}
+                        liveBilling={liveBilling}
+                        firstDays={firstDays}
                         busy={busy}
                         submit={submit}
                         settings={settings}

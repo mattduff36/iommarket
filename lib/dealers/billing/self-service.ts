@@ -1,7 +1,13 @@
+import {
+  dealerBillingAvailable,
+  isLiveDealerOnboardingEnabled,
+  resolveOnboardingRippleLink,
+} from "./ripple-links";
+import { firstChargeDate, billingInvitationExpiry } from "./schedule";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { getPaidSubscriptionEntitlementWhere } from "@/lib/dealers/entitlement";
-import { assertBillingSimulation, loadSettings } from "./repository";
+import { loadSettings } from "./repository";
 import { lockDealer, checkPaid, event, OfferError } from "./commands";
 
 export async function continuationGrant(
@@ -29,7 +35,8 @@ export async function continuationGrant(
   });
 }
 export async function prepareContinuation(dealerId: string, userId: string) {
-  assertBillingSimulation();
+  if (!dealerBillingAvailable())
+    throw new OfferError("Dealer onboarding billing is unavailable.");
   const settings = await loadSettings(),
     terms = settings.templates.find((t) => t.id === "continuation");
   if (!terms)
@@ -42,17 +49,30 @@ export async function prepareContinuation(dealerId: string, userId: string) {
     const grant = await continuationGrant(dealerId, tx);
     if (!grant?.grantEndsAt)
       throw new OfferError("No active grant is available to continue.");
-    const billingContact = await tx.dealerBillingContact.findUnique({ where: { dealerId } });
+    const now = new Date();
+    const firstDue = firstChargeDate(terms, "grant", grant.grantEndsAt, now);
+    const live = isLiveDealerOnboardingEnabled();
+    const link = live
+      ? resolveOnboardingRippleLink({ dealerSlug: d.slug, firstDue, terms })
+      : null;
+    if (live && !link)
+      throw new OfferError(
+        "Ask iTrader for an approved payment link for your grant end date.",
+      );
+    const billingContact = await tx.dealerBillingContact.findUnique({
+      where: { dealerId },
+    });
     await tx.dealerBillingOffer.create({
       data: {
         dealerId,
         createdBy: userId,
         contact: billingContact?.email ?? d.user.email,
         status: "INVITED",
+        rippleLinkCode: link?.code ?? null,
         terms,
         mode: "grant",
         fixedEnd: grant.grantEndsAt,
-        expiresAt: grant.grantEndsAt,
+        expiresAt: billingInvitationExpiry(now, grant.grantEndsAt),
         history: [
           event("Dealer requested continuation of the existing grant."),
         ],

@@ -411,7 +411,7 @@ function isSubscriptionRefundEvent(event: NormalizedProviderWebhookEvent) {
   );
 }
 
-async function recordCharge(
+export async function recordCharge(
   subscriptionId: string,
   event: NormalizedProviderWebhookEvent,
   attempt: PaymentCheckoutAttempt | null,

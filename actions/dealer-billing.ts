@@ -1,8 +1,8 @@
 "use server";
 
 import { dealerBillingEmail } from "@/lib/email/dealer-billing";
-import { sendStagingEmail } from "@/lib/email/staging-delivery";
-import { isStagingDeployment } from "@/lib/deployment/environment";
+import { billingEmailUrl, deliverBillingEmail } from "@/lib/dealers/billing/delivery";
+import { dealerBillingAvailable, isLiveDealerOnboardingEnabled, resolveOnboardingRippleLink } from "@/lib/dealers/billing/ripple-links";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { AuthenticationRequiredError, requireRole } from "@/lib/auth";
@@ -32,6 +32,7 @@ import {
 import { updateOutreachHold } from "@/lib/dealers/billing/outreach-hold";
 import { prepareContinuation } from "@/lib/dealers/billing/self-service";
 import { billingInvitationExpiry } from "@/lib/dealers/billing/schedule";
+import { sendLiveBillingReminder } from "@/lib/dealers/billing/live-reminders";
 import { reminderFor } from "@/lib/dealers/billing/reminders";
 
 function refresh() {
@@ -54,41 +55,47 @@ export async function adminBilling(
   form: FormData,
 ): Promise<{ error?: string; claimPath?: string }> {
   const admin = await requireRole("ADMIN");
-  assertBillingSimulation();
+  if (!dealerBillingAvailable()) return { error: "Dealer onboarding billing is unavailable." };
+  const live = isLiveDealerOnboardingEnabled();
   const op = String(form.get("op"));
+  if (live && (op === "collect" || op === "fail")) return {error:"Live collections are handled by Ripple."};
   try {
     if (op === "settings") {
       const settings = settingsSchema.parse(
         JSON.parse(String(form.get("settings"))),
       );
+      if (live && (settings.defaultMode !== "fixed" || settings.templates.some(t => t.tier !== "PRO" || t.monthlyPence !== 4999 || t.introMonths || t.freeMonths))) {
+        throw new OfferError("Live invitations require fixed dates and Dealer Pro at £49.99 monthly.");
+      }
       await db.siteSetting.upsert({
-        where: { key: settingsKey },
-        create: { key: settingsKey, value: settings },
+        where: { key: settingsKey() },
+        create: { key: settingsKey(), value: settings },
         update: { value: settings },
       });
     } else if (op === "issue") {
       const result = await issueOffer(form, admin.id);
       refresh();
-      if (isStagingDeployment()) {
+      {
         try {
-          await sendStagingEmail({
-            to: result.recipient,
-            customerTemplate: "dealer-billing",
-            ...dealerBillingEmail(result, "invitation", new Date(), "https://itrader.dev" + result.claimPath),
-          });
+          await deliverBillingEmail(result.recipient, dealerBillingEmail(result, "invitation", new Date(), billingEmailUrl(result.claimPath)));
         } catch {
           return {
             error:
               "Invitation saved. Email delivery could not be confirmed. Use Resend invitation to retry.",
-            claimPath: result.claimPath,
+            ...(live ? {} : {claimPath:result.claimPath}),
           };
         }
       }
-      return { claimPath: result.claimPath };
+      return live ? {} : { claimPath: result.claimPath };
     } else {
       const dealerId = String(form.get("dealerId")),
         id = String(form.get("offerId"));
       const settings = await loadSettings();
+      if (live && op === "remind") {
+        if (!await sendLiveBillingReminder(dealerId,id,settings)) throw new OfferError("No reminder is due under the current settings.");
+        refresh();
+        return {};
+      }
       const result = await db.$transaction(async (tx) => {
         const dealer = await lockDealer(
           tx,
@@ -118,10 +125,21 @@ export async function adminBilling(
         const o = await tx.dealerBillingOffer.findFirstOrThrow({
           where: { id, dealerId },
         });
+        if (Boolean(o.rippleLinkCode) !== live) throw new OfferError("This offer belongs to a different billing environment.");
         const now = new Date();
         let claimPath: string | undefined;
         let reminder: string | undefined;
         let expiresAt = o.expiresAt;
+        if (live && ["resend", "withdraw", "remind"].includes(op) && o.status === "INVITED" && (o.rippleCheckoutStartedAt || o.rippleSignupId))
+          throw new OfferError("This dealer has already opened Ripple checkout. Reconcile the arrangement before changing the invitation.");
+        if (live && (op === "resend" || op === "remind") && o.status === "INVITED") {
+          const { firstChargeDate } = await import("@/lib/dealers/billing/schedule");
+          const { offerView } = await import("@/lib/dealers/billing/repository");
+          const v = offerView(o);
+          const firstDue = o.fixedEnd && o.fixedEnd > now && v.mode !== "signup" ? firstChargeDate(v.terms, v.mode, o.fixedEnd, now) : null;
+          const approved = firstDue && resolveOnboardingRippleLink({dealerSlug:dealer.slug, terms:v.terms, firstDue});
+          if (!approved || approved.code !== o.rippleLinkCode) throw new OfferError("Issue revised terms with an approved Ripple link before contacting this dealer.");
+        }
         if (op === "collect" || op === "fail") {
           if (form.get("expectedDue") !== o.nextDue?.toISOString())
             throw new OfferError(
@@ -147,7 +165,8 @@ export async function adminBilling(
               "The offer end date has passed. Issue revised terms.",
             );
           claimPath = "/dealer/billing-offer";
-          if (o.claimId) {
+          const completed = o.claimId && await tx.dealerOnboardingInvite.count({where:{id:o.claimId,status:"COMPLETED"}});
+          if (o.claimId && !completed) {
             const token = createOnboardingToken();
             const r = await tx.dealerOnboardingInvite.updateMany({
               where: editableClaim(o.claimId, now),
@@ -173,7 +192,7 @@ export async function adminBilling(
               expiresAt,
               history: [
                 ...history(o.history),
-                event("Invitation reissued (simulated)."),
+                event(live ? "Invitation reissued." : "Invitation reissued (simulated)."),
               ],
             },
           });
@@ -201,14 +220,14 @@ export async function adminBilling(
         const path = claimPath ?? (o.status !== "INVITED" ? "/dealer/subscription" : o.claimId ? undefined : "/dealer/billing-offer");
         const email = claimPath || reminder ? dealerBillingEmail(
           { ...o, dealerName: dealer.name, expiresAt }, kind, now,
-          path ? "https://itrader.dev" + path : undefined,
+          path ? billingEmailUrl(path) : undefined,
         ) : undefined;
         return { claimPath, email, recipient: claim?.recipientEmailNorm ?? o.contact };
       });
       refresh();
-      if (isStagingDeployment() && result.email) {
+      if (result.email) {
         try {
-          await sendStagingEmail({ to: result.recipient, customerTemplate: "dealer-billing", ...result.email });
+          await deliverBillingEmail(result.recipient, result.email);
         } catch {
           return {
             error:
@@ -216,7 +235,7 @@ export async function adminBilling(
           };
         }
       }
-      return { claimPath: result.claimPath };
+      return live ? {} : {claimPath: result.claimPath};
     }
     refresh();
     return {};
@@ -228,20 +247,22 @@ export async function dealerBilling(
   form: FormData,
 ): Promise<{ error?: string }> {
   const user = await requireRole("DEALER");
-  assertBillingSimulation();
   const dealerId = user.role === "DEALER" ? user.dealerProfile?.id : null;
   if (!dealerId) return { error: "A dealer account is required." };
   try {
     if (form.get("op") === "review") {
+      if (!dealerBillingAvailable()) return {error:"Dealer billing is unavailable."};
       await prepareContinuation(dealerId, user.id);
       refresh();
       return {};
     }
+    assertBillingSimulation();
     await db.$transaction(async (tx) => {
       await lockDealer(tx, dealerId);
       const o = await tx.dealerBillingOffer.findFirstOrThrow({
         where: { id: String(form.get("offerId")), dealerId },
       });
+      if (o.rippleLinkCode) throw new OfferError("Manage this arrangement through Ripple.");
       if (form.get("op") === "accept") {
         // Another checkout tab may have completed this same offer while this one was open.
         if (o.status === "ARRANGED" || o.status === "ACTIVE") return;
@@ -307,7 +328,7 @@ export async function dealerBilling(
 }
 
 export async function readDealerCheckoutStatus(offerId: string) {
-  assertBillingSimulation();
+  if (!dealerBillingAvailable()) return "changed";
   let user;
   try {
     user = await requireRole("DEALER");
@@ -319,10 +340,10 @@ export async function readDealerCheckoutStatus(offerId: string) {
   const offer = await db.dealerBillingOffer.findFirst({
     where: { dealerId: user.dealerProfile.id },
     orderBy: { createdAt: "desc" },
-    select: { id: true, status: true, expiresAt: true, fixedEnd: true, mode: true },
+    select: { id: true, status: true, expiresAt: true, fixedEnd: true, mode: true, rippleSignupId: true, rippleLinkCode: true },
   });
-  if (offer?.id !== offerId) return "changed";
-  if (offer.status === "ARRANGED" || offer.status === "ACTIVE") return "complete";
+  if (offer?.id !== offerId || Boolean(offer.rippleLinkCode) !== isLiveDealerOnboardingEnabled()) return "changed";
+  if (offer.status === "ARRANGED" || offer.status === "ACTIVE") return (!offer.rippleLinkCode || offer.rippleSignupId) ? "complete" : "changed";
   const now = new Date();
   if (offer.status !== "INVITED" || offer.expiresAt <= now ||
       (offer.mode !== "signup" && (!offer.fixedEnd || offer.fixedEnd <= now))) return "changed";

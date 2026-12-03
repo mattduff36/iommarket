@@ -32,6 +32,7 @@ export function usePaymentConfirmationPoll(
     const startedAt = Date.now();
 
     async function refresh(event: PaymentReturnEvent | null = null) {
+      if (event?.offerId) return;
       if (busy || complete || Date.now() - startedAt > 30 * 60_000) return;
       if (event?.status === "success") setPendingSuccessEvent(event);
       const checkoutId = event?.sampleCheckoutId ?? sampleCheckoutId;

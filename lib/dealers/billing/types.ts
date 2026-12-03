@@ -46,6 +46,7 @@ export interface BillingOffer {
   firstDue: string | null;
   nextDue: string | null;
   paidCount: number;
+  ripplePending?: boolean;
   history: { at: string; message: string }[];
 }
 export interface BillingDealer {

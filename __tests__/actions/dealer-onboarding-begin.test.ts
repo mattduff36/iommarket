@@ -75,6 +75,13 @@ describe("beginDealerOnboardingClaim", () => {
     );
   });
 
+  it("refuses a production claim copied into staging before starting account recovery",async () => {
+    mockDb.dealerOnboardingInvite.findUnique.mockResolvedValue({...invite,campaign:{key:"live-dealer-billing-offers"}});
+    await expect(beginDealerOnboardingClaim({token})).resolves.toMatchObject({error:"This billing invitation is currently unavailable."});
+    expect(recoveryMock).not.toHaveBeenCalled();
+    expect(writeCookieMock).not.toHaveBeenCalled();
+  });
+
   it("returns the invalid-link error when the token was never stored", async () => {
     mockDb.dealerOnboardingInvite.findUnique.mockResolvedValue(null);
     await expect(beginDealerOnboardingClaim({ token })).resolves.toEqual({
@@ -85,7 +92,7 @@ describe("beginDealerOnboardingClaim", () => {
   });
 
   it("resumes ordinary billing sign-in without reissuing recovery credentials for a completed claim", async () => {
-    mockDb.dealerOnboardingInvite.findUnique.mockResolvedValue({ ...invite, status: "COMPLETED" });
+    mockDb.dealerOnboardingInvite.findUnique.mockResolvedValue({ ...invite, campaign:{key:"staging-billing-offers"},status: "COMPLETED" });
     mockDb.dealerBillingOffer.count.mockResolvedValue(1);
     await expect(beginDealerOnboardingClaim({ token })).resolves.toEqual({ resumeBilling: true });
     expect(recoveryMock).not.toHaveBeenCalled();

@@ -1,7 +1,13 @@
+import {
+  dealerBillingAvailable,
+  isLiveDealerOnboardingEnabled,
+  resolveOnboardingRippleLink,
+} from "./ripple-links";
+import { liveBillingCampaign, stagingBillingCampaign } from "./campaign";
 import { Prisma, type DealerBillingOffer } from "@prisma/client";
 import { db } from "@/lib/db";
 import { z } from "zod";
-import { assertBillingSimulation, history } from "./repository";
+import { history } from "./repository";
 import {
   billingDate,
   billingInvitationExpiry,
@@ -50,7 +56,7 @@ export async function lockDealer(tx: Tx, id: string, allowPausedHold = false) {
     reject("Prepare an active dealer account before issuing an offer.");
   return d;
 }
-async function endOfGrant(tx: Tx, dealerId: string, now: Date) {
+export async function endOfGrant(tx: Tx, dealerId: string, now: Date) {
   const grant = await tx.subscription.findFirst({
     where: {
       dealerId,
@@ -108,7 +114,9 @@ export async function revokeClaim(tx: Tx, o: DealerBillingOffer) {
   if (!revoked.count) reject("Account activation is in progress.");
 }
 export async function issueOffer(data: FormData, adminId: string) {
-  assertBillingSimulation();
+  if (!dealerBillingAvailable())
+    reject("Dealer onboarding billing is unavailable.");
+  const live = isLiveDealerOnboardingEnabled();
   const dealerId = String(data.get("dealerId")),
     now = new Date();
   const terms = termsSchema.parse(JSON.parse(String(data.get("terms"))));
@@ -141,6 +149,15 @@ export async function issueOffer(data: FormData, adminId: string) {
       where: { dealerId },
       orderBy: { createdAt: "desc" },
     });
+    if (old?.status === "INVITED" && Boolean(old.rippleLinkCode) !== live)
+      reject("This invitation belongs to a different billing environment.");
+    if (
+      old?.status === "INVITED" &&
+      (old.rippleCheckoutStartedAt || old.rippleSignupId)
+    )
+      reject(
+        "This dealer has already opened Ripple checkout. Reconcile the arrangement before replacing it.",
+      );
     if (old?.status === "ON_HOLD")
       reject("Resume dealer outreach before issuing an invitation.");
     if (old && ["ARRANGED", "ACTIVE", "FAILED"].includes(old.status))
@@ -166,6 +183,18 @@ export async function issueOffer(data: FormData, adminId: string) {
           ? z.coerce.date().parse(data.get("fixedEnd"))
           : null;
     const first = firstChargeDate(terms, mode, end, now);
+    const liveLink =
+      live && mode !== "signup"
+        ? resolveOnboardingRippleLink({
+            dealerSlug: dealer.slug,
+            terms,
+            firstDue: first,
+          })
+        : null;
+    if (live && !liveLink)
+      reject(
+        "No approved Ripple link matches this dealer, price and first payment date. Check the offer before sending.",
+      );
     if (grant && first < grant)
       reject("The first payment must honour the existing grant.");
     const expiresAt = billingInvitationExpiry(now, end);
@@ -191,10 +220,10 @@ export async function issueOffer(data: FormData, adminId: string) {
       )
         reject("Resolve the existing account invitation first.");
       const campaign = await tx.dealerPromotionCampaign.upsert({
-        where: { key: "staging-billing-offers" },
+        where: { key: live ? liveBillingCampaign : stagingBillingCampaign },
         update: {},
         create: {
-          key: "staging-billing-offers",
+          key: live ? liveBillingCampaign : stagingBillingCampaign,
           timezone: "Europe/Isle_of_Man",
           startsAt: now,
           endsAt: expiresAt,
@@ -229,6 +258,7 @@ export async function issueOffer(data: FormData, adminId: string) {
         dealerId,
         createdBy: adminId,
         claimId,
+        rippleLinkCode: liveLink?.code ?? null,
         terms,
         contact,
         mode,
@@ -236,14 +266,27 @@ export async function issueOffer(data: FormData, adminId: string) {
         expiresAt,
         status: "INVITED",
         history: [
-          event("Invitation prepared for " + contact + " (simulated)."),
+          event(
+            "Invitation prepared for " +
+              contact +
+              (live ? "." : " (simulated)."),
+          ),
         ],
       },
     });
-    return { claimPath, dealerName: dealer.name, terms, mode, fixedEnd: end, expiresAt, recipient: claimId ? ownerContact : contact };
+    return {
+      claimPath,
+      dealerName: dealer.name,
+      terms,
+      mode,
+      fixedEnd: end,
+      expiresAt,
+      recipient: claimId ? ownerContact : contact,
+    };
   });
 }
 export async function arrange(tx: Tx, o: DealerBillingOffer, now: Date) {
+  if (o.rippleLinkCode) reject("Use the Ripple checkout for this offer.");
   if (o.status !== "INVITED" || o.expiresAt <= now)
     reject("This invitation is no longer available. Request a new one.");
   await checkPaid(tx, o.dealerId, now);
@@ -313,6 +356,7 @@ export async function collect(
   now: Date,
 ) {
   if (
+    o.rippleLinkCode ||
     !o.firstDue ||
     !o.nextDue ||
     !["ARRANGED", "ACTIVE", "FAILED"].includes(o.status)

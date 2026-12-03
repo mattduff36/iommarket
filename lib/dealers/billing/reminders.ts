@@ -6,6 +6,8 @@ export function reminderFor(
   o: DealerBillingOffer,
   s: BillingSettings,
   now: Date,
+  live = false,
+  recipient = o.contact,
 ) {
   const t = termsSchema.parse(o.terms);
   const notices = [
@@ -41,8 +43,8 @@ export function reminderFor(
     )
       continue;
     const message =
-      "Simulated email to " +
-      o.contact +
+      (live ? "Reminder sent to " : "Simulated email to ") +
+      recipient +
       ". " +
       n.label +
       " " +

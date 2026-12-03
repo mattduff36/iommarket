@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { isLiveDealerOnboardingEnabled } from "@/lib/dealers/billing/ripple-links";
 import type { HostedCheckoutLink } from "@/lib/payments/checkout-handoff";
 import { readLinkedHostedCheckout } from "@/lib/payments/hosted-checkout-link";
 import { decodeHostedReturnContext, HOSTED_RETURN_COOKIE, type HostedReturnContext } from "@/lib/payments/hosted-return-context";
@@ -45,6 +46,8 @@ export async function confirmHostedListingPayment(paymentJobRef: string, verific
   try {
     const gate = await openHostedReturn();
     if (!gate.ok) return { status: gate.status };
+    // Dated dealer offers are fulfilled exclusively from verified subscription events.
+    if (gate.context.kind === "dealer_subscription" && gate.context.offerId) return { status: "review" };
     if (verification !== undefined && verification !== "send" &&
       (!verification || typeof verification.code !== "string" || !/^[0-9]{6}$/.test(verification.code))) {
       return { status: "code-invalid" };
@@ -76,6 +79,18 @@ export async function readHostedCheckoutLink(): Promise<HostedCheckoutLink> {
   try {
     const gate = await openHostedReturn();
     if (!gate.ok) return { status: gate.status };
+    const context = gate.context;
+    if (context.kind === "dealer_subscription" && context.offerId) {
+      if (!isLiveDealerOnboardingEnabled()) return { status: "review" };
+      const offer = await db.dealerBillingOffer.findFirst({
+        where: { id: context.offerId, dealerId: context.dealerId, dealer: { userId: context.userId },
+          rippleMerchantReference: context.merchantReference, rippleLinkCode: context.productCode },
+        select: { status: true, rippleSignupId: true },
+      });
+      if (!offer) return { status: "review" };
+      const signedUp = Boolean(offer.rippleSignupId?.trim()) && ["ARRANGED", "ACTIVE"].includes(offer.status);
+      return { status: signedUp ? "confirmed" : "waiting", context: "subscription", offerId: context.offerId };
+    }
     return await readLinkedHostedCheckout(db, gate.context);
   } catch {
     return { status: "waiting" };

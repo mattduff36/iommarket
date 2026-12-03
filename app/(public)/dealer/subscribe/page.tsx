@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
 import { continuationGrant } from "@/lib/dealers/billing/self-service";
-import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
+import { dealerBillingAvailable } from "@/lib/dealers/billing/ripple-links";
 import { BillingContinuation } from "@/components/account/billing-continuation";
 import { redirect } from "next/navigation";
 import { isRipplePreviewRuntime } from "@/lib/payments/ripple-config";
@@ -66,7 +66,7 @@ export default async function DealerSubscribePage({ searchParams }: Props) {
   if (dealerProfile) {
     const entitlement = await getCurrentDealerEntitlement(user);
     if (entitlement) {
-      if(isStagingOnlyFeatureEnabled() && await continuationGrant(dealerProfile.id)) redirect("/dealer/billing-offer");
+      if(dealerBillingAvailable() && await continuationGrant(dealerProfile.id)) redirect("/dealer/billing-offer");
       redirect("/dealer/dashboard");
     }
   }

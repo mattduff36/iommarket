@@ -1,4 +1,4 @@
-import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
+import { billingCampaignAvailable, isBillingCampaign } from "@/lib/dealers/billing/campaign";
 import { offerView } from "@/lib/dealers/billing/repository";
 import type { Metadata } from "next";
 import Link from "@/components/navigation/link";
@@ -27,7 +27,7 @@ export default async function DealerOnboardingAcceptPage() {
 
   const invite = await db.dealerOnboardingInvite.findUnique({
     where: { tokenHash: hashOnboardingToken(token) },
-    include: { dealer: { select: { name: true } } },
+    include: { campaign:{select:{key:true}}, dealer: { select: { name: true } } },
   });
   if (!invite || !onboardingTokenMatches(token, invite.tokenHash)) {
     return (
@@ -37,7 +37,9 @@ export default async function DealerOnboardingAcceptPage() {
       />
     );
   }
-  const billing = isStagingOnlyFeatureEnabled() ? await db.dealerBillingOffer.findUnique({where:{claimId:invite.id}}) : null;
+  if (!billingCampaignAvailable(invite.campaign?.key)) return <OnboardingMessage title="This invitation is unavailable" body="Contact iTrader for help with your offer." />;
+  const billing = isBillingCampaign(invite.campaign?.key) ? await db.dealerBillingOffer.findUnique({where:{claimId:invite.id}}) : null;
+  if (isBillingCampaign(invite.campaign?.key) && !billing) return <OnboardingMessage title="This invitation is unavailable" body="Contact iTrader for help with your offer." />;
   const offer = billing ? offerView(billing) : null;
   const membershipPrice = offer && (offer.terms.introMonths
     ? `Your first ${offer.terms.introMonths} payments are ${formatPence(offer.terms.introPence)} each, then ${formatPence(offer.terms.monthlyPence)} monthly.`

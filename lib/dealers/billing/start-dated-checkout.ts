@@ -1,0 +1,41 @@
+import { db } from "@/lib/db";
+import { createRippleReference, parseRippleReference } from "@/lib/payments/ripple-reference";
+import { dealerCheckoutQuote } from "./checkout";
+import { checkPaid, endOfGrant, lockDealer, OfferError } from "./commands";
+import { isLiveDealerOnboardingEnabled, resolveOnboardingRippleLink } from "./ripple-links";
+import { firstChargeDate } from "./schedule";
+import { termsSchema } from "./types";
+
+export class DatedCheckoutPending extends Error {}
+
+export async function startDatedCheckout(dealerId: string, userId: string, offerId: string, confirmation: string) {
+  if (!isLiveDealerOnboardingEnabled()) throw new OfferError("Checkout is unavailable.");
+  return db.$transaction(async tx => {
+    const dealer = await lockDealer(tx, dealerId);
+    const offer = await tx.dealerBillingOffer.findFirst({where:{dealerId}, orderBy:{createdAt:"desc"}});
+    if (dealer.userId !== userId || !offer || offer.id !== offerId) throw new OfferError("Review your current invitation.");
+    if (offer.rippleSignupId && ["ARRANGED", "ACTIVE"].includes(offer.status)) return null;
+    if (offer.rippleCheckoutStartedAt || offer.rippleMerchantReference) throw new DatedCheckoutPending();
+    const now = new Date();
+    if (offer.status !== "INVITED" || offer.expiresAt <= now || !offer.fixedEnd || offer.fixedEnd <= now ||
+        (offer.mode !== "grant" && offer.mode !== "fixed")) throw new OfferError("Ask iTrader to update your invitation.");
+    if (offer.claimId && !(await tx.dealerOnboardingInvite.count({where:{id:offer.claimId, userId, dealerId, status:"COMPLETED"}})))
+      throw new OfferError("Finish setting up your dealer account first.");
+    await checkPaid(tx, dealerId, now);
+    const grant = await endOfGrant(tx, dealerId, now);
+    if ((offer.mode === "grant" && grant?.getTime() !== offer.fixedEnd.getTime()) || (grant && grant > offer.fixedEnd))
+      throw new OfferError("Your free access has changed. Request an updated offer.");
+    const terms = termsSchema.parse(offer.terms);
+    const quote = dealerCheckoutQuote(terms, offer.mode, offer.fixedEnd, now);
+    const link = resolveOnboardingRippleLink({dealerSlug:dealer.slug, terms, firstDue:firstChargeDate(terms, offer.mode, offer.fixedEnd, now)});
+    if (!link || offer.rippleLinkCode !== link.code || quote.confirmation !== confirmation)
+      throw new OfferError("Review your current payment schedule before continuing.");
+    const reference = createRippleReference({purpose:"dealer_onboarding", targetId:offer.id, linkCode:link.code});
+    const claims = parseRippleReference(reference, link.code);
+    if (claims?.purpose !== "dealer_onboarding" || claims.targetId !== offer.id) throw new OfferError("Contact iTrader to review this checkout.");
+    await tx.dealerBillingOffer.update({where:{id:offer.id}, data:{rippleMerchantReference:reference, rippleCheckoutStartedAt:now}});
+    const url = new URL(link.url);
+    url.searchParams.set("reference", reference);
+    return {url:url.href, reference, code:link.code};
+  });
+}

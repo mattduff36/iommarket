@@ -1,4 +1,4 @@
-import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
+import { billingCampaignAvailable, isBillingCampaign } from "@/lib/dealers/billing/campaign";
 import type { Prisma } from "@prisma/client";
 import { recordAcceptance } from "@/lib/policy/acceptance";
 import { planPromotionGrant, type PromotionGrantSnapshot } from "@/lib/dealers/onboarding/grant-plan";
@@ -27,10 +27,12 @@ export async function commitOnboardingClaim(
 ) {
   const invite = await tx.dealerOnboardingInvite.findUnique({
     where: { id: input.inviteId },
+    include:{campaign:{select:{key:true}}},
   });
   if (!invite || invite.tokenHash !== input.tokenHash) {
     throw new OnboardingClaimError("This invitation link is no longer valid.");
   }
+  if (!billingCampaignAvailable(invite.campaign?.key)) throw new OnboardingClaimError("This billing invitation is currently unavailable.");
   if (invite.recipientEmailNorm !== input.recipientEmailNorm) {
     throw new OnboardingClaimError("This invitation link is no longer valid.");
   }
@@ -142,7 +144,8 @@ export async function commitOnboardingClaim(
     throw new OnboardingClaimError("That email address is already used by another account.");
   }
 
-  const billing = isStagingOnlyFeatureEnabled() ? await tx.dealerBillingOffer.findUnique({where:{claimId:invite.id}}) : null;
+  const billing = isBillingCampaign(invite.campaign?.key) ? await tx.dealerBillingOffer.findUnique({where:{claimId:invite.id}}) : null;
+  if (isBillingCampaign(invite.campaign?.key) && !billing) throw new OnboardingClaimError("This billing invitation is unavailable.");
   if(billing && (billing.status !== "INVITED" || billing.expiresAt <= input.now)) throw new OnboardingClaimError("This billing invitation has expired or was withdrawn.");
   if (billing && (billing.dealerId !== dealer.id || dealer.subscriptions.some(s =>
     s.source === "PAYMENT" && s.status === "ACTIVE" && s.currentPeriodEnd && s.currentPeriodEnd > input.now

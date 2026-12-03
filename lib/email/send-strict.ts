@@ -3,6 +3,7 @@ import { getResendClient, getFromEmail, isSyntheticEmailRecipient } from "@/lib/
 export async function sendStrictResendEmail(input: {
   to: string;
   accountSecurity?: boolean;
+  idempotencyKey?: string;
   subject: string;
   text: string;
   html?: string;
@@ -29,7 +30,7 @@ export async function sendStrictResendEmail(input: {
     const {sendStagingEmail} = await import("@/lib/email/staging-delivery");
     const owner = input.accountSecurity ? input.to.trim() : undefined;
     if (owner !== undefined && (!owner || isSyntheticEmailRecipient(owner))) throw new Error("A deliverable account email is required.");
-    return await sendStagingEmail(input, owner, undefined, captured.id);
+    return await sendStagingEmail(input, owner, input.idempotencyKey, captured.id);
   }
 
   if (isSyntheticEmailRecipient(input.to)) throw new Error("Email delivery is disabled for synthetic development identities.");
@@ -39,7 +40,7 @@ export async function sendStrictResendEmail(input: {
   if (!resend) {
     throw new Error("Email delivery is not configured.");
   }
-  const result = await resend.emails.send({
+  const payload = {
     from: input.from?.trim() || getFromEmail(),
     to: input.to,
     subject: input.subject,
@@ -47,7 +48,8 @@ export async function sendStrictResendEmail(input: {
     html: input.html,
     headers: input.headers,
     ...(input.replyTo ? { replyTo: input.replyTo } : {}),
-  });
+  };
+  const result = input.idempotencyKey ? await resend.emails.send(payload,{idempotencyKey:input.idempotencyKey}) : await resend.emails.send(payload);
   if (result.error || !result.data?.id) {
     throw new Error(result.error?.message ?? "Email delivery failed.");
   }

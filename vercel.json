@@ -1,6 +1,10 @@
 {
   "crons": [
     {
+      "path": "/api/cron/dealer-billing-reminders",
+      "schedule": "15 9 * * *"
+    },
+    {
       "path": "/api/cron/listing-image-cleanup",
       "schedule": "*/15 * * * *"
     },
