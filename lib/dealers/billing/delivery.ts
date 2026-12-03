@@ -17,8 +17,9 @@ export async function deliverBillingEmail(
   to: string,
   mail: { subject: string; text: string; html?: string },
   idempotencyKey?: string,
+  dealerId?: string,
 ) {
-  if (isLiveDealerOnboardingEnabled()) {
+  if (isLiveDealerOnboardingEnabled(process.env, dealerId)) {
     await sendStrictResendEmail({
       ...mail,
       to,
@@ -31,5 +32,7 @@ export async function deliverBillingEmail(
       undefined,
       idempotencyKey,
     );
+  } else {
+    throw new Error("Dealer billing email delivery is unavailable.");
   }
 }

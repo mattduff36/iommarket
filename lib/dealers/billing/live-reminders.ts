@@ -17,7 +17,7 @@ export async function sendLiveBillingReminder(
   id: string,
   settings: BillingSettings,
 ) {
-  if (!isLiveDealerOnboardingEnabled()) return false;
+  if (!isLiveDealerOnboardingEnabled(process.env, dealerId)) return false;
   return db.$transaction(
     async (tx) => {
       const dealer = await lockDealer(tx, dealerId);
@@ -88,7 +88,7 @@ export async function sendLiveBillingReminder(
       const key = createHash("sha256")
         .update(JSON.stringify([id, notice, recipient]))
         .digest("hex");
-      await deliverBillingEmail(recipient, mail, "dealer-reminder-" + key);
+      await deliverBillingEmail(recipient, mail, "dealer-reminder-" + key, dealerId);
       await tx.dealerBillingOffer.update({
         where: { id },
         data: { history: [...history(offer.history), event(notice, now)] },

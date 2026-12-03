@@ -55,9 +55,10 @@ export async function adminBilling(
   form: FormData,
 ): Promise<{ error?: string; claimPath?: string }> {
   const admin = await requireRole("ADMIN");
-  if (!dealerBillingAvailable()) return { error: "Dealer onboarding billing is unavailable." };
-  const live = isLiveDealerOnboardingEnabled();
   const op = String(form.get("op"));
+  const scope = op === "settings" ? undefined : String(form.get("dealerId") ?? "");
+  if (!dealerBillingAvailable(scope)) return { error: "Dealer onboarding billing is unavailable." };
+  const live = isLiveDealerOnboardingEnabled(process.env, scope);
   if (live && (op === "collect" || op === "fail")) return {error:"Live collections are handled by Ripple."};
   try {
     if (op === "settings") {
@@ -77,7 +78,7 @@ export async function adminBilling(
       refresh();
       {
         try {
-          await deliverBillingEmail(result.recipient, dealerBillingEmail(result, "invitation", new Date(), billingEmailUrl(result.claimPath)));
+          await deliverBillingEmail(result.recipient, dealerBillingEmail(result, "invitation", new Date(), billingEmailUrl(result.claimPath)), undefined, scope);
         } catch {
           return {
             error:
@@ -90,7 +91,7 @@ export async function adminBilling(
     } else {
       const dealerId = String(form.get("dealerId")),
         id = String(form.get("offerId"));
-      const settings = await loadSettings();
+      const settings = await loadSettings(live);
       if (live && op === "remind") {
         if (!await sendLiveBillingReminder(dealerId,id,settings)) throw new OfferError("No reminder is due under the current settings.");
         refresh();
@@ -227,7 +228,7 @@ export async function adminBilling(
       refresh();
       if (result.email) {
         try {
-          await deliverBillingEmail(result.recipient, result.email);
+          await deliverBillingEmail(result.recipient, result.email, undefined, dealerId);
         } catch {
           return {
             error:

@@ -203,6 +203,7 @@ export default async function AdminDealerOnboardingPage({
         <DealerBillingManager
           liveBilling={productionBilling}
           readOnly={productionBilling && !liveBilling}
+          pilotDealerId={isLiveDealerOnboardingEnabled(process.env, process.env.RIPPLE_DEALER_ONBOARDING_PILOT_ID) ? process.env.RIPPLE_DEALER_ONBOARDING_PILOT_ID : undefined}
           firstDays={productionBilling ? onboardingRippleFirstDays : []}
           dealers={billing[0]}
           settings={billing[1]}

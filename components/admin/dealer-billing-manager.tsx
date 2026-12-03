@@ -331,10 +331,12 @@ export function DealerBillingManager({
   initialDealerId,
   liveBilling = false,
   readOnly = false,
+  pilotDealerId,
   firstDays = [],
 }: {
   liveBilling?: boolean;
   readOnly?: boolean;
+  pilotDealerId?: string;
   firstDays?: string[];
   children?: ReactNode;
   initialDealerId?: string;
@@ -343,7 +345,7 @@ export function DealerBillingManager({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const busy = pending || readOnly;
+
   const [view, setView] = useState<View>("Dealers");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
@@ -357,6 +359,8 @@ export function DealerBillingManager({
   const [error, setError] = useState("");
   const [claimPath, setClaimPath] = useState("");
   const selected = dealers.find((d) => d.id === selectedId);
+  const dealerReadOnly = readOnly && (!pilotDealerId || selected?.id !== pilotDealerId);
+  const busy = pending || dealerReadOnly;
   const offer = selected?.offer;
   const matches = dealers.filter(
     (d) =>
@@ -367,7 +371,7 @@ export function DealerBillingManager({
   );
 
   function submit(data: FormData, success: string) {
-    if (readOnly) return;
+    if (readOnly && (dealerReadOnly || view !== "Dealers" || data.get("dealerId") !== pilotDealerId)) return;
     setError("");
     setNotice("");
     setClaimPath("");
@@ -408,7 +412,9 @@ export function DealerBillingManager({
   return (
     <section aria-label="Dealer billing" className="my-8 space-y-4">
       <p className="rounded-md border border-border bg-surface-subtle px-4 py-3 text-sm text-text-secondary">
-        {readOnly
+        {readOnly && pilotDealerId
+          ? "Live billing invitations are enabled only for the pilot dealer. Select Manage beside the pilot dealer to review and send its invitation."
+          : readOnly
           ? "You can review dealer grants, offers and billing settings. Billing invitations and payment setup are paused pending the Ripple check."
           : liveBilling
           ? "Invitations go to the dealer. Ripple collects £49.99 monthly from the approved first payment date."
@@ -448,7 +454,7 @@ export function DealerBillingManager({
               key={JSON.stringify(settings)}
               settings={settings}
               submit={submit}
-              busy={busy}
+              busy={pending || readOnly}
               view={view}
             />
           ) : (
