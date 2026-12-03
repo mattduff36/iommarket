@@ -9,7 +9,6 @@ import { cn } from "@/lib/cn";
 import { getAccountNavItems, PUBLIC_NAV_ITEMS } from "@/lib/navigation";
 import { Button } from "@/components/ui/button";
 import { Menu, X, Mail, ShieldCheck } from "lucide-react";
-import { PreviewPacksMobileExpander } from "@/components/auth/preview-packs-controls";
 import { useState, useEffect, useRef } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { HeaderAuthButtons, type AuthState } from "@/components/auth/header-auth-buttons";
@@ -331,7 +330,6 @@ export function SiteHeader({ previewSite = false }: { previewSite?: boolean }) {
                       {adminMenuItem.label}
                     </Link>
                   ) : null}
-                  {role === "ADMIN" && authState.stagingFeaturesEnabled ? <PreviewPacksMobileExpander /> : null}
                   {role === "ADMIN" && currentListingId ? (
                     <button type="button" onClick={() => { setEditingListingId(currentListingId); setMobileOpen(false); }}
                       className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-medium rounded-sm text-red-400 hover:text-red-300 hover:bg-surface-elevated transition-colors">

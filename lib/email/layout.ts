@@ -97,9 +97,9 @@ export function renderBrandedEmail(input: BrandedEmailContent): { text: string; 
     ...(highlightLines.length > 0
       ? ["", input.highlight?.title ?? "Details", ...highlightLines]
       : []),
-    ...(input.notice ? ["", input.notice] : []),
     ...(actionHref ? ["", actionLabel, actionHref] : []),
     ...(secondaryHref ? ["", secondaryLabel, secondaryHref] : []),
+    ...(input.notice ? ["", input.notice] : []),
     "",
     "iTrader.im",
     "Buy • Sell • Upgrade",

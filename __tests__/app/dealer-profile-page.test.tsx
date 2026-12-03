@@ -355,12 +355,7 @@ describe("DealerProfilePage", () => {
       generateMetadata({
         params: Promise.resolve({ slug: "preview-motors" }),
       }),
-    ).resolves.toEqual(
-      expect.objectContaining({
-        title: "Preview Motors",
-        robots: { index: false, follow: false },
-      }),
-    );
+    ).resolves.toEqual({});
 
     getCurrentUserMock.mockResolvedValue({ role: "USER" });
     await expect(
@@ -370,7 +365,7 @@ describe("DealerProfilePage", () => {
     ).resolves.toEqual({});
   });
 
-  it("lets a staging admin open a disabled preview dealer profile and 404s the public", async () => {
+  it("returns 404 for archived preview dealer profiles for staging admins and visitors", async () => {
     stubVerifiedStaging();
     findUniqueMock.mockResolvedValue({
       ...buildDealer({ verified: false }),
@@ -387,17 +382,10 @@ describe("DealerProfilePage", () => {
     getDealerEntitlementMock.mockResolvedValue(null);
     getCurrentUserMock.mockResolvedValue({ id: "admin-1", role: "ADMIN" });
 
-    render(
-      await DealerProfilePage({
-        params: Promise.resolve({ slug: "preview-motors" }),
-      }),
-    );
-    expect(screen.getByRole("heading", { name: "Preview Motors" })).toBeTruthy();
-    expect(screen.getByText("Preview — not public")).toBeTruthy();
-    expect(screen.getByText("Disabled pack")).toBeTruthy();
-    expect(screen.getByText("Needs manual review")).toBeTruthy();
+    await expect(
+      DealerProfilePage({ params: Promise.resolve({ slug: "preview-motors" }) }),
+    ).rejects.toThrow("notFound");
 
-    cleanup();
     getCurrentUserMock.mockResolvedValue({ id: "user-1", role: "USER" });
     await expect(
       DealerProfilePage({

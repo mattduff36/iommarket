@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { dealerListingsRedirectTarget } from "@/components/account/dealer-account-page";
 
@@ -247,9 +247,6 @@ describe("dealer account pages", () => {
     expect(screen.getByRole("link", { name: "View all listings" }).getAttribute("href")).toBe(
       "/dealer/listings",
     );
-    expect(screen.getByRole("link", { name: "Open Trade Exchange" }).getAttribute("href")).toBe(
-      "/dealer/trade",
-    );
     expect(screen.getByText("3")).toBeTruthy();
     expect(screen.queryByText(/review-manager/)).toBeNull();
     expect(screen.queryByText(/cancellation:/)).toBeNull();
@@ -258,6 +255,21 @@ describe("dealer account pages", () => {
     expect(dealerWhere(dbMock.listing.groupBy.mock.calls[0]?.[0])).toBe("dealer-1");
     expect(dbMock.listing.findMany.mock.calls[0]?.[0]?.where).toEqual({ dealerId: "dealer-1", ownerArchivedAt: null, stockReviewHeld: false });
     expect(dbMock.listing.findMany.mock.calls[0]?.[0]?.take).toBe(5);
+  });
+
+  it.each([false, true])("shows the coming-soon panel without loading private trade data (exchange enabled: %s)", async (enabled) => {
+    isTradeExchangeEnabledMock.mockReturnValue(enabled);
+    const { default: Page } = await import("@/app/(public)/dealer/dashboard/page");
+    render(await Page({}));
+    const trade = screen.getByRole("button", { name: "Trade Exchange" });
+    expect(trade).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(trade);
+    await waitFor(() => expect(screen.getByRole("region", { name: "Trade Exchange" })).toBeInTheDocument());
+    expect(screen.getByText("Coming soon")).toBeVisible();
+    expect(screen.getByText(/Only approved dealers will see these listings/)).toBeVisible();
+    expect(screen.queryByRole("link", { name: /Open Trade Exchange/ })).toBeNull();
+    expect(loadTradeSessionMock).not.toHaveBeenCalled();
+    expect(tradeStockSummaryMock).not.toHaveBeenCalled();
   });
 
   it("keeps listing filters, sort, pagination, and payment action props on the listings page", async () => {

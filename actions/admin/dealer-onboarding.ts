@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { dealerBillingAvailable } from "@/lib/dealers/billing/ripple-links";
+import { isBillingCampaign } from "@/lib/dealers/billing/campaign";
 import { requireRole } from "@/lib/auth";
 import { logAdminAction } from "@/lib/admin/audit";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -191,9 +193,10 @@ export async function revokeDealerOnboardingInvite(input: {
 
   try {
     const invite = await db.dealerOnboardingInvite.findUnique({
-      where: { id: parsed.data.inviteId },
+      where: { id: parsed.data.inviteId },include:{campaign:{select:{key:true}}},
     });
     if (!invite) return { error: "Invitation not found." };
+    if (isBillingCampaign(invite.campaign?.key)) return {error:"Withdraw this invitation in Dealer billing."};
     if (!canRevokeOnboardingInvite(invite.status)) {
       return { error: "This invitation can no longer be revoked." };
     }
@@ -250,6 +253,9 @@ async function prepareInvite(input: {
   recipientEmailNorm: string;
   adminId: string;
 }) {
+  if (dealerBillingAvailable() && await db.dealerBillingOffer.count({where:{dealerId:input.dealerId,status:{in:["INVITED","ARRANGED","ACTIVE","FAILED"]}}})) {
+    return {error:"Manage this dealer's billing invitation in Dealer billing."};
+  }
   const campaign = await ensureOnboardingCampaign(input.adminId);
   const enabledPacks = await db.dealerPreviewPack.findMany({
     where: { enabled: true },
@@ -300,6 +306,7 @@ async function prepareInvite(input: {
       status: { in: [...LIVE_ONBOARDING_STATUSES] },
     },
   });
+  if(existing && existing.campaignId !== campaign.id) return {error:"Resolve the existing onboarding invitation first."};
   const preparedIdentityEmail = (existing?.originalEmail ?? dealer.user.email).trim();
   const grant = planPromotionGrant({
     subscriptions: dealer.subscriptions,

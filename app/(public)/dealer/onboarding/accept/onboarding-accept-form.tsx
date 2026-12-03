@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 
-export function OnboardingAcceptForm() {
+export function OnboardingAcceptForm({billing=false}:{billing?:boolean}={}) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [ageAttested, setAgeAttested] = useState(false);
@@ -25,7 +25,7 @@ export function OnboardingAcceptForm() {
           Sign in with the owner email from the invitation and the password you just chose.
         </p>
         <Button asChild>
-          <Link href="/sign-in">Sign in</Link>
+          <Link href={billing?"/sign-in?next=%2Fdealer%2Fbilling-offer":"/sign-in"}>{billing?"Sign in to review your offer":"Sign in"}</Link>
         </Button>
       </div>
     );

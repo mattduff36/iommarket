@@ -38,6 +38,13 @@ describe("staging administrator access", () => {
       role: "USER", email: "other@example.com", verifiedAuthEmail: "other@example.com",
     }, stagingEnv)).toBe(false);
   });
+  it("admits the dedicated onboarding test dealer only on staging", () => {
+    const dealer = { role: "DEALER", email: "dealer-onboarding-test@example.com", verifiedAuthEmail: "dealer-onboarding-test@example.com" };
+    expect(hasStagingAccess(dealer, stagingEnv)).toBe(true);
+    expect(hasStagingAccess({ ...dealer, role: "USER" }, stagingEnv)).toBe(false);
+    expect(hasStagingAccess({ ...dealer, verifiedAuthEmail: null }, stagingEnv)).toBe(false);
+    expect(hasStagingAccess(dealer, { ...stagingEnv, VERCEL_ENV: "production" })).toBe(false);
+  });
   it("requires verified auth email and a matching active database account", () => {
     expect(hasStagingAccess({ role: "USER", email: "mattduff36@gmail.com" }, stagingEnv)).toBe(false);
     expect(hasStagingAccess({

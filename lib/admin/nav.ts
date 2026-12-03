@@ -13,7 +13,6 @@ export type AdminNavIcon =
   | "monitoring"
   | "pages"
   | "payments"
-  | "preview-packs"
   | "regions"
   | "reports"
   | "revenue"
@@ -35,7 +34,6 @@ export const ADMIN_NAV: AdminNavItem[] = [
   { label: "Users", href: "/admin/users", icon: "users", group: "core" },
   { label: "Dealers", href: "/admin/dealers", icon: "dealers", group: "core" },
   { label: "Dealer onboarding", href: "/admin/dealer-onboarding", icon: "dealer-onboarding", group: "core" },
-  { label: "Preview packs", href: "/admin/preview-packs", icon: "preview-packs", group: "core" },
   { label: "Listings", href: "/admin/listings", icon: "listings", group: "core" },
   { label: "Trade Exchange", href: "/admin/trade", icon: "listings", group: "core" },
   { label: "Categories", href: "/admin/categories", icon: "categories", group: "core" },

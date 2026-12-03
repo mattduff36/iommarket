@@ -26,6 +26,8 @@ const relaySchema = z.object({
     package: nullableText,
     description: nullableText,
     reason: nullableText,
+    signup_id: z.string().min(1).max(255).optional(),
+    subscription: z.object({ amount: z.number().nullable(), next_billing_date: nullableText }).strict().optional(),
   }).strict(),
 }).strict();
 

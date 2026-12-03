@@ -45,6 +45,7 @@ export function escapeHtml(value: string): string {
 
 export async function sendResendEmail(input: {
   to: string | string[];
+  accountSecurity?: boolean;
   subject: string;
   text: string;
   html?: string;
@@ -57,13 +58,21 @@ export async function sendResendEmail(input: {
     payload: {
       to: input.to,
       subject: input.subject,
-      text: input.text,
-      html: input.html,
+      text: input.accountSecurity ? undefined : input.text,
+      html: input.accountSecurity ? undefined : input.html,
       replyTo: input.replyTo,
       idempotencyKey: input.idempotencyKey,
     },
   });
-  if (captured) return;
+  if (captured) {
+    const {isStagingDeployment} = await import("@/lib/deployment/environment");
+    if (!isStagingDeployment()) return;
+    const {sendStagingEmail} = await import("@/lib/email/staging-delivery");
+    const owner = input.accountSecurity ? (typeof input.to === "string" ? input.to : "").trim() : undefined;
+    if (owner !== undefined && (!owner || isSyntheticEmailRecipient(owner))) throw new Error("A deliverable account email is required.");
+    await sendStagingEmail(input, owner, input.idempotencyKey, captured.id);
+    return;
+  }
 
   const resend = getResendClient();
   if (!resend) return;

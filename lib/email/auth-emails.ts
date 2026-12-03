@@ -88,6 +88,7 @@ export function buildInviteEmail(input: { verifyUrl: string }) {
 
 async function deliver(to: string, email: { subject: string; text: string; html: string }) {
   await sendResendEmail({
+    accountSecurity: true,
     to,
     subject: email.subject,
     text: email.text,

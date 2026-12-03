@@ -11,6 +11,7 @@ const {
   revalidatePathMock,
   paymentFindUnique,
   chargeFindFirst,
+  offerFindFirst, liveOnboarding,
 } = vi.hoisted(() => ({
   cookiesMock: vi.fn(),
   getCurrentUserMock: vi.fn(),
@@ -22,9 +23,11 @@ const {
   revalidatePathMock: vi.fn(),
   paymentFindUnique: vi.fn(),
   chargeFindFirst: vi.fn(),
+  offerFindFirst: vi.fn(), liveOnboarding: vi.fn(),
 }));
 
 vi.mock("next/headers", () => ({ cookies: cookiesMock }));
+vi.mock("@/lib/dealers/billing/ripple-links", () => ({ isLiveDealerOnboardingEnabled: liveOnboarding }));
 vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
 vi.mock("@/lib/auth", () => ({ getCurrentUser: getCurrentUserMock }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -44,6 +47,7 @@ vi.mock("@/lib/rate-limit", () => ({
 vi.mock("@/lib/db", () => ({
   db: {
     payment: { findUnique: (...args: unknown[]) => paymentFindUnique(...args) },
+    dealerBillingOffer: { findFirst: offerFindFirst },
     subscriptionCharge: { findFirst: (...args: unknown[]) => chargeFindFirst(...args) },
   },
 }));
@@ -87,6 +91,30 @@ describe("confirmHostedListingPayment", () => {
   it("rejects malformed job references before reading context or doing work", async () => {
     expect(await confirmHostedListingPayment("12x")).toEqual({ status: "review" });
     expect(cookiesMock).not.toHaveBeenCalled();
+    expect(reconcileMock).not.toHaveBeenCalled();
+  });
+
+  it("uses only verified signup state for a dated dealer offer and never reconciles its return as a payment", async () => {
+    const offerContext = { ...context, kind: "dealer_subscription", offerId: "offer-1", dealerId: "dealer-1", productCode: "8181FAC1359E413E" };
+    decodeContextMock.mockReturnValue(offerContext);
+    liveOnboarding.mockReturnValue(false);
+    expect(await readHostedCheckoutLink()).toEqual({ status: "review" });
+    expect(offerFindFirst).not.toHaveBeenCalled();
+    liveOnboarding.mockReturnValue(true);
+    for (const row of [{ status: "ARRANGED", rippleSignupId: null }, { status: "INVITED", rippleSignupId: "id" }]) {
+      offerFindFirst.mockResolvedValue(row);
+      expect(await readHostedCheckoutLink()).toMatchObject({ status: "waiting" });
+    }
+    offerFindFirst.mockResolvedValue({ status: "ARRANGED", rippleSignupId: "signup" });
+    expect(await readHostedCheckoutLink()).toEqual({ status: "confirmed", context: "subscription", offerId: "offer-1" });
+    expect(offerFindFirst).toHaveBeenCalledWith({
+      where: { id: "offer-1", dealerId: "dealer-1", dealer: { userId: context.userId },
+        rippleMerchantReference: context.merchantReference, rippleLinkCode: offerContext.productCode },
+      select: { status: true, rippleSignupId: true },
+    });
+    offerFindFirst.mockResolvedValue(null);
+    expect(await readHostedCheckoutLink()).toEqual({ status: "review" });
+    expect(await confirmHostedListingPayment(longPaymentJobRef)).toEqual({ status: "review" });
     expect(reconcileMock).not.toHaveBeenCalled();
   });
 

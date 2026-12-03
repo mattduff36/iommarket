@@ -1,3 +1,4 @@
+import { billingCampaignAvailable, isBillingCampaign } from "@/lib/dealers/billing/campaign";
 import type { Prisma } from "@prisma/client";
 import { recordAcceptance } from "@/lib/policy/acceptance";
 import { planPromotionGrant, type PromotionGrantSnapshot } from "@/lib/dealers/onboarding/grant-plan";
@@ -26,10 +27,12 @@ export async function commitOnboardingClaim(
 ) {
   const invite = await tx.dealerOnboardingInvite.findUnique({
     where: { id: input.inviteId },
+    include:{campaign:{select:{key:true}}},
   });
   if (!invite || invite.tokenHash !== input.tokenHash) {
     throw new OnboardingClaimError("This invitation link is no longer valid.");
   }
+  if (!billingCampaignAvailable(invite.campaign?.key)) throw new OnboardingClaimError("This billing invitation is currently unavailable.");
   if (invite.recipientEmailNorm !== input.recipientEmailNorm) {
     throw new OnboardingClaimError("This invitation link is no longer valid.");
   }
@@ -141,7 +144,13 @@ export async function commitOnboardingClaim(
     throw new OnboardingClaimError("That email address is already used by another account.");
   }
 
-  const grant = planPromotionGrant({
+  const billing = isBillingCampaign(invite.campaign?.key) ? await tx.dealerBillingOffer.findUnique({where:{claimId:invite.id}}) : null;
+  if (isBillingCampaign(invite.campaign?.key) && !billing) throw new OnboardingClaimError("This billing invitation is unavailable.");
+  if(billing && (billing.status !== "INVITED" || billing.expiresAt <= input.now)) throw new OnboardingClaimError("This billing invitation has expired or was withdrawn.");
+  if (billing && (billing.dealerId !== dealer.id || dealer.subscriptions.some(s =>
+    s.source === "PAYMENT" && s.status === "ACTIVE" && s.currentPeriodEnd && s.currentPeriodEnd > input.now
+  ))) throw new OnboardingClaimError("This dealer account no longer qualifies for the offer.");
+  const grant = billing ? {kind:"billing" as const,subscriptionId:null,startsAt:input.now,endsAt:billing.fixedEnd} : planPromotionGrant({
     subscriptions: dealer.subscriptions as PromotionGrantSnapshot[],
     now: input.now,
     campaignId: invite.campaignId,
@@ -196,7 +205,7 @@ export async function commitOnboardingClaim(
 
   await tx.dealerProfile.update({
     where: { id: dealer.id },
-    data: { tier: "PRO" },
+    data: { tier: billing ? invite.campaignTier : "PRO" },
   });
 
   if (grant.kind === "create") {
@@ -261,8 +270,8 @@ export async function commitOnboardingClaim(
         grantAction: grant.kind,
         grantSubscriptionId: grant.kind === "create" ? null : grant.subscriptionId,
         grantStartsAt: grant.startsAt.toISOString(),
-        grantEndsAt: grant.endsAt.toISOString(),
-        preservedExistingGrant: grant.kind !== "create",
+        grantEndsAt: grant.endsAt?.toISOString() ?? null,
+        preservedExistingGrant: grant.kind === "preserve" || grant.kind === "reconcile",
       },
     },
   });

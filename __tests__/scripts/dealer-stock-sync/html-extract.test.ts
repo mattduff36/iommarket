@@ -106,6 +106,15 @@ describe("Autoweb HTML extract", () => {
 });
 
 describe("named HTML extractors", () => {
+  it("reads Manx stock card pricing and ignores unrelated sold navigation", () => {
+    const card = '<div class="vehicle" data-finance="{&quot;Price&quot;:23595,&quot;Type&quot;:&quot;Van&quot;,&quot;VRM&quot;:&quot;TBC&quot;}">' +
+      '<a href="/vehicle/volkswagen-caddy"><div id="makemodel"><h3>Volkswagen Caddy</h3></div></a>' +
+      "<div class='price '><text>&pound;</text>23,595</div></div><footer>Sold vehicles | POA</footer>";
+    const parse = (html: string) => extractManxVehicleCards(html, "https://www.manxcarstore.com")[0];
+    expect(parse(card)).toMatchObject({ price: 23595, isPoa: false, availability: "available", vehicleType: "Van", registration: null });
+    expect(parse(card.replace("<text>&pound;</text>23,595", "Reserved"))).toMatchObject({ availability: "reserved" });
+  });
+
   it("splits year/make/model including two-word makes", () => {
     expect(parseYearMakeModel("2022 Land Rover Defender 110")).toMatchObject({
       year: 2022,

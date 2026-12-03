@@ -3,6 +3,9 @@ import type { ReactNode } from "react";
 import { CircleSlash2, Clock3, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { cookies } from "next/headers";
+import { decodeHostedReturnContext, HOSTED_RETURN_COOKIE } from "@/lib/payments/hosted-return-context";
+import { DealerOnboardingReturn } from "./dealer-onboarding-return";
 
 const outcomes = {
   success: {
@@ -26,7 +29,11 @@ const outcomes = {
 } as const;
 
 // Browser return data is not proof of payment; confirmation is server-verified.
-export function HostedPaymentReturn({ outcome, children }: { outcome: keyof typeof outcomes; children?: ReactNode }) {
+export async function HostedPaymentReturn({ outcome, children }: { outcome: keyof typeof outcomes; children?: ReactNode }) {
+  const context = decodeHostedReturnContext((await cookies()).get(HOSTED_RETURN_COOKIE)?.value);
+  if (context?.kind === "dealer_subscription" && context.offerId) {
+    return <DealerOnboardingReturn key={context.offerId} outcome={outcome} offerId={context.offerId} />;
+  }
   const { title, message, detail, Icon } = outcomes[outcome];
 
   return (

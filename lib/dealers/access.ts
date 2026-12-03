@@ -9,7 +9,6 @@ import {
 import {
   canExposePreviewPacksToViewer,
   isPreviewPackDealer,
-  previewPackDealerMatchWhere,
   previewSystemUserMatchWhere,
 } from "@/lib/preview-packs/frontend-visibility";
 
@@ -54,25 +53,13 @@ export function getAdminDealerWhere(): Prisma.DealerProfileWhereInput {
   };
 }
 
-export function getEnabledPreviewDealerWhere(): Prisma.DealerProfileWhereInput {
-  return {
-    isAdminPreview: true,
-    previewPack: { enabled: true },
-  };
-}
-
 export function getMarketplaceDealerWhere(
-  viewer?: { role: string } | null,
+  _viewer?: { role: string } | null,
   now = new Date(),
   sampleVisibility: SampleVisibility = DEFAULT_SAMPLE_VISIBILITY,
   env: NodeJS.ProcessEnv = process.env,
 ): Prisma.DealerProfileWhereInput {
-  const publicWhere = getPublicDealerWhere(now, sampleVisibility, env);
-  if (!canExposePreviewPacksToViewer({ viewer, env })) return publicWhere;
-  const visible = { OR: [publicWhere, previewPackDealerMatchWhere()] };
-  return sampleVisibility.archivedDealerIds?.length
-    ? { AND: [visible, { id: { notIn: sampleVisibility.archivedDealerIds } }] }
-    : visible;
+  return getPublicDealerWhere(now, sampleVisibility, env);
 }
 
 export async function getMarketplaceDealerWhereWithSettings(

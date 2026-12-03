@@ -62,6 +62,7 @@ export function CookieBanner() {
 
   return (
     <div
+      data-billing-system-control=""
       className="fixed left-4 right-4 z-50 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-surface px-4 py-3 shadow-high sm:left-1/2 sm:right-auto sm:w-[min(42rem,calc(100vw-2rem))] sm:-translate-x-1/2"
       style={{ bottom: "calc(env(safe-area-inset-bottom) + 0.75rem)" }}
     >
@@ -119,6 +120,7 @@ export function CookiePreferencesButton({
 }) {
   return (
     <button
+      data-billing-system-control=""
       type="button"
       className={className}
       onClick={() => {

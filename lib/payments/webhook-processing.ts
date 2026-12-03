@@ -1,3 +1,4 @@
+import { handleDatedRippleEvent } from "@/lib/payments/dated-onboarding-webhook";
 import { captureBusinessEvent } from "@/lib/monitoring";
 import type { NormalizedProviderWebhookEvent } from "@/lib/payments/provider-types";
 import { resolveRippleProduct } from "@/lib/payments/ripple-mapping";
@@ -43,6 +44,7 @@ export async function processProviderWebhookEvent(
       ...(event.metadata.dealerId ? [{ table: "DealerProfile", rowKey: event.metadata.dealerId }] : []),
     ],
   });
+  if (await handleDatedRippleEvent(event)) return;
   switch (event.type) {
     case "payment.received":
       if (isDealerEvent(event)) {

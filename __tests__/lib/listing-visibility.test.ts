@@ -73,7 +73,7 @@ describe("listing visibility ALR-VIS-001", () => {
     ).toBe(false);
   });
 
-  it("shows preview listings only to verified staging admins, including disabled packs", () => {
+  it("hides archived preview listings from all staging viewers", () => {
     expect(
       canViewListing({
         status: "ADMIN_PREVIEW",
@@ -113,7 +113,7 @@ describe("listing visibility ALR-VIS-001", () => {
         previewPackEnabled: false,
         env: verifiedStagingEnv,
       }),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       canViewListing({
         status: "LIVE",
@@ -124,7 +124,7 @@ describe("listing visibility ALR-VIS-001", () => {
         viewer: { id: "admin", role: "ADMIN" },
         env: verifiedStagingEnv,
       }),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("lets owners and admins inspect moderated listings ALR-VIS-002", () => {

@@ -66,4 +66,14 @@ describe("CheckoutStatusActions handoff", () => {
 
     expect(window.localStorage.getItem("iomarket-payment-return-ack")).toBe(event.id);
   });
+
+  it("leaves a dealer signup acknowledgement to the waiting dealer tab", async () => {
+    render(<CheckoutStatusActions listingId="listing-1" flow="private" viewState="paid" isAwaitingPayment={false} />);
+    const event = createPaymentReturnEvent({ status: "success", context: "subscription", offerId: "other-offer" });
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "iomarket-payment-return", newValue: JSON.stringify(event) }));
+    });
+    expect(readLinkMock).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem("iomarket-payment-return-ack")).toBeNull();
+  });
 });

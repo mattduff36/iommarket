@@ -7,7 +7,7 @@ import {
   type SubscriptionCoverageAmbiguity,
 } from "@/lib/payments/subscription-coverage";
 import {
-  getDealerTierFromRippleProduct,
+  getDealerTierFromProviderPlanId,
   resolveRippleProduct,
 } from "@/lib/payments/ripple-mapping";
 import type { DealerTier } from "@prisma/client";
@@ -60,12 +60,7 @@ export async function recomputeDealerTier(
   const entitledTiers = subscriptions
     .filter((subscription) => isPaidSubscriptionEntitled(subscription, now))
     .map((subscription) =>
-      getDealerTierFromRippleProduct(
-        resolveRippleProduct({
-          linkCode: subscription.providerPlanId,
-          packageName: subscription.providerPlanId,
-        }),
-      ),
+      getDealerTierFromProviderPlanId(subscription.providerPlanId),
     )
     .filter((tier): tier is DealerTier => Boolean(tier));
 

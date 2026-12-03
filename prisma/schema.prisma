@@ -154,6 +154,8 @@ model DealerProfile {
 
   user                    User                          @relation(fields: [userId], references: [id], onDelete: Cascade)
   listings                Listing[]
+  billingContact          DealerBillingContact?
+  billingOffers           DealerBillingOffer[]
   subscriptions           Subscription[]
   paymentCheckoutAttempts PaymentCheckoutAttempt[]
   reviews                 DealerReview[]
@@ -1030,6 +1032,8 @@ model ProviderPaymentClaim {
   attemptId            String?
   paymentId            String?                    @unique
   subscriptionChargeId String?                    @unique
+  onboardingSetupOfferId String? @unique
+  onboardingSetupOffer DealerBillingOffer? @relation(fields: [onboardingSetupOfferId], references: [id], onDelete: Restrict)
   source               ProviderPaymentClaimSource
   claimedAt            DateTime                   @default(now())
 
@@ -2683,4 +2687,40 @@ model StockReviewDraftReceipt {
   @@unique([reportId, actionKey])
   @@index([listingId, revisionId])
   @@index([dealerId, sourceIdentityKey])
+}
+model DealerBillingContact {
+  dealerId String @id
+  email String
+  dealer DealerProfile @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+}
+
+model DealerBillingOffer {
+  id String @id @default(cuid())
+  dealerId String
+  dealer DealerProfile @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  contact String
+  status String
+  terms Json
+  mode String
+  fixedEnd DateTime?
+  expiresAt DateTime
+  firstDue DateTime?
+  nextDue DateTime?
+  acceptedAt DateTime?
+  paidCount Int @default(0)
+  history Json
+  createdBy String
+  rippleLinkCode String?
+  rippleMerchantReference String? @unique
+  rippleCheckoutStartedAt DateTime?
+  rippleSignupId String? @unique
+  rippleLastEventAt DateTime?
+  rippleLastEventType String?
+  setupPaymentClaim ProviderPaymentClaim?
+  @@index([rippleLinkCode])
+  claimId String? @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([dealerId, createdAt])
+  @@index([status, nextDue])
 }

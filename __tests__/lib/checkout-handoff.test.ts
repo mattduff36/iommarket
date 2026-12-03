@@ -61,4 +61,13 @@ describe("checkout handoff contract", () => {
     acknowledgeCheckoutHandoff("not-an-event");
     expect(window.localStorage.getItem("iomarket-payment-return-ack")).toBeNull();
   });
+
+  it("only lets the waiting Showroom acknowledge its own verified onboarding return", () => {
+    const event = createPaymentReturnEvent({ status: "success", context: "subscription", offerId: "offer-1" });
+    const link = { status: "confirmed", context: "subscription", offerId: "offer-1" } as const;
+    expect(shouldAcknowledgeCheckoutHandoff({ event, link })).toBe(false);
+    expect(shouldAcknowledgeCheckoutHandoff({ event, link, expectedOfferId: "offer-2" })).toBe(false);
+    expect(shouldAcknowledgeCheckoutHandoff({ event, link: { ...link, offerId: undefined }, expectedOfferId: "offer-1" })).toBe(false);
+    expect(shouldAcknowledgeCheckoutHandoff({ event, link, expectedOfferId: "offer-1" })).toBe(true);
+  });
 });

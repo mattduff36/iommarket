@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const actor = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth", () => ({ requireRole: actor }));
 const create = vi.hoisted(() => vi.fn());
 const findIssue = vi.hoisted(() => vi.fn());
 const findEvent = vi.hoisted(() => vi.fn());
@@ -102,6 +104,7 @@ const email = {
 };
 
 beforeEach(() => {
+  actor.mockReset().mockResolvedValue({ email:"admin@mpdee.co.uk" });
   create.mockReset().mockResolvedValue({ id: "audit123" });
   findIssue.mockReset().mockResolvedValue(null);
   findEvent.mockReset().mockResolvedValue(null);
@@ -119,29 +122,43 @@ afterEach(() => {
 });
 
 describe("staging test communications", () => {
-  it("captures both email entry points on verified staging without creating Resend", async () => {
+  it("routes business mail only to the admin performing each action", async () => {
     applyEnv(verified);
     await sendResendEmail({ ...email, to: ["sync@example.invalid", email.to] });
+    actor.mockResolvedValue({email:"d.p.marshall@hotmail.co.uk"});
     const strict = await sendStrictResendEmail({ ...email, to: "sync@example.invalid" });
 
-    expect(strict).toEqual({ id: "sim_audit123" });
+    expect(strict).toEqual({ id: "provider_1" });
     expect(create).toHaveBeenCalledTimes(2);
     expect(create.mock.calls[0][0].data).toMatchObject({
       adminId: "staging-test",
       action: "EMAIL",
       entityType: "StagingTestEffect",
     });
-    expect(constructed).not.toHaveBeenCalled();
-    expect(send).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls.map(([message])=>message.to)).toEqual(["admin@mpdee.co.uk","d.p.marshall@hotmail.co.uk"]);
     expect(effects).not.toHaveBeenCalled();
   });
 
+  it("delivers approved test account mail directly, including without an admin session", async () => {
+    applyEnv(verified);
+    actor.mockRejectedValue(new Error("No admin"));
+    await sendStrictResendEmail({ ...email, to: "MattDuff36@gmail.com" });
+    await sendResendEmail({ ...email, to: "matt.mpdee@gmail.com" });
+    expect(send.mock.calls.map(([message]) => message.to)).toEqual(["mattduff36@gmail.com", "matt.mpdee@gmail.com"]);
+    await sendResendEmail({ ...email, to: ["mattduff36@gmail.com", "dealer@example.org"] });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps business mail captured without an admin session",async()=>{applyEnv(verified);actor.mockRejectedValue(new Error("No admin"));expect(await sendStrictResendEmail(email)).toEqual({id:"sim_audit123"});expect(send).not.toHaveBeenCalled();});
+
   it("captures when Resend is not configured and does not fall through", async () => {
     applyEnv({ ...verified, RESEND_API_KEY: undefined });
-    const result = await sendStrictResendEmail(email);
-    expect(result.id).toBe("sim_audit123");
+    await expect(sendStrictResendEmail(email)).rejects.toThrow(/not configured/);
     expect(constructed).not.toHaveBeenCalled();
   });
+
+  it("sends security messages only to their owner",async()=>{applyEnv(verified);await sendResendEmail({...email,accountSecurity:true});expect(send).toHaveBeenCalledWith(expect.objectContaining({to:email.to}),undefined);});
 
   it("propagates capture failures without calling the provider", async () => {
     applyEnv(verified);

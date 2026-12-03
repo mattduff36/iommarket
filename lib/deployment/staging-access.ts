@@ -9,6 +9,8 @@ import {
 import { isOnboardingSessionStale, readOnboardingSessionInvalidBefore } from "@/lib/dealers/onboarding/session-cutoff";
 import { createStagingRateLimitProof, STAGING_RATE_LIMIT_HEADER } from "@/lib/deployment/staging-rate-limit";
 
+import { canUseStagingDealerInvitation } from "./staging-dealer-invitation";
+
 function stagingAccessLocation(request: NextRequest): URL {
   const location = new URL("/staging-access", request.url);
   const next = getSafeNextPath(`${request.nextUrl.pathname}${request.nextUrl.search}`);
@@ -67,6 +69,7 @@ export async function stagingAccessResponse(request: NextRequest): Promise<NextR
       response.cookies.getAll().forEach(cookie => admitted.cookies.set(cookie));
       return privateResponse(admitted);
     }
+    if (!stale && await canUseStagingDealerInvitation(request, user?.id)) return privateResponse(response);
     const denied = path.startsWith("/api/") || action || !["GET", "HEAD"].includes(request.method)
       ? NextResponse.json({ error: "Administrator or approved test-account sign-in required." }, { status: user ? 403 : 401 })
       : NextResponse.redirect(stagingAccessLocation(request));

@@ -3,12 +3,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { mockDb, recoveryMock, writeCookieMock } = vi.hoisted(() => ({
   mockDb: {
     dealerOnboardingInvite: { findUnique: vi.fn(), updateMany: vi.fn() },
+    dealerBillingOffer: { count: vi.fn() },
   },
   recoveryMock: vi.fn(),
   writeCookieMock: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({ db: mockDb }));
+vi.mock("@/lib/deployment/environment", async (original) => ({
+  ...await original<typeof import("@/lib/deployment/environment")>(),
+  isStagingOnlyFeatureEnabled: () => true,
+}));
 vi.mock("@/lib/dealers/onboarding/auth-admin", () => ({
   generateDealerRecoveryLink: (...args: unknown[]) => recoveryMock(...args),
   invalidateDealerAuthSessions: vi.fn(),
@@ -70,11 +75,26 @@ describe("beginDealerOnboardingClaim", () => {
     );
   });
 
+  it("refuses a production claim copied into staging before starting account recovery",async () => {
+    mockDb.dealerOnboardingInvite.findUnique.mockResolvedValue({...invite,campaign:{key:"live-dealer-billing-offers"}});
+    await expect(beginDealerOnboardingClaim({token})).resolves.toMatchObject({error:"This billing invitation is currently unavailable."});
+    expect(recoveryMock).not.toHaveBeenCalled();
+    expect(writeCookieMock).not.toHaveBeenCalled();
+  });
+
   it("returns the invalid-link error when the token was never stored", async () => {
     mockDb.dealerOnboardingInvite.findUnique.mockResolvedValue(null);
     await expect(beginDealerOnboardingClaim({ token })).resolves.toEqual({
       error: "This invitation link is not valid.",
     });
+    expect(recoveryMock).not.toHaveBeenCalled();
+    expect(writeCookieMock).not.toHaveBeenCalled();
+  });
+
+  it("resumes ordinary billing sign-in without reissuing recovery credentials for a completed claim", async () => {
+    mockDb.dealerOnboardingInvite.findUnique.mockResolvedValue({ ...invite, campaign:{key:"staging-billing-offers"},status: "COMPLETED" });
+    mockDb.dealerBillingOffer.count.mockResolvedValue(1);
+    await expect(beginDealerOnboardingClaim({ token })).resolves.toEqual({ resumeBilling: true });
     expect(recoveryMock).not.toHaveBeenCalled();
     expect(writeCookieMock).not.toHaveBeenCalled();
   });

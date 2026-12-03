@@ -11,6 +11,7 @@ const paymentReturnEventSchema = z
     status: z.enum(["success", "cancel", "failed"]),
     context: z.enum(["listing", "featured", "subscription"]),
     listingId: z.string().min(1).max(100).optional(),
+    offerId: z.string().min(1).max(100).optional(),
     sampleCheckoutId: z.string().regex(/^[a-z0-9]{20,32}$/i).optional(),
     at: z.number().int().positive(),
   })
@@ -24,12 +25,14 @@ export type HostedCheckoutLink = {
   status: "confirmed" | "waiting" | "review" | "sign-in" | "failed";
   context?: PaymentReturnContext;
   listingId?: string;
+  offerId?: string;
 };
 
 export function createPaymentReturnEvent(input: {
   status: PaymentReturnStatus;
   context: PaymentReturnContext;
   listingId?: string;
+  offerId?: string;
   sampleCheckoutId?: string;
   at?: number;
   id?: string;
@@ -40,6 +43,7 @@ export function createPaymentReturnEvent(input: {
     context: input.context,
     at: input.at ?? Date.now(),
     ...(input.listingId ? { listingId: input.listingId } : {}),
+    ...(input.offerId ? { offerId: input.offerId } : {}),
     ...(input.sampleCheckoutId ? { sampleCheckoutId: input.sampleCheckoutId } : {}),
   });
 }
@@ -61,16 +65,22 @@ export function isMatchingConfirmedLink(
   if (event.status !== "success" || link.status !== "confirmed" || link.context !== event.context) {
     return false;
   }
+  if (event.offerId || link.offerId) return event.context === "subscription" && event.offerId === link.offerId;
   if (event.context === "subscription") return true;
   return Boolean(event.listingId) && event.listingId === link.listingId;
 }
 
 export function shouldAcknowledgeCheckoutHandoff(input: {
   event: PaymentReturnEvent;
+  expectedOfferId?: string;
   sampleStatus?: string | null;
   link?: HostedCheckoutLink | null;
 }) {
   if (input.event.status !== "success") return false;
+  if (input.event.offerId || input.expectedOfferId) {
+    return Boolean(input.link && input.event.offerId === input.expectedOfferId &&
+      isMatchingConfirmedLink(input.event, input.link));
+  }
   if (input.event.sampleCheckoutId) return input.sampleStatus === "SUCCEEDED";
   if (!input.link) return false;
   return isMatchingConfirmedLink(input.event, input.link);

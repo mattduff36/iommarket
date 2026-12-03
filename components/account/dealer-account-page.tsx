@@ -1,3 +1,4 @@
+import { BillingContinuation } from "@/components/account/billing-continuation";
 import { ListingTableTitle } from "@/components/account/listing-table-title";
 import { AdminColumnMenu, AdminColumnVisibility } from "@/components/admin/admin-column-visibility";
 import { AdminTable, adminNumericCellClass } from "@/components/admin/admin-table";
@@ -7,7 +8,7 @@ import Link from "@/components/navigation/link";
 import { redirect } from "next/navigation";
 import { Star } from "lucide-react";
 import { AccountListingActions } from "@/components/account/account-listing-actions";
-import { DealerTradeExchangeCard, type TradeDashboardActor } from "@/components/account/dealer-trade-summary";
+import { AdminDashboardOverview } from "@/components/admin/admin-dashboard-overview";
 import { CancellationRequestCard } from "@/app/(public)/dealer/dashboard/cancellation-request-card";
 import { DealerCorrespondenceSettingsCard } from "@/app/(public)/dealer/dashboard/dealer-correspondence-settings";
 import { DealerReviewResponseManager } from "@/app/(public)/dealer/dashboard/dealer-review-response-manager";
@@ -35,9 +36,6 @@ import {
   parseSellerListingSort,
   type SellerListingSort,
 } from "@/lib/search/search-order";
-import { isTradeExchangeEnabled } from "@/lib/trade-exchange/flag";
-import { tradeStockSummary } from "@/lib/trade-exchange/maintenance";
-import { loadTradeSession } from "@/lib/trade-exchange/session";
 
 export type DealerAccountSection = "overview" | "listings" | "reviews" | "email" | "subscription";
 
@@ -278,17 +276,6 @@ function EntitlementSummary({
   );
 }
 
-async function loadTradeCard(): Promise<{
-  actor: TradeDashboardActor;
-  summary: { live: number; drafts: number; enquiries: number; stale: number } | null;
-} | null> {
-  if (!isTradeExchangeEnabled()) return null;
-  const tradeActor = (await loadTradeSession()).actor;
-  if (tradeActor.kind !== "member" && tradeActor.kind !== "applicant") return null;
-  const summary = tradeActor.kind === "member" ? await tradeStockSummary(tradeActor.dealerId) : null;
-  return { actor: tradeActor, summary };
-}
-
 async function OverviewSection({
   user,
 }: {
@@ -296,7 +283,7 @@ async function OverviewSection({
 }) {
   await expireStaleLiveListings();
   const dealerId = user.dealerProfile.id;
-  const [counts, recent, reviewStats, entitlement, trade] = await Promise.all([
+  const [counts, recent, reviewStats, entitlement] = await Promise.all([
     loadStatusCounts(dealerId),
     db.listing.findMany({
       where: { dealerId, ownerArchivedAt: null, stockReviewHeld: false },
@@ -319,7 +306,6 @@ async function OverviewSection({
       _count: { _all: true },
     }),
     getCurrentDealerEntitlement(user),
-    loadTradeCard(),
   ]);
   const profileFields = [
     user.dealerProfile.name,
@@ -344,8 +330,16 @@ async function OverviewSection({
         actionHref="/sell/dealer"
         actionLabel="New listing"
       />
-      {trade ? <DealerTradeExchangeCard actor={trade.actor} summary={trade.summary} /> : null}
-      <InventoryStats counts={counts} visibleCount={totalListings} />
+      <AdminDashboardOverview trade={
+        <div className="space-y-3 p-3">
+          <Badge variant="warning">Coming soon</Badge>
+          <p className="max-w-prose text-sm leading-6 text-text-secondary">
+            Trade Exchange will give approved dealers a private place to buy and sell part-exchange and clearance vehicles. Only approved dealers will see these listings.
+          </p>
+        </div>
+      }>
+        <InventoryStats counts={counts} visibleCount={totalListings} />
+      </AdminDashboardOverview>
       <EntitlementSummary
         entitlement={entitlement}
         tierLabel={DEALER_TIER_LABELS[listingTier]}
@@ -758,9 +752,9 @@ export async function DealerAccountPage({
   const user = await requireDealerAccount(route);
   if (redirectTo) redirect(redirectTo);
 
-  if (section === "overview") return OverviewSection({ user });
+  if (section === "overview") return <>{await BillingContinuation({dealerId:user.dealerProfile!.id})}{await OverviewSection({ user })}</>;
   if (section === "listings") return ListingsSection({ user, searchParams });
   if (section === "reviews") return ReviewsSection({ user });
   if (section === "email") return EmailSection({ user });
-  return SubscriptionSection({ user });
+  return <>{await BillingContinuation({dealerId:user.dealerProfile!.id})}{await SubscriptionSection({ user })}</>;
 }
