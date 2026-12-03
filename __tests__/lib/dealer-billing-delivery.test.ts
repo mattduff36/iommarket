@@ -51,6 +51,12 @@ describe("billing correspondence", () => {
     });
     expect(stagingSend).not.toHaveBeenCalled();
   });
+  it("delivers only for the enabled pilot while the general rollout is paused", async () => {
+    live.mockImplementation((_env, id) => id === "pilot");
+    await deliverBillingEmail("dealer@example.org", mail, undefined, "pilot");
+    await expect(deliverBillingEmail("other@example.org", mail, undefined, "other")).rejects.toThrow();
+    expect(realSend).toHaveBeenCalledTimes(1);
+  });
   it("uses the staging transport exclusively on staging", async () => {
     staging.mockReturnValue(true);
     await deliverBillingEmail("dealer@example.org", mail);
