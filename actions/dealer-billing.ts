@@ -328,7 +328,6 @@ export async function dealerBilling(
 }
 
 export async function readDealerCheckoutStatus(offerId: string) {
-  if (!dealerBillingAvailable()) return "changed";
   let user;
   try {
     user = await requireRole("DEALER");
@@ -336,13 +335,13 @@ export async function readDealerCheckoutStatus(offerId: string) {
     if (error instanceof AuthenticationRequiredError) return "sign-in";
     throw error;
   }
-  if (user.role !== "DEALER" || !user.dealerProfile) return "changed";
+  if (user.role !== "DEALER" || !user.dealerProfile || !dealerBillingAvailable(user.dealerProfile.id)) return "changed";
   const offer = await db.dealerBillingOffer.findFirst({
     where: { dealerId: user.dealerProfile.id },
     orderBy: { createdAt: "desc" },
     select: { id: true, status: true, expiresAt: true, fixedEnd: true, mode: true, rippleSignupId: true, rippleLinkCode: true },
   });
-  if (offer?.id !== offerId || Boolean(offer.rippleLinkCode) !== isLiveDealerOnboardingEnabled()) return "changed";
+  if (offer?.id !== offerId || Boolean(offer.rippleLinkCode) !== isLiveDealerOnboardingEnabled(process.env, user.dealerProfile.id)) return "changed";
   if (offer.status === "ARRANGED" || offer.status === "ACTIVE") return (!offer.rippleLinkCode || offer.rippleSignupId) ? "complete" : "changed";
   const now = new Date();
   if (offer.status !== "INVITED" || offer.expiresAt <= now ||

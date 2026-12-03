@@ -35,11 +35,11 @@ export default async function BillingOfferPage({
 }: {
   searchParams: Promise<{ checkout?: string; resume?: string; issue?: string }>;
 }) {
-  if (!dealerBillingAvailable()) notFound();
-  const live = isLiveDealerOnboardingEnabled();
   const user = await requireAcceptedUser("/dealer/billing-offer");
   if (user.role !== "DEALER" || !user.dealerProfile) notFound();
   const dealer = user.dealerProfile;
+  if (!dealerBillingAvailable(dealer.id)) notFound();
+  const live = isLiveDealerOnboardingEnabled(process.env, dealer.id);
   if (!live) await processBillingSchedule(dealer.id);
   const o = await currentOffer(dealer.id);
   const panel =

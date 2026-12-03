@@ -81,7 +81,7 @@ export async function readHostedCheckoutLink(): Promise<HostedCheckoutLink> {
     if (!gate.ok) return { status: gate.status };
     const context = gate.context;
     if (context.kind === "dealer_subscription" && context.offerId) {
-      if (!isLiveDealerOnboardingEnabled()) return { status: "review" };
+      if (!isLiveDealerOnboardingEnabled(process.env, context.dealerId)) return { status: "review" };
       const offer = await db.dealerBillingOffer.findFirst({
         where: { id: context.offerId, dealerId: context.dealerId, dealer: { userId: context.userId },
           rippleMerchantReference: context.merchantReference, rippleLinkCode: context.productCode },

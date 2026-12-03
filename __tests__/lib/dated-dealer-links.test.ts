@@ -14,6 +14,13 @@ describe("Dated dealer checkout configuration", () => {
       {NEXT_PUBLIC_APP_URL:"https://itrader.dev"}, {POSTGRES_URL:""}, {RIPPLE_DEALER_ONBOARDING_ENABLED:"0"}, {RIPPLE_LIVE_CHECKOUT_ENABLED:"0"}])
       expect(isLiveDealerOnboardingEnabled({...target,...override})).toBe(false);
   });
+  it("restricts a production pilot to the configured dealer", () => {
+    const env = {...target, RIPPLE_DEALER_ONBOARDING_ENABLED:"0", RIPPLE_DEALER_ONBOARDING_PILOT_ID:"dealer-one"};
+    expect(isLiveDealerOnboardingEnabled(env, "dealer-one")).toBe(true);
+    expect(isLiveDealerOnboardingEnabled(env, "another")).toBe(false);
+    expect(isLiveDealerOnboardingEnabled(env)).toBe(false);
+    expect(isLiveDealerOnboardingEnabled({...env, VERCEL_ENV:"preview"}, "dealer-one")).toBe(false);
+  });
   it("selects separate January links for each Van Mossel profile and honours the March date", () => {
     const select = (dealerSlug:string, day:string) => resolveOnboardingRippleLink({dealerSlug,terms,firstDue:new Date(day)})?.code;
     const codes = ["van-mossel-jacksons","van-mossel-motor-mall","isle-of-man-motorcycles"].map(slug => select(slug,"2027-01-02"));

@@ -28,12 +28,13 @@ export function isProductionDealerBillingTarget(env: Record<string, string | und
   });
 }
 
-export function isLiveDealerOnboardingEnabled(env: Record<string, string | undefined> = process.env) {
-  return isProductionDealerBillingTarget(env) && env.RIPPLE_LIVE_CHECKOUT_ENABLED === "1" && env.RIPPLE_DEALER_ONBOARDING_ENABLED === "1";
+export function isLiveDealerOnboardingEnabled(env: Record<string, string | undefined> = process.env, dealerId?: string) {
+  return isProductionDealerBillingTarget(env) && env.RIPPLE_LIVE_CHECKOUT_ENABLED === "1" && (env.RIPPLE_DEALER_ONBOARDING_ENABLED === "1" ||
+    Boolean(dealerId && env.RIPPLE_DEALER_ONBOARDING_PILOT_ID === dealerId));
 }
 
-export function dealerBillingAvailable() {
-  return isStagingOnlyFeatureEnabled() || isLiveDealerOnboardingEnabled();
+export function dealerBillingAvailable(dealerId?: string) {
+  return isStagingOnlyFeatureEnabled() || isLiveDealerOnboardingEnabled(process.env, dealerId);
 }
 
 export function getOnboardingRippleLink(code: string | null | undefined) {

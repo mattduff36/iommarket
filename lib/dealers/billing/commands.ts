@@ -114,9 +114,9 @@ export async function revokeClaim(tx: Tx, o: DealerBillingOffer) {
   if (!revoked.count) reject("Account activation is in progress.");
 }
 export async function issueOffer(data: FormData, adminId: string) {
-  if (!dealerBillingAvailable())
+  if (!dealerBillingAvailable(String(data.get("dealerId"))))
     reject("Dealer onboarding billing is unavailable.");
-  const live = isLiveDealerOnboardingEnabled();
+  const live = isLiveDealerOnboardingEnabled(process.env, String(data.get("dealerId")));
   const dealerId = String(data.get("dealerId")),
     now = new Date();
   const terms = termsSchema.parse(JSON.parse(String(data.get("terms"))));

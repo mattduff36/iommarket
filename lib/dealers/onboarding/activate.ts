@@ -32,7 +32,7 @@ export async function commitOnboardingClaim(
   if (!invite || invite.tokenHash !== input.tokenHash) {
     throw new OnboardingClaimError("This invitation link is no longer valid.");
   }
-  if (!billingCampaignAvailable(invite.campaign?.key)) throw new OnboardingClaimError("This billing invitation is currently unavailable.");
+  if (!billingCampaignAvailable(invite.campaign?.key, invite.dealerId)) throw new OnboardingClaimError("This billing invitation is currently unavailable.");
   if (invite.recipientEmailNorm !== input.recipientEmailNorm) {
     throw new OnboardingClaimError("This invitation link is no longer valid.");
   }

@@ -9,7 +9,7 @@ import { termsSchema } from "./types";
 export class DatedCheckoutPending extends Error {}
 
 export async function startDatedCheckout(dealerId: string, userId: string, offerId: string, confirmation: string) {
-  if (!isLiveDealerOnboardingEnabled()) throw new OfferError("Checkout is unavailable.");
+  if (!isLiveDealerOnboardingEnabled(process.env, dealerId)) throw new OfferError("Checkout is unavailable.");
   return db.$transaction(async tx => {
     const dealer = await lockDealer(tx, dealerId);
     const offer = await tx.dealerBillingOffer.findFirst({where:{dealerId}, orderBy:{createdAt:"desc"}});
