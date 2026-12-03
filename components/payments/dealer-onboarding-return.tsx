@@ -7,8 +7,9 @@ import { readHostedCheckoutLink } from "@/actions/hosted-payment-return";
 import { createPaymentReturnEvent, type HostedCheckoutLink, type PaymentReturnEvent } from "@/lib/payments/checkout-handoff";
 import { useCheckoutWindowHandoff } from "./checkout-window-handoff";
 
-export function DealerOnboardingReturn({ offerId, outcome }: {
+export function DealerOnboardingReturn({ offerId, outcome, paymentJobRef }: {
   offerId: string;
+  paymentJobRef?: string;
   outcome: "success" | "failed" | "cancelled";
 }) {
   const [attempt, retry] = useState(0);
@@ -20,7 +21,7 @@ export function DealerOnboardingReturn({ offerId, outcome }: {
     let checks = 0;
     let timer: ReturnType<typeof setTimeout>;
     async function check() {
-      const link = await readHostedCheckoutLink().catch(() => ({ status: "waiting" } as HostedCheckoutLink));
+      const link = await readHostedCheckoutLink(paymentJobRef).catch(() => ({ status: "waiting" } as HostedCheckoutLink));
       if (!active) return;
       if (link.status === "confirmed") {
         if (link.context !== "subscription" || link.offerId !== offerId) {
@@ -36,7 +37,7 @@ export function DealerOnboardingReturn({ offerId, outcome }: {
     }
     void check();
     return () => { active = false; clearTimeout(timer); };
-  }, [attempt, offerId]);
+  }, [attempt, offerId, paymentJobRef]);
 
   const confirmed = status === "confirmed";
   return <section className="mx-auto max-w-xl space-y-5 px-4 py-16">

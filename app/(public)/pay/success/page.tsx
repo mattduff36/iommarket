@@ -13,7 +13,7 @@ export default async function PaymentSuccessPage({ searchParams }: {
 }) {
   const { paymentjobref } = await searchParams;
   const valid = typeof paymentjobref === "string" && /^\d{10,30}$/.test(paymentjobref);
-  return <HostedPaymentReturn outcome="success">
+  return <HostedPaymentReturn outcome="success" paymentJobRef={valid ? paymentjobref : undefined}>
     {valid ? <HostedPaymentConfirmation paymentJobRef={paymentjobref} /> : null}
   </HostedPaymentReturn>;
 }

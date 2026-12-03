@@ -8,6 +8,7 @@ import { isLiveDealerOnboardingEnabled } from "@/lib/dealers/billing/ripple-link
 import type { HostedCheckoutLink } from "@/lib/payments/checkout-handoff";
 import { readLinkedHostedCheckout } from "@/lib/payments/hosted-checkout-link";
 import { decodeHostedReturnContext, HOSTED_RETURN_COOKIE, type HostedReturnContext } from "@/lib/payments/hosted-return-context";
+import { reconcileDatedSetup } from "@/lib/payments/reconcile-dated-setup";
 import { reconcileHostedReturn } from "@/lib/payments/reconcile-hosted-return";
 import { checkRateLimit, makeRateLimitKey } from "@/lib/rate-limit";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -75,7 +76,7 @@ export async function confirmHostedListingPayment(paymentJobRef: string, verific
   }
 }
 
-export async function readHostedCheckoutLink(): Promise<HostedCheckoutLink> {
+export async function readHostedCheckoutLink(paymentJobRef?: string): Promise<HostedCheckoutLink> {
   try {
     const gate = await openHostedReturn();
     if (!gate.ok) return { status: gate.status };
@@ -89,6 +90,14 @@ export async function readHostedCheckoutLink(): Promise<HostedCheckoutLink> {
       });
       if (!offer) return { status: "review" };
       const signedUp = Boolean(offer.rippleSignupId?.trim()) && ["ARRANGED", "ACTIVE"].includes(offer.status);
+      if (!signedUp && paymentJobRef) {
+        const status = await reconcileDatedSetup({
+          source: "hosted return", offerId: context.offerId, dealerId: context.dealerId,
+          userId: context.userId, email: context.email, merchantReference: context.merchantReference,
+          productCode: context.productCode, paymentJobRef,
+        });
+        return { status, context: "subscription", offerId: context.offerId };
+      }
       return { status: signedUp ? "confirmed" : "waiting", context: "subscription", offerId: context.offerId };
     }
     return await readLinkedHostedCheckout(db, gate.context);

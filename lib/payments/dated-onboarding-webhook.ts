@@ -46,7 +46,7 @@ function verifySetup(o: DealerBillingOffer, e: Event, expectedDay: string) {
   return first;
 }
 
-async function setup(tx: Tx, o: DealerBillingOffer, e: Event, day: string) {
+export async function applyDatedRippleSetup(tx: Tx, o: DealerBillingOffer, e: Event, day: string) {
   const first = verifySetup(o, e, day);
   const reference = e.providerPaymentId!;
   await lockProviderPayment(tx, reference);
@@ -326,7 +326,7 @@ export async function handleDatedRippleEvent(e: Event): Promise<boolean> {
       throw new Error("Invalid Ripple reference");
     if (e.type === "payment.received") {
       if (!claims || !link) throw new Error("Invalid Ripple reference for dated setup");
-      await setup(tx, offer, e, configured.firstDay);
+      await applyDatedRippleSetup(tx, offer, e, configured.firstDay);
     } else {
       await recurring(tx, offer, e);
     }

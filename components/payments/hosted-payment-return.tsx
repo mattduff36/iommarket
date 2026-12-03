@@ -29,10 +29,10 @@ const outcomes = {
 } as const;
 
 // Browser return data is not proof of payment; confirmation is server-verified.
-export async function HostedPaymentReturn({ outcome, children }: { outcome: keyof typeof outcomes; children?: ReactNode }) {
+export async function HostedPaymentReturn({ outcome, children, paymentJobRef }: { paymentJobRef?: string; outcome: keyof typeof outcomes; children?: ReactNode }) {
   const context = decodeHostedReturnContext((await cookies()).get(HOSTED_RETURN_COOKIE)?.value);
   if (context?.kind === "dealer_subscription" && context.offerId) {
-    return <DealerOnboardingReturn key={context.offerId} outcome={outcome} offerId={context.offerId} />;
+    return <DealerOnboardingReturn key={context.offerId} outcome={outcome} offerId={context.offerId} paymentJobRef={paymentJobRef} />;
   }
   const { title, message, detail, Icon } = outcomes[outcome];
 
