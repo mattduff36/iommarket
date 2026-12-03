@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { Badge } from "@/components/ui/badge";
 import {
-  dealerBillingAvailable,
+  isProductionDealerBillingTarget,
   isLiveDealerOnboardingEnabled,
   onboardingRippleFirstDays,
 } from "@/lib/dealers/billing/ripple-links";
@@ -59,8 +59,9 @@ export default async function AdminDealerOnboardingPage({
   const stagingBilling = isStagingOnlyFeatureEnabled();
   if (stagingBilling) await processBillingSchedule();
   const liveBilling = isLiveDealerOnboardingEnabled();
-  const billing = dealerBillingAvailable()
-    ? await Promise.all([loadDealers(), loadSettings()])
+  const productionBilling = isProductionDealerBillingTarget();
+  const billing = stagingBilling || productionBilling
+    ? await Promise.all([loadDealers(), loadSettings(productionBilling)])
     : null;
   const params = await searchParams;
   const now = new Date();
@@ -200,8 +201,9 @@ export default async function AdminDealerOnboardingPage({
       />
       {billing ? (
         <DealerBillingManager
-          liveBilling={liveBilling}
-          firstDays={liveBilling ? onboardingRippleFirstDays : []}
+          liveBilling={productionBilling}
+          readOnly={productionBilling && !liveBilling}
+          firstDays={productionBilling ? onboardingRippleFirstDays : []}
           dealers={billing[0]}
           settings={billing[1]}
           initialDealerId={params.dealer}

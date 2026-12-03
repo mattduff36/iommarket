@@ -11,20 +11,20 @@ import {
 } from "./types";
 import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
 import { isLiveDealerOnboardingEnabled } from "./ripple-links";
-export const settingsKey = () =>
-  isLiveDealerOnboardingEnabled()
+export const settingsKey = (productionBilling = isLiveDealerOnboardingEnabled()) =>
+  productionBilling
     ? "dealer_billing_live_settings"
     : "dealer_billing_simulation_settings";
 export function assertBillingSimulation() {
   if (!isStagingOnlyFeatureEnabled())
     throw new Error("Dealer billing simulation is available only on staging.");
 }
-export async function loadSettings() {
+export async function loadSettings(productionBilling = isLiveDealerOnboardingEnabled()) {
   const row = await db.siteSetting.findUnique({
-    where: { key: settingsKey() },
+    where: { key: settingsKey(productionBilling) },
   });
   if (row) return settingsSchema.parse(row.value);
-  if (isLiveDealerOnboardingEnabled()) {
+  if (productionBilling) {
     const continuation = defaults.templates.find(
       (template) => template.id === "continuation",
     )!;

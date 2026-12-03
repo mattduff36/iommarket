@@ -330,9 +330,11 @@ export function DealerBillingManager({
   children,
   initialDealerId,
   liveBilling = false,
+  readOnly = false,
   firstDays = [],
 }: {
   liveBilling?: boolean;
+  readOnly?: boolean;
   firstDays?: string[];
   children?: ReactNode;
   initialDealerId?: string;
@@ -340,7 +342,8 @@ export function DealerBillingManager({
   settings: BillingSettings;
 }) {
   const router = useRouter();
-  const [busy, startTransition] = useTransition();
+  const [pending, startTransition] = useTransition();
+  const busy = pending || readOnly;
   const [view, setView] = useState<View>("Dealers");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
@@ -364,6 +367,7 @@ export function DealerBillingManager({
   );
 
   function submit(data: FormData, success: string) {
+    if (readOnly) return;
     setError("");
     setNotice("");
     setClaimPath("");
@@ -404,7 +408,9 @@ export function DealerBillingManager({
   return (
     <section aria-label="Dealer billing" className="my-8 space-y-4">
       <p className="rounded-md border border-border bg-surface-subtle px-4 py-3 text-sm text-text-secondary">
-        {liveBilling
+        {readOnly
+          ? "You can review dealer grants, offers and billing settings. Billing invitations and payment setup are paused pending the Ripple check."
+          : liveBilling
           ? "Invitations go to the dealer. Ripple collects £49.99 monthly from the approved first payment date."
           : "Approved staging testers receive their own emails. Other dealer emails go to the admin performing the action. Scheduled reminders and collections are simulated."}
       </p>
