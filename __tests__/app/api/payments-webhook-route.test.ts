@@ -172,4 +172,57 @@ describe("AUD-PAY-001 payments webhook persist ACK", () => {
     expect(ingestVerifiedRippleWebhook).toHaveBeenCalledOnce();
     expect(captureBusinessEvent).not.toHaveBeenCalled();
   });
+
+  describe("Ripple customer contact updates", () => {
+    function customerUpdate() {
+      return {
+        ...rippleEnvelope(), event: "customer.updated",
+        data: { signup_id: 155, customer_email: "updated@example.test" },
+      };
+    }
+
+    it("acknowledges a signed contact update and its retry without storing or logging the contact", async () => {
+      const { POST } = await import("@/app/api/webhooks/payments/route");
+      const body = JSON.stringify(customerUpdate());
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await POST(signedWebhookRequest(body));
+        expect(response.status).toBe(200);
+        await expect(response.json()).resolves.toEqual({ received: true });
+      }
+      expect(ingestVerifiedRippleWebhook).not.toHaveBeenCalled();
+      expect(captureException).not.toHaveBeenCalled();
+      expect(captureBusinessEvent).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["client", { client_id: "different-client" }],
+      ["time", { timestamp: "not a time" }],
+      ["json", { data: [] }],
+      ["data", { data: { signup_id: {} } }],
+      ["data", { data: { signup_id: " " } }],
+      ["data", { data: { signup_id: 0 } }],
+      ["event", { event: "customer.deleted" }],
+    ] as const)("rejects invalid %s and records only the diagnostic reason", async (reason, override) => {
+      const { POST } = await import("@/app/api/webhooks/payments/route");
+      const response = await POST(signedWebhookRequest(JSON.stringify({ ...customerUpdate(), ...override })));
+      expect(response.status).toBe(400);
+      expect(ingestVerifiedRippleWebhook).not.toHaveBeenCalled();
+      expect(captureBusinessEvent).toHaveBeenCalledWith(expect.objectContaining({
+        tags: expect.objectContaining({ rejectStage: "envelope", envReason: reason }),
+      }));
+      expect(JSON.stringify(captureBusinessEvent.mock.calls)).not.toContain("updated@example.test");
+    });
+
+    it("rejects an unsigned contact update before dispatch", async () => {
+      const { POST } = await import("@/app/api/webhooks/payments/route");
+      const response = await POST(new NextRequest("http://localhost/api/webhooks/payments", {
+        method: "POST", body: JSON.stringify(customerUpdate()),
+      }));
+      expect(response.status).toBe(400);
+      expect(ingestVerifiedRippleWebhook).not.toHaveBeenCalled();
+      expect(captureBusinessEvent).toHaveBeenCalledWith(expect.objectContaining({
+        tags: expect.objectContaining({ rejectStage: "hmac" }),
+      }));
+    });
+  });
 });

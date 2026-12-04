@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { captureBusinessEvent, captureException } from "@/lib/monitoring";
-import { parseRippleWebhookEnvelope } from "@/lib/payments/ripple-contract";
+import { isRippleCustomerUpdate, parseRippleWebhookEnvelope } from "@/lib/payments/ripple-contract";
 import { ingestVerifiedRippleWebhook } from "@/lib/payments/ripple-inbox";
 import { buildRippleSafeTags } from "@/lib/payments/ripple-privacy";
 import {
@@ -65,6 +65,7 @@ export async function POST(req: NextRequest) {
   let payload: unknown = undefined;
   try {
     payload = JSON.parse(body);
+    if (isRippleCustomerUpdate(payload)) return NextResponse.json({ received: true });
     parsed = parseRippleWebhookEnvelope(payload);
   } catch (error) {
     const envReason = classifyRippleEnvelopeReject(error);
