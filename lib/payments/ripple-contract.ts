@@ -133,7 +133,8 @@ export function isRippleCustomerUpdate(payload: unknown): boolean {
   if (!isRecord(payload) || payload.event !== "customer.updated") return false;
   const { data } = readRippleEnvelopeFields(payload);
   const id = data.signup_id;
-  const validId = typeof id === "number" ? Number.isSafeInteger(id) && id > 0
+  // Ripple sends signup_id 0 for customer.updated tests from its merchant portal.
+  const validId = typeof id === "number" ? Number.isSafeInteger(id) && id >= 0
     : typeof id === "string" && id.trim().length > 0 && id.length <= 255;
   if (!validId) throw new Error("Webhook data must include a valid signup_id");
   return true;

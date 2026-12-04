@@ -181,9 +181,10 @@ describe("AUD-PAY-001 payments webhook persist ACK", () => {
       };
     }
 
-    it("acknowledges a signed contact update and its retry without storing or logging the contact", async () => {
+    it.each([155, 0])("acknowledges signed contact updates and retries for signup %i without storing or logging the contact", async (signupId) => {
       const { POST } = await import("@/app/api/webhooks/payments/route");
-      const body = JSON.stringify(customerUpdate());
+      const update = customerUpdate();
+      const body = JSON.stringify({ ...update, data: { ...update.data, signup_id: signupId } });
       for (let attempt = 0; attempt < 2; attempt++) {
         const response = await POST(signedWebhookRequest(body));
         expect(response.status).toBe(200);
@@ -200,7 +201,7 @@ describe("AUD-PAY-001 payments webhook persist ACK", () => {
       ["json", { data: [] }],
       ["data", { data: { signup_id: {} } }],
       ["data", { data: { signup_id: " " } }],
-      ["data", { data: { signup_id: 0 } }],
+      ["data", { data: { signup_id: -1 } }],
       ["event", { event: "customer.deleted" }],
     ] as const)("rejects invalid %s and records only the diagnostic reason", async (reason, override) => {
       const { POST } = await import("@/app/api/webhooks/payments/route");
