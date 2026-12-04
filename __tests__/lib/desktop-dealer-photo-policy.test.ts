@@ -5,6 +5,7 @@ import { assertDesktopSourceUrl, desktopImageUrlRules } from "@/lib/dealer-stock
 describe("verified dealer photo hosts", () => {
   it.each([
     ["ingear-car-sales", "api.dealerwebsites.co.uk", "/images/a.jpg", "/other/a.jpg"],
+    ["manx-car-store", "smgmedia.blob.core.windows.net", "/images/129757/a.jpg", "/images/130519/a.jpg"],
     ["manx-car-warehouse", "smgmedia.blob.core.windows.net", "/images/130519/a.jpg", "/images/130520/a.jpg"],
   ])("scopes %s to exact verified photo paths", (key, host, allowed, denied) => {
     const rules = desktopImageUrlRules(key, "html-structured", "https://dealer.example");
