@@ -53,3 +53,11 @@ export function capClientIngestSeverity(
   if (!severity) return undefined;
   return RANK[severity] > RANK.MEDIUM ? "MEDIUM" : severity;
 }
+
+/** Supavisor exposes capacity refusals through pg and wrapped Prisma errors. */
+export function exceptionSeverity(source: MonitoringSource, message: string, severity?: MonitoringSeverity): MonitoringSeverity {
+  if (source !== "CLIENT" && /\bEMAXCONN\b/i.test(message) && /max client connections reached/i.test(message)) {
+    return "CRITICAL";
+  }
+  return coerceSeverity(severity, source);
+}

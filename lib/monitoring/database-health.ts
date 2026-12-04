@@ -1,6 +1,9 @@
 import { captureBusinessEvent } from "./capture";
 
 const projectUrl = "https://snlqivvogfqesxpbjiei.supabase.co";
+// Micro compute permits 200 shared pooler clients across the production project.
+const sharedPoolerClientLimit = 200;
+const poolerClientsMetric = "supavisor_connections_active";
 const rules = [
   { title: "Database memory commitment is high", value: "node_memory_Committed_AS_bytes", limit: "node_memory_CommitLimit_bytes", threshold: 0.9, message: "Committed memory is at least 90% of the host commit limit. Check available RAM, swap activity and compute size." },
   { title: "Database available RAM is low", value: "node_memory_MemAvailable_bytes", limit: "node_memory_MemTotal_bytes", threshold: 0.15, message: "Available RAM is at or below 15%. Check active workloads and swap activity." },
@@ -12,7 +15,7 @@ const unavailable = { title: "Database metrics are unavailable", message: "Check
 
 export function databaseWarnings(metrics: string): Warning[] {
   const totals = new Map<string, number>();
-  const wanted = new Set<string>(["pg_up", ...rules.flatMap(rule => [rule.value, rule.limit])]);
+  const wanted = new Set<string>(["pg_up", poolerClientsMetric, ...rules.flatMap(rule => [rule.value, rule.limit])]);
   for (const line of metrics.split("\n")) {
     const match = /^(\w+)(?:\{.*\})?\s+([^\s]+)\s*$/.exec(line);
     if (!match || !wanted.has(match[1])) continue;
@@ -32,6 +35,16 @@ export function databaseWarnings(metrics: string): Warning[] {
     const ratio = value / limit;
     const breached = rule.value === "node_memory_MemAvailable_bytes" ? ratio <= rule.threshold : ratio >= rule.threshold;
     if (breached) warnings.push({ title: rule.title, message: rule.message, percent: Math.round(100 * ratio) });
+  }
+  const poolerClients = totals.get(poolerClientsMetric);
+  if (poolerClients === undefined) {
+    incomplete = true;
+  } else if (poolerClients >= sharedPoolerClientLimit * 0.8) {
+    warnings.push({
+      title: "Shared database pooler is nearing its client limit",
+      message: "At least 160 of 200 Supabase shared pooler clients are connected. Compare traffic and application pool usage.",
+      percent: Math.round(100 * poolerClients / sharedPoolerClientLimit),
+    });
   }
   if (incomplete) warnings.push(unavailable);
   return warnings;
