@@ -223,8 +223,8 @@ export function SiteHeader({ previewSite = false }: { previewSite?: boolean }) {
       >
         <div className="mx-auto flex h-full max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           {/* Logo */}
-          {isAdminArea ? <div id="admin-mobile-menu-trigger" className="flex shrink-0 items-center xl:hidden" /> : null}
-          <Link href="/" className={cn("shrink-0 items-center", isAdminArea ? "hidden lg:flex" : "flex")}>
+          {isAdminArea ? <div id="admin-mobile-menu-trigger" className="peer flex shrink-0 items-center empty:hidden xl:hidden" /> : null}
+          <Link href="/" className={cn("flex shrink-0 items-center", isAdminArea && "max-xl:peer-[:not(:empty)]:hidden")}>
             <Image
               src="/images/logo-itrader-hq.png"
               alt="iTrader.im – Buy · Sell · Upgrade"
