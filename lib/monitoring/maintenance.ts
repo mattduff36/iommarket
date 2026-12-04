@@ -8,9 +8,12 @@ import { checkVercelErrorAlerts } from "./vercel-fallback";
 import { logMonitoringFallback } from "./fallback-log";
 import { runMediaHealthCheck } from "./media-health";
 
+import { runDatabaseHealthCheck } from "./database-health";
+
 const DAILY_MS = 20 * 60 * 60 * 1000;
 
 export async function runMonitoringMaintenance(now = new Date()) {
+  const database = await runDatabaseHealthCheck(now);
   const unmuted = await expireMutedMonitoringIssues();
   const media = await runMediaHealthCheck();
   const outbox = await processMonitoringAlertOutbox({ now, limit: 20 });
@@ -47,5 +50,5 @@ export async function runMonitoringMaintenance(now = new Date()) {
     }
   }
 
-  return { unmuted, outbox, digest, canary, retention, vercelFallback, media };
+  return { unmuted, outbox, digest, canary, retention, vercelFallback, media, database };
 }
