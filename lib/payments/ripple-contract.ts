@@ -116,6 +116,29 @@ function mapRippleEventType(rawType: string): ProviderWebhookEventType {
   }
 }
 
+function readRippleEnvelopeFields(payload: Record<string, unknown>) {
+  const clientId = asString(payload.client_id);
+  if (!clientId || clientId !== getRippleClientId()) {
+    throw new Error("Ripple client_id mismatch");
+  }
+  const eventTimestamp = parseEventTimestamp(payload.timestamp);
+  if (!isRecord(payload.data)) {
+    throw new Error("Webhook data must be a JSON object");
+  }
+  return { clientId, eventTimestamp, data: payload.data };
+}
+
+/** A contact edit is informational. Validate its identity without storing personal details. */
+export function isRippleCustomerUpdate(payload: unknown): boolean {
+  if (!isRecord(payload) || payload.event !== "customer.updated") return false;
+  const { data } = readRippleEnvelopeFields(payload);
+  const id = data.signup_id;
+  const validId = typeof id === "number" ? Number.isSafeInteger(id) && id > 0
+    : typeof id === "string" && id.trim().length > 0 && id.length <= 255;
+  if (!validId) throw new Error("Webhook data must include a valid signup_id");
+  return true;
+}
+
 export function parseRippleWebhookEnvelope(payload: unknown): {
   event: NormalizedProviderWebhookEvent;
   minimized: RippleMinimizedPayload;
@@ -130,17 +153,7 @@ export function parseRippleWebhookEnvelope(payload: unknown): {
     throw new Error("Unsupported Ripple webhook event");
   }
 
-  const clientId = asString(payload.client_id);
-  const expectedClientId = getRippleClientId();
-  if (!clientId || clientId !== expectedClientId) {
-    throw new Error("Ripple client_id mismatch");
-  }
-
-  const eventTimestamp = parseEventTimestamp(payload.timestamp);
-  if (!isRecord(payload.data)) {
-    throw new Error("Webhook data must be a JSON object");
-  }
-  const data = payload.data;
+  const { clientId, eventTimestamp, data } = readRippleEnvelopeFields(payload);
   const paymentReference = asString(data.payment_reference);
   const merchantReference = asString(data.merchant_reference);
   const linkCode = asString(data.link_code)?.toUpperCase() ?? null;
