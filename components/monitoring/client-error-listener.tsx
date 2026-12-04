@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { diagnosticTarget, installRequestDiagnostics } from "@/lib/monitoring/request-diagnostics";
 import { createResourceDiagnostics } from "@/lib/monitoring/resource-diagnostics";
+import { observeFailures } from "@/lib/monitoring/failure-observation";
 import {
   extractConsoleStack,
   isExpectedClientCancellation,
@@ -11,6 +12,7 @@ import {
   shouldIgnoreConsoleError,
 } from "@/lib/monitoring/console-filter";
 import {
+  captureClientContext,
   createClientEventKey,
   createClientEventLimiter,
   sendClientMonitoringEvent,
@@ -32,18 +34,28 @@ export function ClientErrorListener() {
 
   useEffect(() => {
     const limiter = limiterRef.current;
-    const restoreRequests = installRequestDiagnostics(window, window.location.origin, (request) => {
+    const observations = observeFailures();
+    const restoreRequests = installRequestDiagnostics(window, window.location.origin, (request, prefetchUrl) => {
       const payload = {
         message: `Request ${request.outcome}: ${request.method} ${request.target} (${request.status ?? "no response"})`,
-        component: "request-diagnostics", severity: "MEDIUM" as const,
+        component: "request-diagnostics", severity: "MEDIUM" as const, route: window.location.pathname,
         tags: { type: "request-failure" },
         extra: { triggeringRequest: request },
       };
-      if (limiter.canSend(createClientEventKey(payload))) void sendClientMonitoringEvent(payload);
+      if (!limiter.canSend(createClientEventKey(payload))) return;
+      if (prefetchUrl) {
+        const context = captureClientContext();
+        observations.prefetch(prefetchUrl, navigationObservation => {
+          void sendClientMonitoringEvent({ ...payload, extra: { triggeringRequest: { ...request, navigationObservation } } }, fetch, context);
+        });
+      } else void sendClientMonitoringEvent(payload);
     });
 
     const collectResource = createResourceDiagnostics(window);
-    function onLoad(event: Event) { collectResource(event); }
+    function onLoad(event: Event) {
+      collectResource(event);
+      if (event.target instanceof HTMLImageElement) observations.load(event.target);
+    }
 
     function onError(event: Event) {
       const resource = collectResource(event);
@@ -68,7 +80,12 @@ export function ClientErrorListener() {
         extra: { resource },
       };
       if (!limiter.canSend(createClientEventKey(payload))) return;
-      void sendClientMonitoringEvent(payload);
+      if (resource.target === "/api/media/listing-photo" && !resource.decorativePhoto && event.target instanceof HTMLImageElement) {
+        const context = captureClientContext();
+        observations.photo(event.target, photoObservation => {
+          void sendClientMonitoringEvent({ ...payload, extra: { resource: { ...resource, photoObservation } } }, fetch, context);
+        });
+      } else void sendClientMonitoringEvent(payload);
     }
 
     function onUnhandledRejection(event: PromiseRejectionEvent) {
@@ -89,7 +106,7 @@ export function ClientErrorListener() {
       void sendClientMonitoringEvent(payload);
     }
 
-    window.addEventListener("load", onLoad, true);
+    document.addEventListener("load", onLoad, true);
     window.addEventListener("error", onError, true);
     window.addEventListener("unhandledrejection", onUnhandledRejection);
 
@@ -123,11 +140,12 @@ export function ClientErrorListener() {
     }
 
     return () => {
-      window.removeEventListener("load", onLoad, true);
+      document.removeEventListener("load", onLoad, true);
       window.removeEventListener("error", onError, true);
       window.removeEventListener("unhandledrejection", onUnhandledRejection);
       restoreConsole();
       restoreRequests();
+      observations.stop();
     };
   }, []);
 

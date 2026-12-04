@@ -97,6 +97,28 @@ describe("MON-CLIENT-001 / MON-CLIENT-002 console and window capture", () => {
     } finally { image.remove(); }
   });
 
+  it("observes a retried photo through the document load capture listener", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<ClientErrorListener />);
+    const picture = document.createElement("picture");
+    const img = document.createElement("img");
+    picture.append(img);
+    document.body.append(picture);
+    try {
+      img.src = "/api/media/listing-photo?imageId=fixture";
+      img.dispatchEvent(new Event("error"));
+      img.src += "&retry=1";
+      Object.defineProperty(img, "naturalWidth", { value: 20 });
+      img.getClientRects = vi.fn().mockReturnValue([{}]);
+      img.dispatchEvent(new Event("load"));
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(body.extra.resource.photoObservation).toBe("visible-retry-loaded");
+      expect(JSON.stringify(body)).not.toContain("imageId=fixture");
+    } finally { picture.remove(); }
+  });
+
   it("still attributes script failures using src", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });
     vi.stubGlobal("fetch", fetchMock);

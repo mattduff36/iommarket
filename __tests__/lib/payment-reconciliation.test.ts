@@ -30,12 +30,13 @@ describe("Featured payment reconciliation", () => {
   let tx: {
     $queryRaw: ReturnType<typeof vi.fn>;
     paymentCheckoutAttempt: MockModel;
+    paymentCheckoutObservation: MockModel;
     paymentWebhookInbox: MockModel;
     payment: MockModel;
     subscriptionCharge: MockModel;
     providerPaymentClaim: MockModel;
     paymentReconciliation: MockModel;
-      user: MockModel;
+    user: MockModel;
   };
 
   beforeEach(() => {
@@ -79,6 +80,7 @@ describe("Featured payment reconciliation", () => {
     };
     tx = {
       $queryRaw: vi.fn().mockResolvedValue([]),
+      paymentCheckoutObservation: { findMany: vi.fn().mockResolvedValue([{ attemptId: "attempt-1" }]) },
       paymentCheckoutAttempt: {
         findFirst: vi.fn().mockResolvedValue(attempt),
         findUnique: vi.fn().mockResolvedValue(attempt),
@@ -105,6 +107,7 @@ describe("Featured payment reconciliation", () => {
       },
       user: {
         findUnique: vi.fn().mockResolvedValue({ email: "buyer@example.com" }),
+        findFirst: vi.fn().mockResolvedValue(null),
       },
     };
     mocks.runSerializable.mockImplementation((operation) => operation(tx));
@@ -182,8 +185,7 @@ describe("Featured payment reconciliation", () => {
     };
     tx.paymentCheckoutAttempt.findUnique.mockResolvedValue(confirmedAttempt);
     tx.user.findUnique.mockResolvedValue({ email: "buyer@example.com" });
-    tx.paymentWebhookInbox.findMany.mockResolvedValue([
-      {
+    const receipt = {
         id: "inbox-missing-reference",
         updatedAt: new Date("2026-10-05T11:30:00Z"),
         status: "FAILED",
@@ -216,9 +218,9 @@ describe("Featured payment reconciliation", () => {
           description: "Featured listing upgrade",
           reason: null,
         },
-      },
-    ]);
-    return confirmedAttempt;
+    };
+    tx.paymentWebhookInbox.findMany.mockResolvedValue([receipt]);
+    return { confirmedAttempt, receipt };
   }
 
   it("PAY-FTR-001 reconciles a valid pending Featured payment once", async () => {
@@ -353,7 +355,7 @@ describe("Featured payment reconciliation", () => {
   });
 
   it("PAY-REC-007 retries the inbox disposition for an identical admin reconciliation", async () => {
-    const confirmedAttempt = configureFailedMissingReferenceReceipt();
+    const { confirmedAttempt } = configureFailedMissingReferenceReceipt();
     Object.assign(attempt, confirmedAttempt);
 
     await expect(reconcileListingPayment(adminInput())).resolves.toEqual(
@@ -403,6 +405,86 @@ describe("Featured payment reconciliation", () => {
     expect(mocks.audit).not.toHaveBeenCalledWith(
       expect.objectContaining({ action: "SUPERSEDE_RIPPLE_INBOX_BY_RECONCILIATION" }),
       tx,
+    );
+  });
+
+  describe("admin verified Ripple email correction", () => {
+    const signedTime = new Date("2026-11-25T07:28:36.977Z");
+    const correction = { originalEmail: "aamanda@example.com", correctedEmail: "amanda@example.com" };
+    function correctedInput() {
+      const input = adminInput();
+      return {
+        ...input, providerEventAt: new Date("2026-11-25T07:28:00Z"),
+        evidence: { ...input.evidence, snapshot: { ...input.evidence.snapshot, verifiedEmailCorrection: correction } },
+      };
+    }
+
+    function arrangeCorrection() {
+      const { confirmedAttempt: confirmed, receipt } = configureFailedMissingReferenceReceipt({
+        payerEmail: correction.originalEmail, receiptTimestamp: signedTime.toISOString(),
+      });
+      confirmed.confirmedAt = new Date("2026-12-04T12:00:00Z");
+      confirmed.reconciliations[0].providerEventAt = signedTime;
+      Object.assign(confirmed.reconciliations[0].evidenceSnapshot, {
+        verifiedEmailCorrection: correction, verifiedReceiptId: "inbox-missing-reference",
+      });
+      tx.user.findUnique.mockResolvedValue({ email: correction.correctedEmail });
+      return { confirmed, receipt };
+    }
+
+    it("settles the £5 Featured portal job using its signed seconds and binds the audited correction to its receipt", async () => {
+      arrangeCorrection();
+      mocks.applyFeatured.mockResolvedValue(false); // The listing is already Featured.
+      await expect(reconcileListingPayment(correctedInput())).resolves.toMatchObject({ featuredApplied: false, idempotent: false });
+      expect(tx.paymentReconciliation.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+        adminId: "admin-1", providerEventAt: signedTime,
+        evidenceSnapshot: expect.objectContaining({ verifiedEmailCorrection: correction, verifiedReceiptId: "inbox-missing-reference" }),
+      }) });
+      expect(tx.payment.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ status: "SUCCEEDED", lastProviderEventAt: signedTime }),
+      }));
+      expect(tx.paymentWebhookInbox.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+        data: { status: "QUARANTINED", lastErrorCode: "RECONCILED_PAYMENT" },
+      }));
+      expect(mocks.applyFeatured).toHaveBeenCalledTimes(1);
+    });
+
+    it("recognizes the same attestation on retry without a second claim or entitlement", async () => {
+      const { confirmed, receipt } = arrangeCorrection();
+      Object.assign(attempt, confirmed);
+      tx.paymentWebhookInbox.findMany.mockResolvedValue([{ ...receipt, status: "QUARANTINED", lastErrorCode: "RECONCILED_PAYMENT" }]);
+      await expect(reconcileListingPayment(correctedInput())).resolves.toMatchObject({ idempotent: true });
+      expect(tx.paymentWebhookInbox.updateMany).not.toHaveBeenCalled();
+      expect(tx.providerPaymentClaim.create).not.toHaveBeenCalled();
+      expect(mocks.applyFeatured).not.toHaveBeenCalled();
+    });
+
+    it.each(["missing receipt", "missing observation", "other checkout", "two checkouts", "refund event",
+      "previously processed", "wrong minute", "wrong original email", "wrong corrected email", "unchanged email",
+      "another registered payer", "already claimed", "adverse receipt", "wrong checkout status"])(
+      "rejects %s before acquiring any provider claim", async problem => {
+        const { receipt } = arrangeCorrection();
+        const input = correctedInput();
+        switch (problem) {
+          case "missing receipt": tx.paymentWebhookInbox.findMany.mockResolvedValue([]); break;
+          case "missing observation": tx.paymentCheckoutObservation.findMany.mockResolvedValue([]); break;
+          case "other checkout": tx.paymentCheckoutObservation.findMany.mockResolvedValue([{ attemptId: "other" }]); break;
+          case "two checkouts": tx.paymentCheckoutObservation.findMany.mockResolvedValue([{ attemptId: "attempt-1" }, { attemptId: "other" }]); break;
+          case "refund event": tx.paymentWebhookInbox.findMany.mockResolvedValue([receipt, { ...receipt, eventType: "payment.refunded" }]); break;
+          case "previously processed": tx.paymentWebhookInbox.findMany.mockResolvedValue([{ ...receipt, status: "PROCESSED" }]); break;
+          case "wrong minute": input.providerEventAt = new Date("2026-11-25T07:29:00Z"); break;
+          case "wrong original email": input.evidence.snapshot.verifiedEmailCorrection = { ...correction, originalEmail: "other@example.com" }; break;
+          case "wrong corrected email": tx.user.findUnique.mockResolvedValue({ email: "other@example.com" }); break;
+          case "unchanged email": input.evidence.snapshot.verifiedEmailCorrection = { ...correction, originalEmail: correction.correctedEmail }; break;
+          case "another registered payer": tx.user.findFirst.mockResolvedValue({ id: "other" }); break;
+          case "already claimed": tx.providerPaymentClaim.findUnique.mockResolvedValue({ id: "other" }); break;
+          case "adverse receipt": tx.paymentWebhookInbox.findFirst.mockResolvedValue({ id: "refund" }); break;
+          case "wrong checkout status": attempt.status = "EXPIRED"; break;
+        }
+        await expect(reconcileListingPayment(input)).rejects.toBeInstanceOf(PaymentReconciliationError);
+        expect(tx.providerPaymentClaim.create).not.toHaveBeenCalled();
+        expect(tx.paymentWebhookInbox.updateMany).not.toHaveBeenCalled();
+      },
     );
   });
 

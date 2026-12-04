@@ -15,6 +15,7 @@ export interface RequestDiagnostic {
   responseContentType?: typeof RESPONSE_CONTENT_TYPES[number];
   redirected?: boolean;
   responseTarget?: string;
+  navigationObservation?: import("./failure-observation").PrefetchObservation;
 }
 
 const MAX_REQUESTS = 10;
@@ -92,6 +93,9 @@ export function safeRequestDiagnostic(value: unknown): RequestDiagnostic | undef
     ...(responseContentType ? { responseContentType } : {}),
     ...(typeof row.redirected === "boolean" ? { redirected: row.redirected } : {}),
     ...(isSafeTarget(row.responseTarget) ? { responseTarget: row.responseTarget } : {}),
+    ...(requestKind === "prefetch" && (row.navigationObservation === "clicked" ||
+      row.navigationObservation === "destination-url-observed" || row.navigationObservation === "no-click-observed")
+      ? { navigationObservation: row.navigationObservation } : {}),
   };
 }
 
@@ -170,7 +174,7 @@ function requestKeepalive(input: RequestInfo | URL, init?: RequestInit): boolean
 export function installRequestDiagnostics(
   target: Pick<Window, "fetch"> & Partial<Pick<EventTarget, "addEventListener" | "removeEventListener">>,
   origin: string,
-  onFailure: (item: RequestDiagnostic) => void,
+  onFailure: (item: RequestDiagnostic, prefetchUrl?: string) => void,
 ): () => void {
   const original = target.fetch;
   let leavingPage = false;
@@ -178,10 +182,15 @@ export function installRequestDiagnostics(
   let navigationTimer: ReturnType<typeof setTimeout> | undefined;
   let pending: RequestDiagnostic[] = [];
   recent = [];
-  const record = (item: RequestDiagnostic) => {
+  const record = (item: RequestDiagnostic, rawUrl?: string) => {
     recent = [...requestDiagnostics(), item].sort((a, b) => a.at - b.at).slice(-MAX_REQUESTS);
     if (item.outcome === "network-error" || (item.status !== null && item.status >= 500)) {
-      try { onFailure({ ...item }); } catch { /* Diagnostics must not change the request result. */ }
+      try {
+        const pagePrefetch = item.requestKind === "prefetch" && item.method === "GET"
+          && item.target.startsWith("/") && !item.target.startsWith("/api/") && !item.target.startsWith("/_next/");
+        if (rawUrl && pagePrefetch) onFailure({ ...item }, rawUrl);
+        else onFailure({ ...item });
+      } catch { /* Diagnostics must not change the request result. */ }
     }
   };
   const flushNavigation = (cancelled = false) => {
@@ -225,7 +234,7 @@ export function installRequestDiagnostics(
           requestKind: kind, ...responseProvenance(response, origin),
           durationMs: Math.max(0, Math.min(300_000, Date.now() - started)), outcome: response.ok ? "ok" : "http-error",
           ...(correlation && /^[A-Za-z0-9:_-]{8,160}$/.test(correlation) ? { requestId: correlation } : {}),
-        });
+        }, url);
       }
       return response;
     } catch (error) {
@@ -242,7 +251,7 @@ export function installRequestDiagnostics(
         errorCategory, signalAborted: signal?.aborted === true };
         if (eligibleRead && !leavingPage && Date.now() < navigationDeadline && pending.length < MAX_PENDING_NAVIGATION_FAILURES) {
           pending.push(item);
-        } else record(item);
+        } else record(item, url);
       }
       throw error;
     }

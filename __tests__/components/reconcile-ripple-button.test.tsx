@@ -22,6 +22,18 @@ describe("ReconcileRippleButton", () => {
     expect(screen.queryByLabelText("Ripple payment job reference")).not.toBeInTheDocument();
   });
 
+  it("requires a fresh attestation when the admin switches to an email correction", async () => {
+    const user = userEvent.setup();
+    render(<ReconcileRippleButton paymentId="test-payment" allowEmailCorrection />);
+    await user.click(screen.getByRole("button", { name: "Reconcile" }));
+    await user.click(screen.getByRole("checkbox", { name: /merchant reference match/ }));
+    await user.click(screen.getByRole("checkbox", { name: "Use verified email correction" }));
+    expect(screen.getByLabelText("Original receipt email")).toHaveValue("");
+    expect(screen.getByLabelText("Corrected email verified in Ripple")).toHaveValue("");
+    expect(screen.getByRole("checkbox", { name: /I verified the payer/ })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Confirm recovery" })).toBeDisabled();
+  });
+
   it("opens a bounded vertical recovery form inside a nowrap action cell", async () => {
     const user = userEvent.setup();
     render(

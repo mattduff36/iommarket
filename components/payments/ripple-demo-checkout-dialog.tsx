@@ -12,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { isRippleDemoCheckoutUrl } from "@/lib/payments/demo-checkout";
+import { isRippleDemoCheckoutUrl, rippleCheckoutReferrerPolicy } from "@/lib/payments/demo-checkout";
 
 interface RippleDemoCheckoutDialogProps {
   open: boolean;
@@ -29,6 +29,24 @@ interface RippleDemoCheckoutDialogProps {
 }
 
 export function openCheckoutInNewTab(checkoutUrl: string) {
+  if (rippleCheckoutReferrerPolicy(checkoutUrl) === "strict-origin") {
+    // A link in the merchant document supplies its origin even on WebKit.
+    // Target the blank tab before severing its opener so WebKit reuses it.
+    const target = `ripple-${crypto.randomUUID()}`;
+    const tab = window.open("about:blank", target);
+    if (!tab) return false;
+    try {
+      const link = document.createElement("a");
+      link.target = target;
+      link.referrerPolicy = "strict-origin";
+      link.href = checkoutUrl;
+      link.click();
+    } finally {
+      tab.opener = null;
+    }
+    tab.focus();
+    return true;
+  }
   // A noopener window.open returns null even when it opens, so first obtain a
   // blank tab and sever its opener before navigating to provider content.
   const checkoutWindow = window.open("about:blank", "_blank");
@@ -68,7 +86,7 @@ export function RippleDemoCheckoutDialog({
             </DialogDescription>
           </DialogHeader>
           <Button asChild>
-            <a href={checkoutUrl} target="_blank" rel="noopener noreferrer" onClick={onManualCheckoutOpened}>
+            <a href={checkoutUrl} target="_blank" rel="noopener" referrerPolicy={rippleCheckoutReferrerPolicy(checkoutUrl)} onClick={onManualCheckoutOpened}>
               Open checkout in a new tab
             </a>
           </Button>

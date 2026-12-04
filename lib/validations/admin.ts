@@ -157,6 +157,12 @@ export const reconcileRipplePaymentSchema = z
     providerEventAt: z.coerce.date(),
     confirmedAmountCurrencyProduct: z.literal(true),
     confirmedCurrentlyPaidAndNotRefunded: z.literal(true),
+    verifiedEmailCorrection: z.object({
+      originalEmail: z.string().trim().toLowerCase().email().max(254),
+      correctedEmail: z.string().trim().toLowerCase().email().max(254),
+    }).refine(value => value.originalEmail !== value.correctedEmail, {
+      message: "Enter the original and corrected addresses",
+    }).optional(),
     notes: z.string().trim().min(3).max(2000),
   })
   .superRefine((value, context) => {

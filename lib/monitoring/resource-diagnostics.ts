@@ -18,6 +18,8 @@ export interface ResourceDiagnostic {
   responseStatus?: number;
   mediaDenialSource?: MediaDenialSource;
   decorativePhoto?: true;
+  photoObservation?: import("./failure-observation").PhotoObservation;
+  denialTrace?: string;
   durationMs?: number;
   transferSize?: number;
   decodedBodySize?: number;
@@ -67,7 +69,13 @@ export function safeResourceDiagnostic(value: unknown): ResourceDiagnostic | und
   if (status === 0 || boundedNumber(status, 599, true) && status >= 100) result.responseStatus = status;
   if (result.target === "/api/media/listing-photo") {
     if (elementKind === "img" && read(value, "decorativePhoto") === true) result.decorativePhoto = true;
+    const observation = read(value, "photoObservation");
+    if (elementKind === "img" && (observation === "visible-retry-loaded" || observation === "no-visible-retry-observed")) {
+      result.photoObservation = observation;
+    }
     if (status === 429) {
+      const trace = read(value, "denialTrace");
+      if (typeof trace === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(trace)) result.denialTrace = trace;
       const source = MEDIA_DENIAL_SOURCES.find(item => item === read(value, "mediaDenialSource"));
       if (source) result.mediaDenialSource = source;
     }
@@ -137,6 +145,9 @@ function matchingTiming(
       ? serverTiming.find(item => read(item, "name") === MEDIA_RATE_LIMIT_TIMING) : undefined;
     return {
       responseStatus: read(entry, "responseStatus") as number | undefined,
+      denialTrace: Array.isArray(serverTiming) && serverTiming.length <= 30
+        ? read(serverTiming.find(item => read(item, "name") === "itrader-media-trace"), "description") as string | undefined
+        : undefined,
       mediaDenialSource: MEDIA_DENIAL_SOURCES.find(item => item === read(marker, "description")),
       durationMs: read(entry, "duration") as number | undefined,
       transferSize: read(entry, "transferSize") as number | undefined,

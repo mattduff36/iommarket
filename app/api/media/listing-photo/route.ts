@@ -22,14 +22,15 @@ async function limitProtectedRead(request: NextRequest) {
     "Too many image requests.",
   );
   if (rateDenial) {
-    if (rateDenial.status === 429) reportMediaDenial({
+    const trace = rateDenial.status === 429 ? reportMediaDenial({
       path: request.nextUrl.pathname + request.nextUrl.search, denialSource: rateResult.denialSource,
       retryAfterSeconds: rateDenial.retryAfterSeconds,
       requestId: request.headers.get("x-request-id") ?? request.headers.get("x-vercel-id"), release: process.env.VERCEL_GIT_COMMIT_SHA,
-    });
+    }) : undefined;
     const headers = new Headers({ "Retry-After": String(rateDenial.retryAfterSeconds), "Cache-Control": "no-store" });
     if (rateDenial.status === 429 && rateResult.denialSource) {
       headers.set("Server-Timing", `${MEDIA_RATE_LIMIT_TIMING};desc="${rateResult.denialSource}"`);
+      if (trace) headers.append("Server-Timing", `itrader-media-trace;desc="${trace}"`);
     }
     return NextResponse.json({ error: rateDenial.message }, { status: rateDenial.status, headers });
   }

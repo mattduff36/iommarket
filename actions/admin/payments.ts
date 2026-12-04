@@ -436,6 +436,7 @@ export async function adminReconcileRipplePayment(
     providerEventAt: parsed.data.providerEventAt.toISOString(),
     adminId: admin.id,
     notes: parsed.data.notes,
+    verifiedEmailCorrection: parsed.data.verifiedEmailCorrection,
   });
   const evidenceId = `admin:${crypto
     .createHash("sha256")
@@ -454,6 +455,7 @@ export async function adminReconcileRipplePayment(
         notes: parsed.data.notes,
         snapshot: {
           source: "RIPPLE_PORTAL",
+          ...(parsed.data.verifiedEmailCorrection && { verifiedEmailCorrection: parsed.data.verifiedEmailCorrection }),
           confirmedAmountCurrencyProduct:
             parsed.data.confirmedAmountCurrencyProduct,
           confirmedCurrentlyPaidAndNotRefunded:

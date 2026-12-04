@@ -38,8 +38,10 @@ function jsonPreview(value: unknown) {
 export function MonitoringEventContext({
   event,
   logsBaseUrl,
+  receiptOutcome,
 }: {
   event: EventRecord;
+  receiptOutcome?: string;
   logsBaseUrl?: string;
 }) {
   const [revealed, setRevealed] = useState(false);
@@ -85,6 +87,7 @@ export function MonitoringEventContext({
         {event.requestPath ? <span className="font-mono">{event.requestPath}</span> : null}
       </div>
       <p className="mt-2 text-sm leading-6 text-text-primary">{plain.summary}</p>
+      {receiptOutcome && <p className="mt-2 text-sm font-medium text-text-primary">Current Ripple receipt status: {receiptOutcome}</p>}
       <div className="mt-3">
         <MonitoringOriginalError title={event.message} message={event.message} extra={event.stack} />
       </div>
