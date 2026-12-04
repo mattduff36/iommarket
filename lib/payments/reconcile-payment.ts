@@ -7,6 +7,8 @@ import {
 import { parseRippleReference } from "@/lib/payments/ripple-reference";
 import { quarantineReconciledMissingReferenceReceipts } from "@/lib/payments/quarantine-reconciled-receipt";
 import { runPaymentSerializable } from "@/lib/payments/transaction";
+import { bindVerifiedEmailCorrection, readVerifiedEmailCorrection } from "./verified-email-correction";
+import { PaymentReconciliationError } from "./reconciliation-error";
 import type { NormalizedProviderWebhookEvent } from "@/lib/payments/provider-types";
 import type { ListingNotificationIntent } from "@/lib/listings/notification-intents";
 
@@ -33,12 +35,7 @@ export type ReconcileListingPaymentInput = {
   event?: NormalizedProviderWebhookEvent;
 };
 
-export class PaymentReconciliationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "PaymentReconciliationError";
-  }
-}
+export { PaymentReconciliationError };
 
 function expectedContract(kind: PaymentCheckoutKind) {
   switch (kind) {
@@ -133,6 +130,19 @@ export async function reconcileListingPaymentInTransaction(
     }
     if (!attempt?.payment || !attempt.listingId) {
       throw new PaymentReconciliationError("Checkout attempt was not found");
+    }
+    if (input.evidence.type === "ADMIN_PROVIDER_ATTESTATION" && input.evidence.snapshot.verifiedEmailCorrection !== undefined) {
+      const correction = readVerifiedEmailCorrection(input.evidence.snapshot.verifiedEmailCorrection);
+      const bound = await bindVerifiedEmailCorrection(tx, attempt, input.providerPaymentId, input.providerEventAt,
+        correction, attempt.reconciliations.length > 0);
+      input = {
+        ...input,
+        providerEventAt: bound.eventAt,
+        evidence: {
+          ...input.evidence,
+          snapshot: { ...input.evidence.snapshot, verifiedEmailCorrection: correction, verifiedReceiptId: bound.receiptId },
+        },
+      };
     }
     if (
       input.providerEventAt.getTime() <

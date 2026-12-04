@@ -128,8 +128,10 @@ export function RefundButton({
 
 export function ReconcileRippleButton({
   paymentId,
+  allowEmailCorrection = false,
 }: {
   paymentId: string;
+  allowEmailCorrection?: boolean;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -137,6 +139,9 @@ export function ReconcileRippleButton({
   const [providerPaymentId, setProviderPaymentId] = useState("");
   const [providerEventAt, setProviderEventAt] = useState("");
   const [notes, setNotes] = useState("");
+  const [emailCorrection, setEmailCorrection] = useState(false);
+  const [originalEmail, setOriginalEmail] = useState("");
+  const [correctedEmail, setCorrectedEmail] = useState("");
   const [contractConfirmed, setContractConfirmed] = useState(false);
   const [paidConfirmed, setPaidConfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -149,6 +154,7 @@ export function ReconcileRippleButton({
         paymentId,
         providerPaymentId,
         providerEventAt: new Date(providerEventAt),
+        ...(emailCorrection && { verifiedEmailCorrection: { originalEmail, correctedEmail } }),
         confirmedAmountCurrencyProduct: contractConfirmed as true,
         confirmedCurrentlyPaidAndNotRefunded: paidConfirmed as true,
         notes,
@@ -195,6 +201,25 @@ export function ReconcileRippleButton({
         onChange={(event) => setProviderEventAt(event.target.value)}
         className="h-8 w-full min-w-0 rounded-md border border-border bg-surface px-2 text-xs"
       />
+      {allowEmailCorrection && <label className="flex items-start gap-2 text-xs text-text-secondary">
+        <input type="checkbox" checked={emailCorrection} onChange={event => {
+          setEmailCorrection(event.target.checked);
+          setContractConfirmed(false);
+        }} />
+        Use verified email correction
+      </label>}
+      {emailCorrection && <>
+        <label className="text-xs text-text-secondary">
+          Original receipt email
+          <input type="email" value={originalEmail} onChange={event => setOriginalEmail(event.target.value)}
+            className="mt-1 h-8 w-full rounded-md border border-border bg-surface px-2" />
+        </label>
+        <label className="text-xs text-text-secondary">
+          Corrected email verified in Ripple
+          <input type="email" value={correctedEmail} onChange={event => setCorrectedEmail(event.target.value)}
+            className="mt-1 h-8 w-full rounded-md border border-border bg-surface px-2" />
+        </label>
+      </>}
       <textarea
         aria-label="Reconciliation notes"
         value={notes}
@@ -209,7 +234,9 @@ export function ReconcileRippleButton({
           onChange={(event) => setContractConfirmed(event.target.checked)}
           className="mt-0.5 shrink-0"
         />
-        Amount, GBP currency, product, listing and merchant reference match.
+        {emailCorrection
+          ? "I verified the payer’s corrected email, Ripple job reference, GBP amount and Featured purchase against this listing’s checkout."
+          : "Amount, GBP currency, product, listing and merchant reference match."}
       </label>
       <label className="flex min-w-0 items-start gap-2 text-xs text-text-secondary">
         <input
@@ -227,6 +254,8 @@ export function ReconcileRippleButton({
             isPending ||
             !providerPaymentId ||
             !providerEventAt ||
+            (emailCorrection && (!originalEmail.trim() || !correctedEmail.trim() ||
+              originalEmail.trim().toLowerCase() === correctedEmail.trim().toLowerCase())) ||
             !notes.trim() ||
             !contractConfirmed ||
             !paidConfirmed

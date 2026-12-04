@@ -321,7 +321,7 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
                   {attempt.payment?.status === "PENDING" &&
                   attempt.payment.paymentProvider === "RIPPLE" &&
                   attempt.payment.type === "FEATURED" ? (
-                    <ReconcileRippleButton paymentId={attempt.payment.id} />
+                    <ReconcileRippleButton paymentId={attempt.payment.id} allowEmailCorrection={attempt.status === "REVIEW"} />
                   ) : (
                     <span className="text-xs text-text-tertiary">
                       Review only
@@ -690,7 +690,7 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
                   payment.paymentProvider === "RIPPLE" &&
                   payment.type === "FEATURED" &&
                   payment.checkoutAttempt ? (
-                    <ReconcileRippleButton paymentId={payment.id} />
+                    <ReconcileRippleButton paymentId={payment.id} allowEmailCorrection={payment.checkoutAttempt.status === "REVIEW"} />
                   ) : null}
                 </div>
               </TableCell>

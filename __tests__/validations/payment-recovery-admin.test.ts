@@ -15,7 +15,18 @@ describe("Ripple admin recovery validation", () => {
     expect(reconcileRipplePaymentSchema.safeParse(valid).success).toBe(true);
   });
 
+  it("normalizes both addresses while keeping the original receipt and corrected payer distinct", () => {
+    const parsed = reconcileRipplePaymentSchema.parse({ ...valid, verifiedEmailCorrection: {
+      originalEmail: " AAmanda@example.test ", correctedEmail: "Amanda@example.test",
+    } });
+    expect(parsed.verifiedEmailCorrection).toEqual({
+      originalEmail: "aamanda@example.test", correctedEmail: "amanda@example.test",
+    });
+  });
+
   it.each([
+    { verifiedEmailCorrection: { originalEmail: " Test@example.test ", correctedEmail: "test@example.test" } },
+    { verifiedEmailCorrection: { originalEmail: "old@example.test", correctedEmail: "invalid" } },
     { providerPaymentId: "not-a-reference" },
     { confirmedAmountCurrencyProduct: false },
     { confirmedCurrentlyPaidAndNotRefunded: false },

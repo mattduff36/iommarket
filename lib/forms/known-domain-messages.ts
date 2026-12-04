@@ -110,6 +110,7 @@ const RECONCILIATION = new Set<string>([
   "This checkout was already reconciled with different evidence",
   "Payment is no longer eligible for reconciliation",
   "Adverse provider evidence blocks reconciliation",
+  "Verified email correction does not match the Ripple receipt and checkout",
   "Ripple payment reference is already claimed",
   "Payment changed while reconciliation was in progress",
   "Payment reconciliation could not obtain a unique provider claim",

@@ -4,6 +4,7 @@ import { getRippleClientId } from "@/lib/payments/ripple-config";
 import { getRippleProductByLinkCode } from "@/lib/payments/ripple-mapping";
 import { normalizeRippleEmail } from "@/lib/payments/ripple-reference";
 import { parsePoundsToPence, type RippleMinimizedPayload } from "@/lib/payments/ripple-contract";
+import { readVerifiedEmailCorrection } from "./verified-email-correction";
 
 type Transaction = Prisma.TransactionClient;
 
@@ -117,6 +118,12 @@ export async function quarantineReconciledMissingReferenceReceipts(
     select: { email: true },
   });
   if (!payer?.email) throw new Error("Checkout payer account is missing for failed Ripple receipt");
+  const correction = evidenceSnapshot?.verifiedEmailCorrection === undefined ? null
+    : readVerifiedEmailCorrection(evidenceSnapshot.verifiedEmailCorrection);
+  if (correction) {
+    requireMatch(receipts.length === 1 && evidenceSnapshot?.verifiedReceiptId === receipts[0].id);
+    requireMatch(normalizeRippleEmail(payer.email) === correction.correctedEmail);
+  }
 
   const eventAt = input.providerEventAt.getTime();
   requireMatch(
@@ -139,7 +146,7 @@ export async function quarantineReconciledMissingReferenceReceipts(
     requireMatch(receipt.customerEmailNorm !== null);
     requireMatch(
       normalizeRippleEmail(receipt.customerEmailNorm ?? "") ===
-        normalizeRippleEmail(payer.email),
+        (correction?.originalEmail ?? normalizeRippleEmail(payer.email)),
     );
     requireMatch(sameSecond(receipt.eventTimestamp.getTime(), eventAt));
 
