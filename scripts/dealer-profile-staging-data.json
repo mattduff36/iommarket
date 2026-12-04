@@ -1,0 +1,79 @@
+[
+  {
+    "slug": "bvs-vehicles",
+    "name": "BVS Vehicles",
+    "website": "https://bvsvehicles.com/",
+    "bio": "Used car sales and vehicle servicing in Braddan. Visit the showroom at Springham Park, Spring Valley Industrial Estate.",
+    "phone": "01624 676242",
+    "logo": "https://cdn.web.dragon2000.net/wp-content/uploads/sites/732/2025/10/15100629/BVS-Vehicles-Favicon-master.png"
+  },
+  {
+    "slug": "dw-cars",
+    "name": "DW Cars",
+    "website": "https://www.dwcars.info/",
+    "bio": "Isle of Man dealer offering new and used cars. Browse the dealer’s website for current stock and finance information.",
+    "logo": "https://www.dwcars.info/images/top_logo.png"
+  },
+  {
+    "slug": "handh-motorcycles",
+    "name": "H&H Motorcycles",
+    "website": "https://www.handhmotorcycles.im/",
+    "bio": "Family-run motorcycle shop on Douglas’s South Quay, selling new and used bikes, parts and riding gear, with a servicing workshop.",
+    "phone": "01624 665646",
+    "source": "https://www.handhmotorcycles.im/contact",
+    "logo": "https://www.handhmotorcycles.im/assets/images/logo.svg"
+  },
+  {
+    "slug": "isle-of-man-motorcycles",
+    "name": "Isle of Man Motorcycles",
+    "website": "https://www.vanmossel.im/motorcycles",
+    "bio": "New and used motorcycles at Van Mossel MotorMall on Cooil Road, Braddan, with brands including Honda, BSA and BMW Motorrad.",
+    "phone": "01624 611700",
+    "source": "https://www.vanmossel.im/motorcycles/contact-us",
+    "logo": "Header logo on official dealer page"
+  },
+  {
+    "slug": "manx-car-store",
+    "name": "Manx Car Store",
+    "website": "https://www.manxcarstore.com/",
+    "bio": "Used cars and vans at Kirby Farm Industrial Estate on Vicarage Road, Douglas. Current cars and vans are listed on the dealer’s website.",
+    "phone": "01624 821930",
+    "logo": "https://www.manxcarstore.com/dist/img/webp/logo.webp"
+  },
+  {
+    "slug": "motorsaveltd",
+    "name": "Motorsave ltd",
+    "website": "https://www.motorsave.im/",
+    "bio": "Used cars, 4x4s and commercial vehicles at Balderton Court in Balthane, Ballasalla.",
+    "phone": "07624 305000",
+    "source": "https://www.facebook.com/p/MotorSave-Ltd-100077994693169/",
+    "logo": "Public profile picture on official MotorSave Ltd Facebook page, photo 885547421_1160226199920526_6828368601831591129"
+  },
+  {
+    "slug": "skillannaylor-car-company",
+    "name": "SkillanNaylor Car Company",
+    "website": "https://sncc.im/",
+    "bio": "Isle of Man dealership selling used cars. Browse current stock or contact the showroom to arrange a test drive.",
+    "phone": "01624 626200",
+    "source": "https://sncc.im/contact/",
+    "logo": "https://sncc.im/wp-content/uploads/2019/03/Full-SNCC-logo-White-Small.png"
+  },
+  {
+    "slug": "van-mossel-jacksons",
+    "name": "Van Mossel Jacksons",
+    "website": "https://www.vanmossel.im/jacksons",
+    "bio": "New and used car sales, servicing and parts on Cooil Road in Braddan. The showroom covers brands including BMW, Audi, Mercedes-Benz and Volkswagen.",
+    "phone": "01624 616161",
+    "source": "https://www.vanmossel.im/jacksons/contact-us",
+    "logo": "Header logo on official dealer page"
+  },
+  {
+    "slug": "van-mossel-motor-mall",
+    "name": "Van Mossel Motor Mall",
+    "website": "https://www.vanmossel.im/motormall",
+    "bio": "New and used cars and vans, plus servicing and parts, at the MotorMall showroom on Cooil Road in Braddan.",
+    "phone": "01624 611700",
+    "source": "https://www.vanmossel.im/motormall/contact-us",
+    "logo": "Header logo on official dealer page"
+  }
+]
