@@ -9,7 +9,7 @@ import {
   redactStack,
   sanitizeRequestPath,
 } from "./redact";
-import { coerceSeverity, maxSeverity } from "./severity";
+import { coerceSeverity, exceptionSeverity, maxSeverity } from "./severity";
 import { dispatchMonitoringAlerts } from "./alerts";
 import { logMonitoringFallback } from "./fallback-log";
 import { recordCaptureFailure, recordCaptureSuccess } from "./health";
@@ -238,7 +238,7 @@ export async function captureException(
   try {
     const payload = extractErrorPayload(input.error);
     const source = input.source;
-    const severity = coerceSeverity(input.severity, source);
+    const severity = exceptionSeverity(source, payload.message, input.severity);
     const context = sanitizeMonitoringContext({ ...input, extra: { ...input.extra, operationFacts: readErrorFacts(input.error) } });
 
     const message = redactFreeText(payload.message);
