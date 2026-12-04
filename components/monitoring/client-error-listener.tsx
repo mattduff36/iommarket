@@ -106,7 +106,7 @@ export function ClientErrorListener() {
       void sendClientMonitoringEvent(payload);
     }
 
-    window.addEventListener("load", onLoad, true);
+    document.addEventListener("load", onLoad, true);
     window.addEventListener("error", onError, true);
     window.addEventListener("unhandledrejection", onUnhandledRejection);
 
@@ -140,7 +140,7 @@ export function ClientErrorListener() {
     }
 
     return () => {
-      window.removeEventListener("load", onLoad, true);
+      document.removeEventListener("load", onLoad, true);
       window.removeEventListener("error", onError, true);
       window.removeEventListener("unhandledrejection", onUnhandledRejection);
       restoreConsole();
