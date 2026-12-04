@@ -66,7 +66,7 @@ describe("GET /api/media/listing-photo widths", () => {
       headers: { "x-forwarded-for": "192.0.2.21" },
     }));
     expect(response.status).toBe(429);
-    expect(response.headers.get("server-timing")).toBe('itrader-media-limit;desc="shared-window"');
+    expect(response.headers.get("server-timing")).toMatch(/^itrader-media-limit;desc="shared-window", itrader-media-trace;desc="[a-f0-9-]{36}"$/);
     expect(response.headers.get("retry-after")).toBeTruthy();
     expect(authorize).not.toHaveBeenCalled();
   });

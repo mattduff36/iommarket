@@ -22,6 +22,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { db } from "@/lib/db";
+import { currentRippleReceiptOutcomes } from "@/lib/payments/ripple-receipt-outcome";
 import { IssueStatusControls } from "./issue-status-controls";
 import { MonitoringInvestigation } from "@/components/admin/monitoring-investigation";
 import { CursorPromptControls } from "./cursor-prompt-controls";
@@ -81,6 +82,7 @@ export default async function MonitoringIssuePage({ params }: Props) {
     : null;
 
   if (!issue) notFound();
+  const receiptOutcomes = await currentRippleReceiptOutcomes(issue.events);
   const plain = monitoringErrorCopy({
     title: issue.title,
     message: issue.sampleMessage,
@@ -208,6 +210,7 @@ export default async function MonitoringIssuePage({ params }: Props) {
           {issue.events.map((event) => (
             <MonitoringEventContext
               key={event.id}
+              receiptOutcome={receiptOutcomes.get(event.id)}
               logsBaseUrl={process.env.MONITORING_VERCEL_LOGS_BASE_URL}
               event={{
                 ...event,

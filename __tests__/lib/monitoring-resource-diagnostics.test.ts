@@ -32,11 +32,13 @@ describe("closed resource failure evidence", () => {
     const url = "https://itrader.im/api/media/listing-photo?imageId=private";
     const { collect } = setup([timing({
       name: url, responseStatus: 429,
-      serverTiming: [{ name: "itrader-media-limit", description: "shared-window" }],
+      serverTiming: [{ name: "itrader-media-limit", description: "shared-window" },
+        { name: "itrader-media-trace", description: "cd1bb385-7bbb-4367-a98c-dc0815808e87" }],
     })]);
     const photo = { tagName: "IMG", currentSrc: url, ariaHidden: "true" };
     expect(collect(failure(photo))).toMatchObject({
       responseStatus: 429, mediaDenialSource: "shared-window", decorativePhoto: true,
+      denialTrace: "cd1bb385-7bbb-4367-a98c-dc0815808e87",
     });
     expect(safeResourceDiagnostic({
       elementKind: "img", target: "/api/media/listing-photo", responseStatus: 429, mediaDenialSource: "arbitrary",

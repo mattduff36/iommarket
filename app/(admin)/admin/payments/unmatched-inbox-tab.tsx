@@ -38,7 +38,9 @@ export function UnmatchedInboxTab({
       <p className="mb-4 text-sm text-text-secondary">
         These receipts cannot be attached directly because they do not contain
         a trustworthy signed checkout reference. Use the reconciliation queue
-        only when a persisted checkout attempt identifies the payment.
+        only when a persisted checkout attempt identifies the payment. If the payer email differs
+        from the iTrader account, a later correction in Ripple leaves this receipt as originally received.
+        Ask Ripple to confirm the payment reference and its link to the corrected customer.
       </p>
       <AdminTable minWidth="wide">
         <TableHeader>
@@ -60,7 +62,7 @@ export function UnmatchedInboxTab({
               <TableCell className="text-sm text-text-primary">
                 {row.packageName ?? row.linkCode ?? "Unknown"}
                 <p className="mt-1 text-xs text-text-secondary">
-                  {row.customerEmailNorm ?? "Payer email unavailable"}
+                  Payer at checkout: {row.customerEmailNorm ?? "Payer email unavailable"}
                 </p>
                 <p className="mt-1 text-xs text-text-tertiary">{row.eventType}</p>
               </TableCell>

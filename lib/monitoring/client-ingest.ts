@@ -51,9 +51,14 @@ export function createClientEventKey(payload: ClientEventPayload): string {
   ].join("|");
 }
 
+export function captureClientContext() {
+  return { diagnostics: browserDiagnostics(), requests: requestDiagnostics() };
+}
+
 export async function sendClientMonitoringEvent(
   payload: ClientEventPayload,
   fetchImpl: typeof fetch = fetch,
+  context = captureClientContext(),
 ): Promise<string | null> {
   const route = payload.route ?? (typeof window !== "undefined" ? window.location.pathname : undefined);
   if (isMonitoringIngestPath(route)) return null;
@@ -65,7 +70,7 @@ export async function sendClientMonitoringEvent(
       body: JSON.stringify({
         ...payload,
         tags: { ...payload.tags, clientRelease: process.env.NEXT_PUBLIC_MONITORING_RELEASE || undefined },
-        extra: { ...payload.extra, diagnostics: browserDiagnostics(), requests: requestDiagnostics(),
+        extra: { ...payload.extra, ...context,
           triggeringRequest: safeRequestDiagnostic(payload.extra?.triggeringRequest),
           resource: safeResourceDiagnostic(payload.extra?.resource) },
         message: redactFreeText(payload.message).slice(0, 2000),

@@ -10,7 +10,7 @@ import {
 } from "@/components/payments/ripple-demo-checkout-dialog";
 import { isUncertainActionResult, UNCERTAIN_CHECKOUT_MESSAGE } from "@/lib/forms/outcome-uncertainty";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { isRippleDemoCheckoutUrl } from "@/lib/payments/demo-checkout";
+import { isRippleDemoCheckoutUrl, rippleCheckoutReferrerPolicy } from "@/lib/payments/demo-checkout";
 import { Star } from "lucide-react";
 import { formatGbpFromPence } from "@/lib/formatting/gbp";
 import { PaymentAwaitingStatus } from "@/components/payments/payment-awaiting-status";
@@ -98,8 +98,8 @@ export function FeaturedUpgradeButton({
           If the payment page asks for a receipt email, use your iTrader address <strong>{accountEmail}</strong>. You can correct it there before paying.
         </p>}
         {checkoutUrl && <div className="grid gap-2 sm:grid-cols-2">
-          <Button asChild><a href={checkoutUrl} target="_blank" rel="noopener noreferrer">Open payment page</a></Button>
-          <Button asChild variant="ghost" className="border border-border"><a href={checkoutUrl}>Continue in this tab</a></Button>
+          <Button asChild><a href={checkoutUrl} target="_blank" rel="noopener" referrerPolicy={rippleCheckoutReferrerPolicy(checkoutUrl)}>Open payment page</a></Button>
+          <Button asChild variant="ghost" className="border border-border"><a href={checkoutUrl} referrerPolicy={rippleCheckoutReferrerPolicy(checkoutUrl)}>Continue in this tab</a></Button>
         </div>}
         <div className="border-t border-border pt-4 empty:hidden">
           <PaymentAwaitingStatus sampleCheckoutId={sampleCheckoutId} isAwaitingPayment={isAwaitingPayment}

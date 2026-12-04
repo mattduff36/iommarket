@@ -464,7 +464,7 @@ export function CreateListingForm({
     if (block) {
       setError(photoBlockMessage({ uploading: photoUploadsBusy, recovering: localDraft.recovering,
         needsAttention: localDraft.photosNeedAttention }, "continuing") ?? block.message);
-      if (block.step === 2 && photoBusy) setPhotoErrorDiagnostics(photoGuardDiagnostics({
+      if (photoBusy || block.step === 2) setPhotoErrorDiagnostics(photoGuardDiagnostics({
         uploading: photoUploadsBusy, recovering: localDraft.recovering,
         needsAttention: localDraft.photosNeedAttention, photoCount: uploadedImages.length,
       }));

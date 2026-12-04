@@ -1,5 +1,5 @@
 /** Server-only media evidence. Never expose raw identities, URLs or client identifiers. */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { listingPhotoDeliveryQuerySchema } from "./listing-photo-query";
 import { MEDIA_DENIAL_SOURCES } from "./denial-sources";
@@ -55,9 +55,9 @@ type DenialInput = {
 
 /** At most 20 asset/source pairs per process per minute, not a distributed counter. */
 export function createMediaDenialReporter(now: () => number = Date.now, warn: (message: string) => void = console.warn) {
-  const seen = new Set<string>();
+  const seen = new Map<string, string>();
   let windowStartedAt: number | undefined;
-  return (input: DenialInput): void => {
+  return (input: DenialInput): string | undefined => {
     try {
       const facts = mediaRequestFacts(input.path);
       const denialSource = MEDIA_DENIAL_SOURCES.find(value => value === input.denialSource);
@@ -68,15 +68,19 @@ export function createMediaDenialReporter(now: () => number = Date.now, warn: (m
         seen.clear();windowStartedAt = time;
       }
       const key = `${facts.assetFingerprint}:${denialSource}`;
-      if (seen.has(key) || seen.size >= 20) return;
-      seen.add(key);
+      const existing = seen.get(key);
+      if (existing) return existing;
+      if (seen.size >= 20) return;
+      const denialTrace = randomUUID();
       const retry = input.retryAfterSeconds;
       warn(JSON.stringify({
-        kind: "media-read-denied", status: 429, ...facts, denialSource,
+        kind: "media-read-denied", status: 429, ...facts, denialSource, denialTrace,
         ...(Number.isInteger(retry) && retry >= 1 && retry <= 86_400 ? { retryAfterSeconds: retry } : {}),
         ...(typeof input.requestId === "string" && /^[A-Za-z0-9:_-]{8,160}$/.test(input.requestId) ? { requestId: input.requestId } : {}),
         ...(typeof input.release === "string" && /^[a-f0-9]{40}$/i.test(input.release) ? { release: input.release } : {}),
       }));
+      seen.set(key, denialTrace);
+      return denialTrace;
     } catch { /* Logging failures must not change the rate-limit response. */ }
   };
 }

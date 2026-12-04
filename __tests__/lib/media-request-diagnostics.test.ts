@@ -29,12 +29,17 @@ describe("bounded server media diagnostics", () => {
     const warn = vi.fn();
     const report = createMediaDenialReporter(() => now, warn);
     const input = { path, denialSource: "shared-window", retryAfterSeconds: 30, requestId: "lhr1::abc-123", release: "a".repeat(40) };
-    report(input);report(input);
+    const trace = report(input);
+    expect(trace).toMatch(/^[a-f0-9-]{36}$/);
+    expect(report(input)).toBe(trace);
+    expect(JSON.parse(warn.mock.calls[0][0]).denialTrace).toBe(trace);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(JSON.parse(warn.mock.calls[0][0])).toMatchObject({ kind: "media-read-denied", status: 429, denialSource: "shared-window", retryAfterSeconds: 30, requestId: "lhr1::abc-123", release: "a".repeat(40) });
     for (let i = 0; i < 30; i++) report({ ...input, path: path.replace("img-1", `img-${i + 2}`) });
     expect(warn).toHaveBeenCalledTimes(20);
-    now += 60_000;report(input);
+    expect(report({ ...input, path: path.replace("img-1", "over-cap") })).toBeUndefined();
+    now += 60_000;
+    expect(report(input)).not.toBe(trace);
     expect(warn).toHaveBeenCalledTimes(21);
   });
   it("drops unsafe metadata and never throws into the media response", () => {

@@ -118,13 +118,17 @@ describe("FeaturedUpgradeButton preview checkout", () => {
   });
 
   it.each([true, false])("shows recovery links for opened=%s and reuses checkout", async (opened) => {
+    const checkoutUrl = "https://portal.startyourripple.co.uk/card/client/pay/1234567890abcdef";
     openCheckoutMock.mockReturnValue(opened);
-    upgradeFeaturedMock.mockResolvedValue({ data: { checkoutUrl: "https://checkout.example/featured" } });
+    upgradeFeaturedMock.mockResolvedValue({ data: { checkoutUrl } });
     render(<FeaturedUpgradeButton listingId="listing-1" featuredUpgradePricePence={500} />);
     fireEvent.click(screen.getByRole("button", { name: /Upgrade -/ }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(opened ? "opened in another tab" : "may have blocked");
-    expect(screen.getByRole("link", { name: "Continue in this tab" })).toHaveAttribute("href", "https://checkout.example/featured");
+    expect(screen.getByRole("link", { name: "Continue in this tab" })).toHaveAttribute("href", checkoutUrl);
+    expect(screen.getByRole("link", { name: "Continue in this tab" })).toHaveAttribute("referrerpolicy", "strict-origin");
+    expect(screen.getByRole("link", { name: "Open payment page" })).toHaveAttribute("referrerpolicy", "strict-origin");
+    expect(screen.getByRole("link", { name: "Open payment page" })).toHaveAttribute("rel", "noopener");
     expect(screen.getByRole("link", { name: "Open payment page" })).toHaveAttribute("target", "_blank");
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     fireEvent.click(screen.getByRole("button", { name: /Upgrade -/ }));

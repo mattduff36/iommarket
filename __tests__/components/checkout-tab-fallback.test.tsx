@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { rippleCheckoutReferrerPolicy } from "@/lib/payments/demo-checkout";
 import { fireEvent, render, screen } from "@testing-library/react";
 import {
   openCheckoutInNewTab,
@@ -27,7 +28,26 @@ describe("checkout tab recovery", () => {
     const link = screen.getByRole("link", { name: "Open checkout in a new tab" });
     expect(link).toHaveAttribute("href", "/sample-checkout/sample1");
     expect(link).toHaveAttribute("target", "_blank");
-    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(link).toHaveAttribute("rel", "noopener");
+    expect(link).toHaveAttribute("referrerpolicy", "no-referrer");
+  });
+
+  it("opens a trusted Ripple pay link from the merchant document and detaches its opener", () => {
+    const url = "https://portal.startyourripple.co.uk/card/client/pay/1234567890abcdef?email=buyer%40example.com";
+    const tab = { opener: window, focus: vi.fn() };
+    const open = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      expect(this.ownerDocument).toBe(document);
+      expect(this.target).toBe(open.mock.calls[0][1]);
+      expect(this.referrerPolicy).toBe("strict-origin");
+      expect(this.href).toBe(url);
+    });
+
+    expect(openCheckoutInNewTab(url)).toBe(true);
+    expect(click).toHaveBeenCalledOnce();
+    expect(tab.opener).toBeNull();
+    expect(rippleCheckoutReferrerPolicy(url.replace(".co.uk/", ".co.uk.example.com/"))).toBe("no-referrer");
+    expect(rippleCheckoutReferrerPolicy(url.replace("/card/client/", "/card/demo-gym/"))).toBe("no-referrer");
   });
 
   it("severs the opener and suppresses referrer before navigating provider content", () => {
