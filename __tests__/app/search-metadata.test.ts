@@ -77,14 +77,14 @@ describe("search metadata robots", () => {
     });
     expect(metadata.twitter).toMatchObject({
       card: "summary_large_image",
-      images: [{ url: "/og/itrader-social.png?v=official-20261003", alt: "iTrader.im, the Isle of Man vehicle marketplace" }],
+      images: [{ url: "/og/itrader-marketplace-fd362266.png", alt: "iTrader.im, the Isle of Man vehicle marketplace" }],
     });
     expect(metadata.alternates?.canonical).toBe(
       buildCanonicalUrl("/search?category=car"),
     );
     const images = metadata.openGraph?.images;
     const image = Array.isArray(images) ? images[0] : images;
-    expect(image).toMatchObject({ url: "/og/itrader-social.png?v=official-20261003", width: 1200, height: 630 });
+    expect(image).toMatchObject({ url: "/og/itrader-marketplace-fd362266.png", width: 1200, height: 630 });
   });
 
   it("uses local van metadata on the original indexable category URL", async () => {

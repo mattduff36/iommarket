@@ -3,13 +3,14 @@ import type { RuntimeEnv } from "@/lib/runtime-env";
 import { isSearchIndexingEnabled } from "@/lib/seo/indexing-policy";
 import { buildCanonicalUrl } from "@/lib/seo/structured-data";
 
-export const DEFAULT_SOCIAL_IMAGE_PATH = "/og/itrader-social.png?v=official-20261003";
+export const DEFAULT_SOCIAL_IMAGE_PATH = "/og/itrader-marketplace-fd362266.png";
 export const DEFAULT_SOCIAL_IMAGE_WIDTH = 1200;
 export const DEFAULT_SOCIAL_IMAGE_HEIGHT = 630;
 export const DEFAULT_SOCIAL_IMAGE_ALT = "iTrader.im, the Isle of Man vehicle marketplace";
 
 export interface SocialImage {
   url: string;
+  type?: string;
   width?: number;
   height?: number;
   alt: string;
@@ -18,6 +19,7 @@ export interface SocialImage {
 export function defaultSocialImage(alt = DEFAULT_SOCIAL_IMAGE_ALT): SocialImage {
   return {
     url: DEFAULT_SOCIAL_IMAGE_PATH,
+    type: "image/png",
     width: DEFAULT_SOCIAL_IMAGE_WIDTH,
     height: DEFAULT_SOCIAL_IMAGE_HEIGHT,
     alt,
