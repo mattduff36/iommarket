@@ -35,7 +35,7 @@ interface Props {
   total: number;
   pageSize: number;
   initialPage?: number;
-  linkVanPages?: boolean;
+  nextPageCategory?: string;
   queryParams: SearchParams;
   enableFavourites?: boolean;
 }
@@ -47,7 +47,7 @@ export function ListingResultsClient({
   total,
   pageSize,
   initialPage = 1,
-  linkVanPages = false,
+  nextPageCategory,
   queryParams,
   enableFavourites = false,
 }: Props) {
@@ -245,10 +245,10 @@ export function ListingResultsClient({
               Loading more listings...
             </span>
           ) : (
-            linkVanPages ? (
+            nextPageCategory ? (
               <Button asChild size="sm" variant="ghost">
                 <a rel="next" href={buildSearchUrl(queryParams, { page: String(page + 1) })}>
-                  Next page of vans
+                  Next page of {nextPageCategory}
                 </a>
               </Button>
             ) : "Scroll for more"

@@ -67,12 +67,12 @@ describe("search metadata robots", () => {
     });
 
     expect(metadata.robots).toEqual({ index: true, follow: true });
-    expect(metadata.title).toBe("Cars for sale");
+    expect(metadata.title).toBe("Cars for sale on the Isle of Man");
     expect(metadata.openGraph).toMatchObject({
       type: "website",
       siteName: "itrader.im",
       locale: "en_GB",
-      title: "Cars for sale",
+      title: "Cars for sale on the Isle of Man",
       url: buildCanonicalUrl("/search?category=car"),
     });
     expect(metadata.twitter).toMatchObject({

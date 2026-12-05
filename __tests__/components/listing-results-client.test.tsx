@@ -50,7 +50,7 @@ describe("ListingResultsClient pagination", () => {
     vi.stubGlobal("fetch", fetchMock);
     const item = { id: "two", title: "Second van", price: 1, featured: false, categoryName: "Van", regionName: "United Kingdom" };
     render(<ListingResultsClient initialListings={[item]} total={3} pageSize={1} initialPage={2}
-      linkVanPages queryParams={{ category: "van" }} />);
+      nextPageCategory="vans" queryParams={{ category: "van" }} />);
     expect(screen.getByRole("link", { name: "Next page of vans" }).getAttribute("href")).toBe("/search?category=van&page=3");
     expect(await screen.findByText("Third van")).toBeTruthy();
     expect(fetchMock.mock.calls[0][0]).toContain("category=van&page=3");

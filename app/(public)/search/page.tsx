@@ -551,7 +551,9 @@ export default async function SearchPage({ searchParams }: Props) {
           total={total}
           pageSize={pageSize}
           initialPage={page}
-          linkVanPages={selectedCategory?.slug === "van" && Object.entries(requested).every(([key, value]) => !value || key === "category" || key === "page")}
+          nextPageCategory={vehicleSlug && Object.entries(requested).every(([key, value]) => !value || key === "category" || key === "page")
+            ? selectedCategory?.name.toLowerCase()
+            : undefined}
           queryParams={currentParams}
           enableFavourites={Boolean(currentUser)}
         />
