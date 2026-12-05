@@ -22,8 +22,6 @@ import {
 import { availableCuratedSearches, hasCuratedStock, matchCuratedSearch } from "@/lib/seo/curated-search";
 import { categoryLandingCopy } from "@/lib/seo/category-copy";
 import { publicPageMetadata } from "@/lib/seo/page-metadata";
-import { buildCategorySearchPath } from "@/lib/navigation-paths";
-import Link from "@/components/navigation/link";
 import { listingPhotoSelect, toListingPhotoSource } from "@/lib/images/photo";
 import { findListingsInAttributeOrder } from "@/lib/search/attribute-sort";
 import {
@@ -475,29 +473,7 @@ export default async function SearchPage({ searchParams }: Props) {
           {resultHeading}
         </h1>
         {categoryLanding && categoryCopy ? (
-          <div className="mt-3 max-w-3xl space-y-3 text-sm leading-relaxed text-text-secondary">
-            <p>{categoryCopy.intro}</p>
-            <p>
-              <Link href="/sell-on-the-isle-of-man" className="text-text-trust hover:underline">
-                Sell a vehicle on the Isle of Man
-              </Link>
-              {" · "}
-              <Link href="/dealer-advertising" className="text-text-trust hover:underline">
-                Advertise as a dealer
-              </Link>
-            </p>
-            <ul className="flex flex-wrap gap-x-4 gap-y-2">
-              {categories
-                .filter((category) => category.slug !== selectedCategory?.slug)
-                .map((category) => (
-                  <li key={category.slug}>
-                    <Link href={buildCategorySearchPath(category.slug)} className="text-text-trust hover:underline">
-                      {category.name}
-                    </Link>
-                  </li>
-                ))}
-            </ul>
-          </div>
+          <p className="mt-3 max-w-3xl text-sm leading-relaxed text-text-secondary">{categoryCopy.intro}</p>
         ) : null}
       </div>
       <div className="sticky top-16 z-20 bg-canvas/95 backdrop-blur-sm py-2 mb-5 border-b border-border">
@@ -515,6 +491,7 @@ export default async function SearchPage({ searchParams }: Props) {
             value: r.slug,
           }))}
           initial={currentParams}
+          quickSearches={relatedSearches}
           mode="instant"
           showAdvancedInline
           className="mb-0"
@@ -569,16 +546,7 @@ export default async function SearchPage({ searchParams }: Props) {
           No listings found. Try adjusting your search.
         </p>
       )}
-      {vehicleSlug === "car" && categoryLanding && (
-        <nav aria-label="More about cars" className="mt-6 flex flex-wrap gap-x-4 gap-y-2 text-sm">
-          {relatedSearches.map(({ path, heading }) => (
-            <Link key={path} href={path} className="text-text-trust hover:underline">{heading}</Link>
-          ))}
-          <Link href="/market-reports/used-car-prices-2026-12-05" className="text-text-trust hover:underline">
-            Isle of Man used-car asking prices
-          </Link>
-        </nav>
-      )}
+
     </div>
   );
 }

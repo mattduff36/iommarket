@@ -142,8 +142,8 @@ export function ListingResultsClient({
         <p className="text-sm text-text-secondary">
           {total} result{total !== 1 ? "s" : ""} found
         </p>
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-sm text-text-secondary">
+        <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-3 sm:w-auto sm:justify-start">
+          <label className="flex w-full min-w-0 items-center gap-2 whitespace-nowrap text-sm text-text-secondary sm:w-auto">
             Sort by
             <select
               value={sort}
@@ -151,7 +151,7 @@ export function ListingResultsClient({
                 const nextSort = event.target.value === "featured" ? undefined : event.target.value;
                 router.push(buildSearchUrl(queryParams, { sort: nextSort, page: undefined }));
               }}
-              className="h-9 rounded-md border border-border bg-surface px-2 text-sm text-text-primary focus:outline-none focus:border-border-focus"
+              className="h-9 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 text-sm text-text-primary focus:outline-none focus:border-border-focus"
             >
               {SEARCH_SORT_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -246,9 +246,9 @@ export function ListingResultsClient({
             </span>
           ) : (
             nextPageCategory ? (
-              <Button asChild size="sm" variant="ghost">
+              <Button asChild size="sm" variant="ghost" className="border border-border">
                 <a rel="next" href={buildSearchUrl(queryParams, { page: String(page + 1) })}>
-                  Next page of {nextPageCategory}
+                  Next page of {nextPageCategory} <span aria-hidden="true">→</span>
                 </a>
               </Button>
             ) : "Scroll for more"

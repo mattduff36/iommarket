@@ -1,4 +1,5 @@
 import Link from "@/components/navigation/link";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { Breadcrumbs } from "@/components/layout/breadcrumbs";
 import { publicPageMetadata } from "@/lib/seo/page-metadata";
 
@@ -47,7 +48,7 @@ export default function UsedCarPriceReport() {
         These are sellers’ advertised prices on one marketplace on one date. The amount a buyer paid
         and any change in prices over time are outside the scope of this snapshot.
       </p>
-      <Link className="mt-6 inline-block text-text-trust hover:underline" href="/search?condition=USED&category=car">Browse current used cars</Link>
+      <Link className={buttonVariants({ variant: "ghost", size: "sm", className: "mt-6 border border-border" })} href="/search?condition=USED&category=car">Browse current used cars</Link>
     </div>
   );
 }
