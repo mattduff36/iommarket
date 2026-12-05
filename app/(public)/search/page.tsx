@@ -19,6 +19,7 @@ import {
   knownVehicleCategorySlug,
   scopeCategorySearchRecord,
 } from "@/lib/search/category-filters";
+import { availableCuratedSearches, hasCuratedStock, matchCuratedSearch } from "@/lib/seo/curated-search";
 import { categoryLandingCopy } from "@/lib/seo/category-copy";
 import { publicPageMetadata } from "@/lib/seo/page-metadata";
 import { buildCategorySearchPath } from "@/lib/navigation-paths";
@@ -73,7 +74,8 @@ interface Props {
 }
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
-  const sp = normalizeSearchParams(await searchParams);
+  const raw = await searchParams;
+  const sp = normalizeSearchParams(raw);
   const activeCategory = sp.category
     ? await db.category.findFirst({
         where: {
@@ -87,13 +89,15 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const categoryCopy = activeCategory
     ? categoryLandingCopy(activeCategory.slug, activeCategory.name)
     : null;
+  const curated = activeCategory?.slug === "car" ? matchCuratedSearch(raw) : undefined;
+  const canonicalOrder = Object.keys(raw).join("&") === Object.keys(curated?.filters ?? {}).join("&");
   return publicPageMetadata({
-    title: sp.q ? `Search: ${sp.q}` : categoryCopy?.title ?? "Search",
+    title: curated?.heading ?? (sp.q ? `Search: ${sp.q}` : categoryCopy?.title ?? "Search"),
     description:
-      categoryCopy?.description ??
+      curated?.description ?? categoryCopy?.description ??
       "Search cars, vans, motorbikes and motorhomes on iTrader.im, including vehicles located in the Isle of Man and the United Kingdom.",
     path: seo.canonicalPath,
-    index: seo.indexable,
+    index: curated ? canonicalOrder && await hasCuratedStock(curated) : seo.indexable,
   });
 }
 
@@ -105,7 +109,8 @@ interface NumericRangeFilter {
 
 export default async function SearchPage({ searchParams }: Props) {
   await expireStaleLiveListings();
-  const requested = normalizeSearchParams(await searchParams);
+  const raw = await searchParams;
+  const requested = normalizeSearchParams(raw);
   const selectedCategory = requested.category
     ? await db.category.findFirst({
         where: {
@@ -416,7 +421,9 @@ export default async function SearchPage({ searchParams }: Props) {
     ? categoryLandingCopy(selectedCategory.slug, selectedCategory.name)
     : null;
   const categoryLanding = Boolean(categoryCopy && !query && searchSeo.indexable);
-  const resultHeading = query ? `Results for “${query}”` : categoryCopy?.heading ?? "All Listings";
+  const curated = vehicleSlug === "car" ? matchCuratedSearch(raw) : undefined;
+  const relatedSearches = vehicleSlug === "car" && categoryLanding ? await availableCuratedSearches() : [];
+  const resultHeading = curated?.heading ?? (query ? `Results for “${query}”` : categoryCopy?.heading ?? "All Listings");
   const breadcrumbLabel = query
     ? resultHeading
     : selectedCategory?.name ??
@@ -561,6 +568,13 @@ export default async function SearchPage({ searchParams }: Props) {
         <p className="text-center py-16 text-text-secondary">
           No listings found. Try adjusting your search.
         </p>
+      )}
+      {relatedSearches.length > 0 && (
+        <nav aria-label="More car searches" className="mt-6 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+          {relatedSearches.map(({ path, heading }) => (
+            <Link key={path} href={path} className="text-text-trust hover:underline">{heading}</Link>
+          ))}
+        </nav>
       )}
     </div>
   );

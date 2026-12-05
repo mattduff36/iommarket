@@ -5,6 +5,7 @@ import { buildCanonicalUrl } from "@/lib/seo/structured-data";
 const mocks = vi.hoisted(() => ({
   expireStaleLiveListings: vi.fn(),
   listingFindMany: vi.fn(),
+  listingFindFirst: vi.fn(),
   dealerFindMany: vi.fn(),
   categoryFindMany: vi.fn(),
 }));
@@ -28,7 +29,7 @@ vi.mock("@/lib/listings/sample-visibility", async (importOriginal) => {
 
 vi.mock("@/lib/db", () => ({
   db: {
-    listing: { findMany: mocks.listingFindMany },
+    listing: { findMany: mocks.listingFindMany, findFirst: mocks.listingFindFirst },
     dealerProfile: { findMany: mocks.dealerFindMany },
     category: { findMany: mocks.categoryFindMany },
   },
@@ -122,6 +123,18 @@ describe("sitemap", () => {
       orderBy: { sortOrder: "asc" },
     });
     expect(mocks.expireStaleLiveListings).not.toHaveBeenCalled();
+  });
+
+  it("includes stocked curated searches and excludes the empty one", async () => {
+    process.env.VERCEL_ENV = "production";
+    setNodeEnv("production");
+    process.env.PRODUCTION_LAUNCH_ENABLED = "1";
+    mocks.categoryFindMany.mockResolvedValue([{ slug: "car", createdAt: new Date() }]);
+    mocks.listingFindFirst.mockResolvedValueOnce({ id: "auto" }).mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "ev" });
+    const urls = (await sitemap()).map((entry) => entry.url);
+    expect(urls).toContain(buildCanonicalUrl("/search?condition=USED&category=car&transmission=Automatic"));
+    expect(urls).toContain(buildCanonicalUrl("/search?category=car&fuelType=Electric"));
+    expect(urls).not.toContain(buildCanonicalUrl("/search?condition=USED&category=car&maxPrice=10000"));
   });
 
   it("omits catalogue URLs and does not query the database while production is gated", async () => {
