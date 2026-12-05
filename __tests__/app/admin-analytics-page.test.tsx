@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { isAdmin } from "@/lib/auth";
 import { loadGoogleAnalytics } from "@/lib/analytics/google-analytics";
 
 const { dbMock, expireStaleLiveListingsMock, getSampleVisibilityMock } = vi.hoisted(
@@ -7,7 +8,7 @@ const { dbMock, expireStaleLiveListingsMock, getSampleVisibilityMock } = vi.hois
     getSampleVisibilityMock: vi.fn(),
     expireStaleLiveListingsMock: vi.fn(),
     dbMock: {
-      listingView: { count: vi.fn() },
+      listingView: { count: vi.fn(), findFirst: vi.fn() },
       user: { count: vi.fn() },
       listing: { count: vi.fn(), findMany: vi.fn() },
       favourite: { count: vi.fn(), groupBy: vi.fn() },
@@ -21,6 +22,7 @@ const { dbMock, expireStaleLiveListingsMock, getSampleVisibilityMock } = vi.hois
 
 const PLACEHOLDER_AUTH_PREFIX = "00000000-0000-0000-0000-";
 
+vi.mock("@/lib/auth", () => ({ isAdmin: vi.fn().mockResolvedValue(true) }));
 vi.mock("@/lib/db", () => ({ db: dbMock }));
 
 vi.mock("@/lib/listings/expiry", async (importOriginal) => {
@@ -75,6 +77,13 @@ describe("AdminAnalyticsPage sample visibility", () => {
     dbMock.payment.count.mockResolvedValue(0);
     dbMock.subscription.count.mockResolvedValue(0);
     dbMock.$queryRaw.mockResolvedValue([]);
+  });
+
+  it("requires admin access before querying visit data", async () => {
+    vi.mocked(isAdmin).mockResolvedValueOnce(false);
+    const { default: Page } = await import("@/app/(admin)/admin/analytics/page");
+    await expect(Page({})).rejects.toThrow();
+    expect(dbMock.$queryRaw).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -1,7 +1,7 @@
 "use client";
 
 import { ReportableError } from "@/components/monitoring/reportable-error";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { contactSeller } from "@/actions/listings";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -18,9 +18,11 @@ import { trackMarketplaceEvent } from "@/lib/analytics/track-client";
 
 interface Props {
   listingId: string;
+  visitId?: string | null;
 }
 
-export function ContactSellerForm({ listingId }: Props) {
+export function ContactSellerForm({ listingId, visitId }: Props) {
+  const sending = useRef(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -28,6 +30,7 @@ export function ContactSellerForm({ listingId }: Props) {
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (sending.current || sent) return;
     setError(null);
     setFieldErrors({});
     setIsSending(true);
@@ -47,8 +50,17 @@ export function ContactSellerForm({ listingId }: Props) {
       return;
     }
 
-    const result = await contactSeller(parsed.data);
-    setIsSending(false);
+    sending.current = true;
+    let result;
+    try {
+      result = await contactSeller(parsed.data, visitId);
+    } catch {
+      setError("We couldn't confirm delivery. Please check before sending again.");
+      return;
+    } finally {
+      sending.current = false;
+      setIsSending(false);
+    }
 
     if (result.error) {
       const split = splitActionError(result.error);
@@ -56,8 +68,12 @@ export function ContactSellerForm({ listingId }: Props) {
       setError(split.formError);
       return;
     }
-    trackMarketplaceEvent("contact_seller_submitted", { listingId });
     setSent(true);
+    try {
+      trackMarketplaceEvent("contact_seller_submitted", { listingId });
+    } catch {
+      // A browser can deny access to analytics storage after delivery.
+    }
   }
 
   if (sent) {
@@ -127,7 +143,7 @@ export function ContactSellerForm({ listingId }: Props) {
         tabIndex={-1}
         className="hidden"
       />
-      <Button type="submit" className="w-full">
+      <Button type="submit" disabled={isSending} className="w-full">
         {isSending ? "Sending..." : "Send Message"}
       </Button>
     </form>

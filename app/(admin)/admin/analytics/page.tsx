@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 
+import { isAdmin } from "@/lib/auth";
+import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -18,6 +20,8 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import { AdminEmptyState } from "@/components/admin/admin-empty-state";
 import { AdminPageHeader } from "@/components/admin/admin-page-header";
+import { loadContactReport } from "@/lib/analytics/contact-report";
+import { ContactReport } from "@/components/admin/analytics/contact-report";
 import { AnalyticsPanel } from "@/components/admin/analytics/analytics-panel";
 import { AnalyticsRangeControl } from "@/components/admin/analytics/analytics-range-control";
 import { CityRankList } from "@/components/admin/analytics/city-rank-list";
@@ -48,6 +52,7 @@ function sellerName(listing: { dealer: { name: string } | null; user: { email: s
 export default async function AdminAnalyticsPage(props: {
   searchParams?: Promise<{ range?: string }>;
 }) {
+  if (!(await isAdmin())) redirect("/");
   await expireStaleLiveListings();
   const params = props.searchParams ? await props.searchParams : {};
   const now = new Date();
@@ -176,7 +181,7 @@ export default async function AdminAnalyticsPage(props: {
   const favouriteListingsById = new Map(
     favouriteListings.map((listing) => [listing.id, listing]),
   );
-  const [funnel, acquisition] = await Promise.all([
+  const [funnel, acquisition, contactReport] = await Promise.all([
     loadBusinessFunnel({
       since: range.since,
       until: range.until,
@@ -184,6 +189,7 @@ export default async function AdminAnalyticsPage(props: {
       liveWhere,
     }),
     loadGoogleAnalytics({ since: range.since, until: new Date(range.until.getTime() - 1) }),
+    loadContactReport(range.since, range.until),
   ]);
   const visitorsAvailable = acquisition.status === "available";
   const energyFmAvailable = visitorsAvailable || acquisition.status === "no-data";
@@ -254,7 +260,7 @@ export default async function AdminAnalyticsPage(props: {
           />
         ) : null}
         <MetricSparkCard
-          label="Listing views"
+          label="All listing visits"
           value={funnel.views.toLocaleString("en-GB")}
           current={funnel.views}
           previous={previousListingViews}
@@ -268,6 +274,7 @@ export default async function AdminAnalyticsPage(props: {
         />
       </div>
 
+      <ContactReport report={contactReport} until={range.until} />
       <AnalyticsPanel id="daily-trend-heading" title="Daily trend" detail={range.key} className="mb-6">
         <TrendChart points={trend} includeVisitors={visitorsAvailable} />
       </AnalyticsPanel>

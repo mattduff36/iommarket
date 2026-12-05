@@ -1,6 +1,6 @@
 "use server";
 import { hasPublicListingSellerAccess } from "@/lib/listings/dealer-visibility";
-
+import { markContactEvent } from "@/lib/analytics/contact-visit";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { STOCK_REVIEW_HELD_ERROR } from "@/lib/dealer-stock-sync/draft-handoff";
@@ -1192,7 +1192,7 @@ export async function reportListing(input: ReportListingInput) {
 // ---------------------------------------------------------------------------
 // Contact Seller (signed-in account required)
 // ---------------------------------------------------------------------------
-export async function contactSeller(input: ContactSellerInput) {
+export async function contactSeller(input: ContactSellerInput, visitId: string | null = null) {
   try {
     await requireAcceptedAuth();
   } catch (error) {
@@ -1275,6 +1275,7 @@ export async function contactSeller(input: ContactSellerInput) {
       listingTitle: listing.title,
       listingUrl,
     });
+    if (visitId) await markContactEvent(listing.id, visitId, "messageSubmitted");
     return { data: { sent: true } };
   } catch (err) {
     return journeyUnknownResult({

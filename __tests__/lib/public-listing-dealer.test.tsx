@@ -43,7 +43,6 @@ describe("public listing dealer navigation", () => {
         <Breadcrumbs items={items} />
         <ListingDealerIdentity
           fallbackName="Expired Dealer"
-          phone="01624 600000"
           publicDealer={publicDealer}
         />
       </>,
@@ -64,7 +63,7 @@ describe("public listing dealer navigation", () => {
     expect(dealerWhere).toContain('"disabledAt":null');
     expect(dealerWhere).toContain('"deletedAt":null');
     expect(screen.getByText("Expired Dealer")).toBeVisible();
-    expect(screen.getByText("01624 600000")).toBeVisible();
+    expect(screen.queryByText("01624 600000")).toBeNull();
     expect(screen.queryByRole("link", { name: /Expired Dealer/ })).toBeNull();
     expect(
       screen.getByRole("link", { name: "Cars" }),
