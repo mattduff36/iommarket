@@ -28,6 +28,7 @@ const STATIC_ROUTES = [
   "/categories",
   "/dealers",
   "/vehicle-check",
+  "/market-reports/used-car-prices-2026-12-05",
   "/contact",
   "/sell-on-the-isle-of-man",
   "/dealer-advertising",

@@ -28,7 +28,15 @@ export function buildLaunchRobots(
   }
 
   return {
-    rules: CRAWLABLE_RULES,
+    rules: {
+      ...CRAWLABLE_RULES,
+      allow: [
+        "/",
+        "/api/media/listing-photo?imageId=*&source=listing&mode=fill&frame=gallery&w=",
+        "/api/media/listing-photo?imageId=*&source=listing&mode=fit&frame=gallery&w=",
+        "/api/media/listing-photo?imageId=*&source=listing&mode=social&frame=social&w=1200$",
+      ],
+    },
     sitemap: buildCanonicalUrl("/sitemap.xml"),
   };
 }

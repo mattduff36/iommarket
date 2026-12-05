@@ -569,11 +569,14 @@ export default async function SearchPage({ searchParams }: Props) {
           No listings found. Try adjusting your search.
         </p>
       )}
-      {relatedSearches.length > 0 && (
-        <nav aria-label="More car searches" className="mt-6 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+      {vehicleSlug === "car" && categoryLanding && (
+        <nav aria-label="More about cars" className="mt-6 flex flex-wrap gap-x-4 gap-y-2 text-sm">
           {relatedSearches.map(({ path, heading }) => (
             <Link key={path} href={path} className="text-text-trust hover:underline">{heading}</Link>
           ))}
+          <Link href="/market-reports/used-car-prices-2026-12-05" className="text-text-trust hover:underline">
+            Isle of Man used-car asking prices
+          </Link>
         </nav>
       )}
     </div>
