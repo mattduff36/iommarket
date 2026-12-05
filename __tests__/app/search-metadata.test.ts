@@ -87,6 +87,14 @@ describe("search metadata robots", () => {
     expect(image).toMatchObject({ url: "/og/itrader-social.png?v=official-20261003", width: 1200, height: 630 });
   });
 
+  it("keeps mixed-location vans on the original indexable category URL", async () => {
+    categoryFindFirstMock.mockResolvedValue({ slug: "van", name: "Vans" });
+    const metadata = await generateMetadata({ searchParams: Promise.resolve({ category: "van" }) });
+    expect(metadata.title).toBe("Vans for sale on the Isle of Man and in the UK");
+    expect(metadata.robots).toEqual({ index: true, follow: true });
+    expect(metadata.alternates?.canonical).toBe(buildCanonicalUrl("/search?category=van"));
+  });
+
   it("noindexes a category page on preview even when the category is valid", async () => {
     process.env.VERCEL_ENV = "preview";
     categoryFindFirstMock.mockResolvedValue({ slug: "car", name: "Cars" });

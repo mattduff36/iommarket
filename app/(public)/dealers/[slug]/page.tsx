@@ -545,6 +545,11 @@ export default async function DealerProfilePage({ params, searchParams }: Props)
       </h2>
 
         <form className="mb-4 flex items-center gap-3" method="get"><label htmlFor="dealer-stock-condition">Vehicle condition</label><select id="dealer-stock-condition" name="condition" defaultValue={condition ?? ""} className="rounded border border-border bg-surface px-3 py-2"><option value="">All stock</option><option value="NEW">New</option><option value="USED">Used</option></select><button type="submit" className="rounded border border-border px-3 py-2">Apply</button></form>
+      {dealer.listings.some((listing) => listing.category.slug === "van") && (
+        <Link href="/search?category=van" className="mb-4 inline-block text-text-trust hover:underline">
+          Browse vans from all sellers
+        </Link>
+      )}
       {dealer.listings.length > 0 ? (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
           {dealer.listings.map((listing) => (

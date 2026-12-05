@@ -92,12 +92,13 @@ function normalizeSearchValue(
 }
 
 export function normalizeSearchParams(
-  searchParams: Record<string, string | undefined>,
+  searchParams: Record<string, string | string[] | undefined>,
 ): SearchParams {
   const normalized: SearchParams = {};
 
   for (const key of SEARCH_KEYS) {
-    const value = normalizeSearchValue(key, searchParams[key]);
+    const raw = searchParams[key];
+    const value = normalizeSearchValue(key, Array.isArray(raw) ? raw[0] : raw);
     if (value) normalized[key] = value;
   }
 

@@ -34,6 +34,8 @@ interface Props {
   initialListings: ListingItem[];
   total: number;
   pageSize: number;
+  initialPage?: number;
+  linkVanPages?: boolean;
   queryParams: SearchParams;
   enableFavourites?: boolean;
 }
@@ -44,12 +46,14 @@ export function ListingResultsClient({
   initialListings,
   total,
   pageSize,
+  initialPage = 1,
+  linkVanPages = false,
   queryParams,
   enableFavourites = false,
 }: Props) {
   const router = useRouter();
   const [items, setItems] = useState<ListingItem[]>(initialListings);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(initialPage);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
@@ -57,7 +61,7 @@ export function ListingResultsClient({
   const sort = parseSearchSort(queryParams.sort);
   const loaderRef = useRef<HTMLDivElement | null>(null);
   const requestRef = useRef<AbortController | null>(null);
-  const hasMore = items.length < total;
+  const hasMore = (initialPage - 1) * pageSize + items.length < total;
 
   const queryString = useMemo(() => {
     const url = buildSearchUrl(queryParams, {});
@@ -67,14 +71,14 @@ export function ListingResultsClient({
 
   useEffect(() => {
     setItems(initialListings);
-    setPage(1);
+    setPage(initialPage);
     setLoadError(null);
     setIsLoading(false);
     return () => {
       requestRef.current?.abort();
       requestRef.current = null;
     };
-  }, [initialListings, queryString]);
+  }, [initialListings, initialPage, queryString]);
 
   useEffect(() => {
     if (!hasMore || isLoading || loadError) return;
@@ -209,7 +213,9 @@ export function ListingResultsClient({
               price={listing.price / 100}
               photo={listing.photo}
               location={listing.regionName}
-              meta={listing.categoryName}
+              meta={queryParams.category === "van" && listing.condition
+                ? `${listing.condition === "NEW" ? "New" : "Used"} van`
+                : listing.categoryName}
               featured={listing.featured}
               sold={listing.sold}
               badge={listing.badge ?? (listing.featured ? "Featured" : undefined)}
@@ -241,7 +247,11 @@ export function ListingResultsClient({
               Loading more listings...
             </span>
           ) : (
-            "Scroll for more"
+            linkVanPages ? (
+              <a href={buildSearchUrl(queryParams, { page: String(page + 1) })} className="text-text-trust underline">
+                Next page of vans
+              </a>
+            ) : "Scroll for more"
           )}
         </div>
       ) : (

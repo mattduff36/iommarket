@@ -166,9 +166,12 @@ export default async function HomePage() {
               className="w-auto max-w-[320px] sm:max-w-[420px] lg:max-w-[500px] drop-shadow-[0_4px_24px_rgba(0,0,0,0.8)]"
             />
           </div>
-          <p className="mx-auto mt-3 sm:mt-5 max-w-xl text-base sm:text-lg text-metallic-400">
-            Cars, vans, motorbikes, and motorhomes - from trusted Isle of Man sellers.
-          </p>
+          <h1 className="mx-auto mt-3 sm:mt-5 max-w-xl text-base sm:text-lg text-metallic-400">
+            Cars, vans, motorbikes and motorhomes on iTrader.im
+          </h1>
+          {categories.some((category) => category.slug === "van") && (
+            <Link href="/search?category=van" className="text-metallic-400 underline">Browse vans for sale</Link>
+          )}
 
           <HeroSearch
             inventoryByCategory={inventoryByCategory}

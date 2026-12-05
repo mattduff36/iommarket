@@ -2,10 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   buildSearchCanonicalPath,
   buildSearchUrl,
+  normalizeSearchParams,
   shouldIndexSearch,
 } from "@/lib/search/search-url";
 
 describe("buildSearchUrl", () => {
+  it("uses the first repeated value, matching the search API", () => {
+    expect(normalizeSearchParams({ category: ["van", "car"], page: ["2", "3"] })).toEqual({ category: "van", page: "2" });
+  });
+
   it("builds query string with active params", () => {
     const url = buildSearchUrl(
       { make: "BMW", minPrice: "1000", page: "2" },
