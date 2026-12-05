@@ -15,12 +15,12 @@ const KNOWN_CATEGORY_COPY: Record<string, CategoryLandingCopy> = {
       "These are cars currently advertised on iTrader.im. The location shown on each listing is the place named by the seller and may be in the Isle of Man or the United Kingdom.",
   },
   van: {
-    title: "Vans for sale on the Isle of Man and in the UK",
-    heading: "Vans for sale on the Isle of Man and in the UK",
+    title: "Vans for sale on the Isle of Man",
+    heading: "Vans for sale",
     description:
-      "Browse new and used vans from private sellers and dealers. Check the advertised location to find Isle of Man vans or explore listings across the UK.",
+      "Browse new and used vans for sale on the Isle of Man. Compare prices and check each listing for the vehicle’s location, including UK stock when advertised.",
     intro:
-      "Looking for a van on the Island? Check the vehicle location on each listing, or filter by region, price and condition. The full results include Isle of Man and UK locations.",
+      "These are vans currently advertised on iTrader.im. The location shown on each listing is the place named by the seller and may be in the Isle of Man or the United Kingdom.",
   },
   motorbike: {
     title: "Motorbikes for sale",

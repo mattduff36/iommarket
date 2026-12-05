@@ -213,9 +213,7 @@ export function ListingResultsClient({
               price={listing.price / 100}
               photo={listing.photo}
               location={listing.regionName}
-              meta={queryParams.category === "van" && listing.condition
-                ? `${listing.condition === "NEW" ? "New" : "Used"} van`
-                : listing.categoryName}
+              meta={listing.categoryName}
               featured={listing.featured}
               sold={listing.sold}
               badge={listing.badge ?? (listing.featured ? "Featured" : undefined)}
@@ -248,9 +246,11 @@ export function ListingResultsClient({
             </span>
           ) : (
             linkVanPages ? (
-              <a href={buildSearchUrl(queryParams, { page: String(page + 1) })} className="text-text-trust underline">
-                Next page of vans
-              </a>
+              <Button asChild size="sm" variant="ghost">
+                <a rel="next" href={buildSearchUrl(queryParams, { page: String(page + 1) })}>
+                  Next page of vans
+                </a>
+              </Button>
             ) : "Scroll for more"
           )}
         </div>

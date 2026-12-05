@@ -1,7 +1,6 @@
 export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
-import { IslandVanLinks } from "@/components/marketplace/search/island-van-links";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { SearchControls } from "@/components/marketplace/search/search-controls";
@@ -417,7 +416,6 @@ export default async function SearchPage({ searchParams }: Props) {
     ? categoryLandingCopy(selectedCategory.slug, selectedCategory.name)
     : null;
   const categoryLanding = Boolean(categoryCopy && !query && searchSeo.indexable);
-  const showVanLanding = categoryLanding && selectedCategory?.slug === "van";
   const resultHeading = query ? `Results for “${query}”` : categoryCopy?.heading ?? "All Listings";
   const breadcrumbLabel = query
     ? resultHeading
@@ -472,7 +470,6 @@ export default async function SearchPage({ searchParams }: Props) {
         {categoryLanding && categoryCopy ? (
           <div className="mt-3 max-w-3xl space-y-3 text-sm leading-relaxed text-text-secondary">
             <p>{categoryCopy.intro}</p>
-            {showVanLanding && <IslandVanLinks listings={listings} />}
             <p>
               <Link href="/sell-on-the-isle-of-man" className="text-text-trust hover:underline">
                 Sell a vehicle on the Isle of Man
@@ -496,7 +493,7 @@ export default async function SearchPage({ searchParams }: Props) {
           </div>
         ) : null}
       </div>
-      <div id={showVanLanding ? "van-results" : undefined} className="scroll-mt-16 sticky top-16 z-20 bg-canvas/95 backdrop-blur-sm py-2 mb-5 border-b border-border">
+      <div className="sticky top-16 z-20 bg-canvas/95 backdrop-blur-sm py-2 mb-5 border-b border-border">
         <SearchControls
           makes={makes}
           modelsByMake={modelsByMake}
