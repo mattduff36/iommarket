@@ -97,6 +97,10 @@ describe("netdirector pagination", () => {
       },
       context,
     );
+    expect(normalized?.condition).toBeUndefined();
+    for (const [isNew, expected] of [[true, "NEW"], [false, "USED"]] as const) {
+      expect(netdirectorConnector.normalize({ make: "Kia", isNew }, context)?.condition).toBe(expected);
+    }
     expect(normalized?.make).toBe("Kia");
     expect(normalized?.pricePence).toBe(2_899_500);
     expect(normalized?.dealerKey).toBe("athol-garage");

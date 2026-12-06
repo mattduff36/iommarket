@@ -1,4 +1,6 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveSitemap } from "next/dist/build/webpack/loaders/metadata/resolve-route-data";
 import { setNodeEnv } from "@/__tests__/lib/seo-test-env";
 import { buildCanonicalUrl } from "@/lib/seo/structured-data";
 
@@ -131,7 +133,9 @@ describe("sitemap", () => {
     process.env.PRODUCTION_LAUNCH_ENABLED = "1";
     mocks.categoryFindMany.mockResolvedValue([{ slug: "car", createdAt: new Date() }]);
     mocks.listingFindFirst.mockResolvedValueOnce({ id: "auto" }).mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "ev" });
-    const urls = (await sitemap()).map((entry) => entry.url);
+    const xml = resolveSitemap(await sitemap({ id: Promise.resolve("0") }));
+    const document = new DOMParser().parseFromString(xml, "application/xml");
+    const urls = Array.from(document.querySelectorAll("loc"), (loc) => loc.textContent);
     expect(urls).toContain(buildCanonicalUrl("/search?condition=USED&category=car&transmission=Automatic"));
     expect(urls).toContain(buildCanonicalUrl("/search?category=car&fuelType=Electric"));
     expect(urls).not.toContain(buildCanonicalUrl("/search?condition=USED&category=car&maxPrice=10000"));

@@ -59,6 +59,7 @@ export function extractJsonLdVehicles(html: string) {
     return {
       make: asString(nested(record, ["brand", "name"])) ?? asString(record.brand) ?? asString(record.manufacturer),
       model: asString(record.model) ?? asString(record.name),
+      itemCondition: record.itemCondition ?? nested(record, ["offers", "itemCondition"]),
       year: asNumber(record.vehicleModelDate) ?? asNumber(record.productionDate),
       mileage: asNumber(nested(record, ["mileageFromOdometer", "value"])),
       price: asNumber(nested(record, ["offers", "price"])),

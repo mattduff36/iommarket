@@ -204,6 +204,7 @@ export function extractManxVehicleCards(html: string, origin: string) {
     return [
       {
         url: resolveMaybeUrl(href, origin),
+        condition: typeof finance.IsNew === "boolean" ? (finance.IsNew ? "NEW" : "USED") : undefined,
         sourceVehicleId: typeof finance.Id === "string" ? finance.Id : uuid ?? href.split("-").at(-1),
         ...parsed,
         derivative: decodeListingText(legacyDerivative ?? currentDerivative ?? ""),

@@ -18,7 +18,7 @@ vi.mock("@supabase/ssr", () => ({ createServerClient: createClientMock }));
 vi.mock("@/lib/db", () => ({ db: { user: { findUnique: findUniqueMock } } }));
 
 import { getSafeNextPath } from "@/lib/auth/return-path";
-import { proxy } from "@/proxy";
+import { isPublicPath, proxy } from "@/proxy";
 
 const ENV_KEYS = [
   "NODE_ENV", "VERCEL_ENV", "ITRADER_DEPLOYMENT_ROLE", "NEXT_PUBLIC_APP_URL",
@@ -69,6 +69,16 @@ describe("staging access proxy", () => {
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe("https://itrader.dev/staging-access?next=%2Fadmin");
     expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(response.headers.get("x-robots-tag")).toBe("noindex");
+  });
+
+  it("allows only the published report through the public path check and retains the staging gate", async () => {
+    const path = "/market-reports/used-car-prices-2026-12-05";
+    expect(isPublicPath(path)).toBe(true);
+    expect(isPublicPath(path + "/draft")).toBe(false);
+    expect(isPublicPath("/admin")).toBe(false);
+    const response = await proxy(new NextRequest(STAGING_ORIGIN + path));
+    expect(response.headers.get("location")).toContain("/staging-access?");
     expect(response.headers.get("x-robots-tag")).toBe("noindex");
   });
 

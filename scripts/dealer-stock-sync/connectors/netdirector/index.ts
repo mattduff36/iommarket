@@ -169,6 +169,7 @@ export const netdirectorConnector: StockConnector = {
     const parsed = parseNetDirectorVehicle(raw, origin);
     if (!parsed) return null;
     return emptyVehicle(context, {
+      condition: parsed.condition,
       sourceVehicleId: parsed.sourceVehicleId,
       registration: parsed.registration,
       stockReference: parsed.stockReference,

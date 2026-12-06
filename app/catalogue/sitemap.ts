@@ -16,6 +16,7 @@ import {
   sitemapPartitionIds,
   sliceSitemapPartition,
 } from "@/lib/seo/sitemap-partitions";
+import { escapeXml } from "@/lib/seo/escape-xml";
 import { availableCuratedSearches } from "@/lib/seo/curated-search";
 import { isSearchIndexingEnabled } from "@/lib/seo/indexing-policy";
 
@@ -119,7 +120,8 @@ export default async function sitemap(props?: {
 }): Promise<MetadataRoute.Sitemap> {
   return buildLaunchSitemap(process.env, async () => {
     const entries = await loadLiveSitemap();
-    if (!props?.id) return entries;
-    return sliceSitemapPartition(entries, await props.id);
+    const page = props?.id ? sliceSitemapPartition(entries, await props.id) : entries;
+    // Next inserts each URL verbatim into the XML loc element.
+    return page.map((entry) => ({ ...entry, url: escapeXml(entry.url) }));
   });
 }

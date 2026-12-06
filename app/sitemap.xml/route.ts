@@ -1,14 +1,9 @@
+import { escapeXml } from "@/lib/seo/escape-xml";
 import { generateSitemaps } from "@/app/catalogue/sitemap";
 import { isSearchIndexingEnabled } from "@/lib/seo/indexing-policy";
 import { buildCanonicalUrl } from "@/lib/seo/structured-data";
 
 export const dynamic = "force-dynamic";
-
-function escapeXml(value: string): string {
-  return value.replace(/[<>&"']/g, (character) => ({
-    "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;",
-  })[character]!);
-}
 
 export async function GET(): Promise<Response> {
   if (!isSearchIndexingEnabled()) {
