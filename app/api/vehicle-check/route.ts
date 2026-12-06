@@ -2,14 +2,12 @@ import { vehicleLookupPublicError } from "@/lib/services/vehicle-lookup-public-e
 import { captureWithoutMasking } from "@/lib/forms/public-error";
 import { NextRequest, NextResponse } from "next/server";
 import { getVehicleCheckResult } from "@/lib/services/vehicle-check-aggregator";
-import {
-  isVehicleLookupError,
-  VehicleLookupError,
-} from "@/lib/services/vehicle-check-error";
+import { isVehicleLookupError } from "@/lib/services/vehicle-check-error";
 import { checkRateLimit, makeRateLimitKey } from "@/lib/rate-limit";
 import { toRateLimitDenial } from "@/lib/rate-limit-result";
 import { vehicleCheckSchema } from "@/lib/validations/vehicle-check";
-import { reportHandledException } from "@/lib/monitoring";
+import { isManxRegistration } from "@/lib/utils/registration";
+import { captureBusinessEvent, reportHandledException } from "@/lib/monitoring";
 import { normalizeVehicleCheckCatalogue } from "@/lib/vehicle-catalogue/identity";
 
 const MAX_BODY_BYTES = 8_000;
@@ -57,6 +55,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const lookupStarted = Date.now();
   try {
     const lookupResult = await getVehicleCheckResult(parsed.data.registration);
     let result = lookupResult;
@@ -77,7 +76,15 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, result });
   } catch (error) {
     const jsonError = vehicleLookupPublicError(error);
-    if (jsonError.status >= 500) {
+    if (isVehicleLookupError(error) && error.code === "LOOKUP_TIMEOUT") {
+      const registry = isManxRegistration(parsed.data.registration) ? "Isle of Man" : "UK";
+      await captureWithoutMasking(() => captureBusinessEvent({
+        source: "SERVER", severity: "MEDIUM", action: "vehicleCheck",
+        route: "/api/vehicle-check", requestMethod: "POST",
+        message: `Vehicle check timed out during the ${registry} lookup`,
+        extra: { operationFacts: { durationMs: Date.now() - lookupStarted } },
+      }));
+    } else if (jsonError.status >= 500) {
       await captureWithoutMasking(() => reportHandledException({
         error,
         action: "vehicleCheck",
