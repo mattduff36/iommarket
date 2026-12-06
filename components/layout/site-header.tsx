@@ -10,6 +10,7 @@ import { getAccountNavItems, PUBLIC_NAV_ITEMS } from "@/lib/navigation";
 import { Button } from "@/components/ui/button";
 import { Menu, X, Mail, ShieldCheck } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
+import type { User } from "@supabase/supabase-js";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { HeaderAuthButtons, type AuthState } from "@/components/auth/header-auth-buttons";
 import { isExpectedClientCancellation } from "@/lib/monitoring/console-filter";
@@ -26,6 +27,9 @@ export function SiteHeader({ previewSite = false }: { previewSite?: boolean }) {
   const isAdminArea = pathname === "/admin" || pathname.startsWith("/admin/");
   const signOutLoading = useSignOutLoading();
   const signingOut = useRef(false);
+  const sessionUser = useRef<User | null>(null);
+  const profileRead = useRef<symbol | null>(null);
+  const lastProfilePath = useRef(pathname);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [editingListingId, setEditingListingId] = useState<string | null>(null);
@@ -60,13 +64,19 @@ export function SiteHeader({ previewSite = false }: { previewSite?: boolean }) {
     }
   }
 
-  async function fetchMe(userEmail: string | null | undefined) {
+  async function fetchMe(force = false) {
+    const user = sessionUser.current;
+    if (!user || (profileRead.current && !force)) return;
+    const read = Symbol();
+    profileRead.current = read;
+    const current = () => profileRead.current === read && !signingOut.current;
+    const userEmail = user.email;
     try {
       const res = await fetch("/api/me", {
         credentials: "same-origin",
         cache: "no-store",
       });
-      if (signingOut.current) return;
+      if (!current()) return;
       if (!res.ok) {
         setAuthState((s) => ({
           ...s,
@@ -77,7 +87,7 @@ export function SiteHeader({ previewSite = false }: { previewSite?: boolean }) {
         return;
       }
       const data = await res.json();
-      if (signingOut.current) return;
+      if (!current()) return;
       const displayName =
         (typeof data.name === "string" ? data.name.trim() : "") ||
         userEmail ||
@@ -94,20 +104,23 @@ export function SiteHeader({ previewSite = false }: { previewSite?: boolean }) {
         loading: false,
       }));
     } catch {
+      if (!current()) return;
       setAuthState((s) => ({
         ...s,
         displayName: userEmail || null,
         stagingFeaturesEnabled: false,
         loading: false,
       }));
+    } finally {
+      if (profileRead.current === read) profileRead.current = null;
     }
   }
 
   useEffect(() => {
-    const refreshAccount = () => { void fetchMe(authState.user?.email); };
+    const refreshAccount = () => { void fetchMe(true); };
     window.addEventListener("itrader:account-updated", refreshAccount);
     return () => window.removeEventListener("itrader:account-updated", refreshAccount);
-  }, [authState.user?.email]);
+  }, []);
 
   useEffect(() => {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -119,60 +132,50 @@ export function SiteHeader({ previewSite = false }: { previewSite?: boolean }) {
 
     const supabase = createSupabaseBrowserClient();
 
-    supabase.auth
-      .getSession()
-      .then(({ data: { session } }) => {
-        if (signingOut.current) return;
-        const u = session?.user ?? null;
-        setAuthState((s) => ({
-          ...s,
-          user: u,
-          role: null,
-          stagingFeaturesEnabled: false,
-          loading: Boolean(u),
-          displayName: null,
-        }));
-        if (u) fetchMe(u.email);
-      })
-      .catch((error: unknown) => {
-        setAuthState((s) => ({ ...s, loading: false }));
-        if (!isExpectedClientCancellation(error)) {
-          console.error("Failed to initialise auth session", error);
-        }
-      });
+    let active = true;
+    let receivedAuthEvent = false;
+    let initialized = false;
+    function applySession(user: User | null, initial: boolean, force: boolean) {
+      if (!active || (user && signingOut.current)) return;
+      const previous = sessionUser.current;
+      const sameUser = previous?.id === user?.id && previous?.email === user?.email;
+      if (initial && initialized && sameUser) return;
+      initialized = true;
+      sessionUser.current = user;
+      if (!sameUser || !user) profileRead.current = null;
+      setAuthState((s) => ({
+        ...s, user, role: null, displayName: null, stagingFeaturesEnabled: false, loading: Boolean(user),
+      }));
+      if (user) void fetchMe(force);
+    }
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      const u = session?.user ?? null;
-      if (!u) {
-        setAuthState((s) => ({
-          ...s,
-          user: null,
-          role: null,
-          stagingFeaturesEnabled: false,
-          displayName: null,
-          loading: false,
-        }));
-      } else if (!signingOut.current) {
-        setAuthState((s) => ({
-          ...s,
-          user: u,
-          role: null,
-          stagingFeaturesEnabled: false,
-          displayName: null,
-          loading: true,
-        }));
-        fetchMe(u.email);
-      }
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!receivedAuthEvent) applySession(session?.user ?? null, true, false);
+    }).catch((error: unknown) => {
+      if (!active || receivedAuthEvent) return;
+      setAuthState((s) => ({ ...s, loading: false }));
+      if (!isExpectedClientCancellation(error)) console.error("Failed to initialise auth session", error);
     });
 
-    return () => subscription.unsubscribe();
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      receivedAuthEvent = true;
+      applySession(session?.user ?? null, event === "INITIAL_SESSION",
+        event === "USER_UPDATED" || event === "TOKEN_REFRESHED");
+    });
+    return () => {
+      active = false;
+      sessionUser.current = null;
+      profileRead.current = null;
+      subscription.unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
-    if (authState.user) {
-      fetchMe(authState.user.email);
+    if (lastProfilePath.current !== pathname) {
+      lastProfilePath.current = pathname;
+      void fetchMe(true);
     }
-  }, [authState.user, pathname]);
+  }, [pathname]);
 
   const { user, role } = authState;
   const accountNavItems = getAccountNavItems(role);

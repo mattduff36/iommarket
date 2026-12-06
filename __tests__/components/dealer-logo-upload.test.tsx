@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DealerLogoUpload } from "@/app/(public)/dealer/profile/dealer-logo-upload";
@@ -13,7 +13,7 @@ vi.mock("next/image", () => ({
 }));
 
 describe("DealerLogo delivery", () => {
-  afterEach(() => cleanup());
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
   const logoUrl = "https://res.cloudinary.com/demo/image/upload/dealer-logo.png";
 
@@ -29,6 +29,39 @@ describe("DealerLogo delivery", () => {
     render(<DealerLogo dealerName="Northshore Motors" logoUrl={logoUrl} />);
     fireEvent.error(screen.getByAltText("Northshore Motors logo"));
     expect(screen.getByLabelText("No logo for Northshore Motors").textContent).toBe("N");
+  });
+
+  it("keeps initials visible while offline and during its one managed-logo retry", () => {
+    vi.useFakeTimers();
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    render(<DealerLogo dealerName="Northshore Motors" logoUrl={logoUrl} />);
+    fireEvent.error(screen.getByRole("img"));
+    act(() => vi.advanceTimersByTime(5000));
+    expect(screen.queryByRole("img", { hidden: true })).toBeNull();
+    online.mockReturnValue(true);
+    fireEvent(window, new Event("online"));
+    const retry = screen.getByRole("img", { hidden: true });
+    expect(retry.getAttribute("src")).toMatch(/&retry=1$/);
+    expect(screen.getByLabelText("No logo for Northshore Motors")).toBeTruthy();
+    fireEvent.load(retry);
+    expect(screen.queryByLabelText("No logo for Northshore Motors")).toBeNull();
+    expect(screen.getByRole("img")).toBe(retry);
+    fireEvent.error(retry);
+    act(() => vi.advanceTimersByTime(30000));
+    expect(screen.queryByRole("img", { hidden: true })).toBeNull();
+  });
+
+  it("cancels stale retries when the logo changes and leaves external fallbacks in place", () => {
+    vi.useFakeTimers();
+    const view = render(<DealerLogo dealerName="Dealer" logoUrl={logoUrl} />);
+    fireEvent.error(screen.getByRole("img"));
+    view.rerender(<DealerLogo dealerName="Dealer" logoUrl="https://example.com/logo.png" />);
+    expect(screen.getByRole("img").getAttribute("src")).toBe("https://example.com/logo.png");
+    fireEvent.error(screen.getByRole("img"));
+    act(() => vi.advanceTimersByTime(30000));
+    fireEvent(window, new Event("online"));
+    expect(screen.queryByRole("img", { hidden: true })).toBeNull();
+    expect(screen.getByLabelText("No logo for Dealer")).toBeTruthy();
   });
 });
 

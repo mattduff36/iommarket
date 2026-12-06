@@ -26,7 +26,12 @@ const MAX_AGE_MS = 5 * 60_000;
 let recent: RequestDiagnostic[] = [];
 const STATIC_SEGMENTS = new Set("api admin account listings listing search sell private dealer dealers profile logo photos images upload media listing-photo costs users stock-reviews preview me auth token sign-in sign-up payments webhooks monitoring events report-issue _next static chunks".split(" "));
 // These established endpoints must stay distinguishable without exposing query values.
-const EXACT_STATIC_PATHS = new Set(["/api/account-updates", "/api/media/cloudinary-ref"]);
+const EXACT_STATIC_PATHS = new Set([
+  "/api/account-updates", "/api/media/cloudinary-ref", "/api/vehicle-check",
+  "/acceptable-use", "/categories", "/contact", "/cookies", "/dealer-advertising", "/dealer-terms",
+  "/faq", "/forgot-password", "/pricing", "/privacy", "/private-seller-terms", "/refunds",
+  "/safety", "/sell-on-the-isle-of-man", "/terms", "/vehicle-check", "/vehicle-check-terms",
+]);
 const REQUEST_KINDS = ["fetch", "rsc", "prefetch"] as const;
 const RESPONSE_TYPES = ["basic", "cors", "default", "error", "opaque", "opaqueredirect"] as const;
 const RESPONSE_CONTENT_TYPES = ["html", "rsc", "json", "other"] as const;

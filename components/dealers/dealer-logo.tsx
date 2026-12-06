@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/cn";
 
 interface DealerLogoProps {
@@ -12,18 +12,39 @@ interface DealerLogoProps {
   fallbackText?: string;
 }
 
-export function DealerLogo({
+export function DealerLogo(props: DealerLogoProps) {
+  return <DealerLogoImage key={props.logoUrl} {...props} />;
+}
+
+function DealerLogoImage({
   logoUrl,
   dealerName,
   className,
   imageClassName,
   fallbackText,
 }: DealerLogoProps) {
-  const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
+  const [status, setStatus] = useState<"initial" | "waiting" | "retrying" | "recovered" | "failed">("initial");
   const displayUrl = logoUrl && logoUrl.includes("://res.cloudinary.com/")
     ? `/api/media/cloudinary-ref?url=${encodeURIComponent(logoUrl)}`
     : logoUrl;
-  const hasUsableLogo = Boolean(displayUrl && failedLogoUrl !== displayUrl);
+  const managed = displayUrl?.startsWith("/api/media/cloudinary-ref?") === true;
+  const showImage = status !== "failed" && status !== "waiting";
+  const retry = status === "retrying" || status === "recovered";
+
+  useEffect(() => {
+    if (status !== "waiting") return;
+    function retryWhenOnline() {
+      if (navigator.onLine) setStatus("retrying");
+    }
+    const timer = window.setTimeout(() => {
+      window.addEventListener("online", retryWhenOnline);
+      retryWhenOnline();
+    }, 3000);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("online", retryWhenOnline);
+    };
+  }, [status]);
 
   return (
     <span
@@ -32,7 +53,7 @@ export function DealerLogo({
         className,
       )}
     >
-      {hasUsableLogo && displayUrl ? (
+      {showImage && displayUrl && (
         isOptimizedDealerLogoUrl(displayUrl) ? (
           <Image
             src={displayUrl}
@@ -40,21 +61,24 @@ export function DealerLogo({
             fill
             sizes="(max-width: 640px) 96px, 128px"
             className={cn("object-contain p-1.5", imageClassName)}
-            onError={() => setFailedLogoUrl(displayUrl)}
+            onError={() => setStatus("failed")}
           />
         ) : (
           /* Picture avoids a separate React preload for legacy and signed logos. */
           <picture className="contents">
             {/* Legacy external logos cannot use the optimizer without allowing arbitrary hosts. */}
             <img
-              src={displayUrl}
+              src={retry ? displayUrl + "&retry=1" : displayUrl}
+              aria-hidden={status === "retrying" || undefined}
               alt={`${dealerName} logo`}
-              className={cn("h-full w-full object-contain p-1.5", imageClassName)}
-              onError={() => setFailedLogoUrl(displayUrl)}
+              className={cn("h-full w-full object-contain p-1.5", imageClassName, status === "retrying" && "absolute inset-0 opacity-0")}
+              onLoad={() => { if (status === "retrying") setStatus("recovered"); }}
+              onError={() => setStatus(managed && status === "initial" ? "waiting" : "failed")}
             />
           </picture>
         )
-      ) : (
+      )}
+      {(!displayUrl || !showImage || status === "retrying") && (
         <span aria-label={`No logo for ${dealerName}`}>{fallbackText || dealerName.charAt(0).toUpperCase() || "?"}</span>
       )}
     </span>

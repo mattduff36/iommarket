@@ -6,6 +6,7 @@ import { NextRequest } from "next/server";
 const getVehicleCheckResult = vi.fn();
 const normalizeVehicleCheckCatalogue = vi.fn();
 const reportHandledException = vi.fn();
+const captureBusinessEvent = vi.fn();
 
 vi.mock("@/lib/services/vehicle-check-aggregator", () => ({
   getVehicleCheckResult,
@@ -14,7 +15,7 @@ vi.mock("@/lib/vehicle-catalogue/identity", () => ({
   normalizeVehicleCheckCatalogue,
 }));
 vi.mock("@/lib/monitoring", () => ({
-  reportHandledException,
+  reportHandledException, captureBusinessEvent,
 }));
 
 describe("POST /api/vehicle-check", () => {
@@ -86,6 +87,19 @@ describe("POST /api/vehicle-check", () => {
     expect(getVehicleCheckResult).toHaveBeenCalledWith("AB12CDE");
   });
 
+  it.each([["AB12 CDE", "UK"], ["MAN 123A", "Isle of Man"]])("records the lookup path on timeout for %s while keeping the registration private", async (registration, registry) => {
+    const { VehicleLookupError } = await import("@/lib/services/vehicle-check-error");
+    const { POST } = await import("@/app/api/vehicle-check/route");
+    getVehicleCheckResult.mockRejectedValue(new VehicleLookupError("private provider detail", { code: "LOOKUP_TIMEOUT", status: 504 }));
+    captureBusinessEvent.mockRejectedValueOnce(new Error("monitoring offline"));
+    const response = await POST(buildRequest(JSON.stringify({ registration })));
+    expect(response.status).toBe(504);
+    expect(captureBusinessEvent).toHaveBeenCalledWith({
+      source: "SERVER", severity: "MEDIUM", action: "vehicleCheck", route: "/api/vehicle-check",
+      requestMethod: "POST", message: `Vehicle check timed out during the ${registry} lookup`,
+      extra: { operationFacts: { durationMs: expect.any(Number) } },
+    });
+  });
   it("maps service errors to JSON responses", async () => {
     getVehicleCheckResult.mockRejectedValue(new Error("lookup exploded"));
 

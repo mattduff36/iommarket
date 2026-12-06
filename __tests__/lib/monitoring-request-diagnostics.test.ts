@@ -11,6 +11,14 @@ describe("request diagnostics", () => {
     expect(diagnosticTarget("/api/media/listing-photo?photoId=private&width=960", "https://example.test")).toBe("/api/media/listing-photo");
     expect(diagnosticTarget("/api/monitoring/events", "https://example.test")).toBeNull();
   });
+  it("retains established public destinations without retaining query or dynamic path values", () => {
+    for (const path of ["/api/vehicle-check", "/forgot-password", "/privacy", "/vehicle-check-terms"]) {
+      const target = diagnosticTarget(path + "?private=value", "https://example.test");
+      expect(target).toBe(path);
+      expect(safeRequestDiagnostics([{ target, method: "GET", at: 1, status: 500, durationMs: 1, outcome: "http-error" }])[0]?.target).toBe(path);
+    }
+    expect(diagnosticTarget("/privacy/private-id", "https://example.test")).toBe("/:segment/:segment");
+  });
   it("preserves only exact provider tokens when sanitizing again", () => {
     for (const provider of ["provider:external", "provider:imagekit", "provider:supabase"]) {
       expect(diagnosticTarget(provider, "https://example.test")).toBe(provider);
@@ -463,7 +471,7 @@ describe("request purpose and response provenance", () => {
       expect(await target.fetch("/search")).toBe(response);
       expect(failure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
         requestKind: "fetch", responseType: "basic", responseContentType: "html",
-        redirected: true, responseTarget: "/:segment", status: 500,
+        redirected: true, responseTarget: "/privacy", status: 500,
       }));
       expect(response.bodyUsed).toBe(false);
       expect(JSON.stringify(requestDiagnostics())).not.toMatch(/private|value|charset/);

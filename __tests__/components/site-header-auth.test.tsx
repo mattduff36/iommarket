@@ -199,6 +199,46 @@ describe("SiteHeader auth initialization", () => {
     });
   });
 
+  it("shares the initial profile read and lets an explicit refresh supersede an older response", async () => {
+    const user = { email: "member@example.test" };
+    let finishFirst!: (value: Response) => void;
+    const first = new Promise<Response>((resolve) => { finishFirst = resolve; });
+    const read = vi.fn().mockReturnValueOnce(first)
+      .mockResolvedValueOnce(Response.json({ name: "Updated Member", role: "USER" }));
+    vi.stubGlobal("fetch", read);
+    authMocks.getSession.mockResolvedValue({ data: { session: { user } } });
+    render(<SiteHeader />);
+    await waitFor(() => expect(read).toHaveBeenCalledOnce());
+    act(() => authMocks.authStateChangeCallback?.("INITIAL_SESSION", { user }));
+    expect(read).toHaveBeenCalledOnce();
+    act(() => { window.dispatchEvent(new Event("itrader:account-updated")); });
+    await waitFor(() => expect(screen.getByTestId("header-auth-name")).toHaveTextContent("Updated Member"));
+    await act(async () => finishFirst(Response.json({ name: "Old Profile", role: "ADMIN" })));
+    expect(screen.getByTestId("header-auth-role")).toHaveTextContent("USER");
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores a late session lookup and old profile failures after the active account changes", async () => {
+    let completeSession!: (value: unknown) => void;
+    authMocks.getSession.mockReturnValue(new Promise((resolve) => { completeSession = resolve; }));
+    let failPrevious!: (error: Error) => void;
+    const first = new Promise<Response>((_, reject) => { failPrevious = reject; });
+    const read = vi.fn().mockReturnValueOnce(first)
+      .mockResolvedValueOnce(Response.json({ name: "Current Member", role: "USER" }));
+    vi.stubGlobal("fetch", read);
+    render(<SiteHeader />);
+    const previous = { user: { email: "previous@example.test" } };
+    act(() => authMocks.authStateChangeCallback?.("SIGNED_IN", previous));
+    act(() => authMocks.authStateChangeCallback?.("SIGNED_IN", { user: { email: "current@example.test" } }));
+    await waitFor(() => expect(screen.getByTestId("header-auth-name")).toHaveTextContent("Current Member"));
+    await act(async () => {
+      completeSession({ data: { session: previous } });
+      failPrevious(new TypeError("Failed to fetch"));
+    });
+    expect(screen.getByTestId("header-auth-name")).toHaveTextContent("Current Member");
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it("omits retired preview packs from the staging admin mobile menu", async () => {
     vi.stubGlobal(
       "fetch",
