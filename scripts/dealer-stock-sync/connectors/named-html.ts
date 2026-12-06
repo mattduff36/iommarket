@@ -290,7 +290,8 @@ function extractSnccRows(html: string, origin: string) {
     seen.add(href);
     const title = decodeListingText(chunk.match(/^[^>]*>\s*([^<]+)/)?.[1] ?? "");
     const parsed = parseYearMakeModel(title);
-    const price = priceFrom(chunk.slice(0, 500));
+    const current = chunk.match(/<bdi\b[^>]*\bclass=["'][^"']*\bnew-price\b[^"']*["'][^>]*>([\s\S]*?)<\/bdi>/i);
+    const price = current ? priceFrom(current[1]) : null;
     if (!parsed.make || !parsed.model || price == null) continue;
     const before = chunks[index - 1] ?? "";
     const specMiles = before.match(/flaticon-gas-station"><\/i>\s*([\d,]+)/i)?.[1];

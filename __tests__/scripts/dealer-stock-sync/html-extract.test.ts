@@ -188,7 +188,10 @@ describe("named HTML extractors", () => {
       `<li><i class="fas fa-calendar-alt"></i> 2022</li>
        <li><i class="glyph-icon flaticon-gas-station"></i> 23323</li>
        <a href="https://sncc.im/cars/2022-land-rover-defender-110-2-0/">2022 Land Rover Defender 110 2.0</a>
-       <div class="price car-price"><bdi class="new-price"><span class="currency">&pound;</span>59,995.00</bdi></div>`,
+       <div class="price car-price">
+         <bdi class="old-price"><span class="currency">&pound;</span>69,995.00</bdi>
+         <bdi class="new-price"><span class="currency">&pound;</span>59,995.00</bdi>
+       </div>`,
       "https://sncc.im",
     );
     expect(sncc[0]).toMatchObject({
