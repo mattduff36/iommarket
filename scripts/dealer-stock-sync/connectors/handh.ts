@@ -1,3 +1,4 @@
+import { PublicReadStatusError } from "../public-read-retry";
 import { fetchPageHtml } from "../browse";
 import { asRecord, asString } from "../json";
 import type { CanonicalVehicle, SourceListResult } from "../types";
@@ -28,14 +29,15 @@ export function handhCards(html: string, models: Record<string, unknown>[], cont
       .find((label) => label && title.toLowerCase().startsWith(`${label.toLowerCase()} `));
     const price = text(card.match(/class="price[^\"]*">([\s\S]*?)<\/span>/)?.[1] ?? "");
     const amount = price.match(/£([\d,]+)/)?.[1];
+    const pricePence = amount ? Number(amount.replaceAll(",", "")) * 100 || null : null;
     const image = card.match(/data-bg="([^\"]+)"/)?.[1];
     if (!brand) throw new Error(`H&H stock model cannot be matched: ${title}`);
     return emptyVehicle(context, {
-      condition, sourceVehicleId: match[1]!.split("/").at(-1)!,
+      condition, sourceVehicleId: condition === "NEW" ? match[1]!.slice(1) : match[1]!.split("/").at(-1)!,
       make: brand, model: title.replace(new RegExp(`^${brand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+`, "i"), ""),
       year: Number(card.match(/<span>((?:19|20)\d{2})<\/span>/)?.[1]) || null,
-      pricePence: amount ? Number(amount.replaceAll(",", "")) * 100 : null,
-      isPoa: !amount, detailUrl: new URL(match[1]!, context.source.startUrl!).href,
+      pricePence,
+      isPoa: pricePence === null, detailUrl: new URL(match[1]!, context.source.startUrl!).href,
       imageUrls: image ? [new URL(image, context.source.startUrl!).href] : [],
       availability: /sold/i.test(price) ? "sold" : "available", vehicleType: "Motorcycle",
     });
@@ -47,9 +49,9 @@ export function handhDetail(html: string, vehicle: CanonicalVehicle) {
   if (!main || !/<h1>/.test(main)) throw new Error("H&H bike detail missing");
   const labels = text(main.match(/class="labels-product[^\"]*">([\s\S]*?)<\/div>/)?.[1] ?? "");
   const miles = labels.match(/([\d,]+)\s*Miles/i)?.[1];
-  const description = text(main.split("<h2>DESCRIPTION</h2>")[1] ?? "");
+  const description = text(main.split("<h2>DESCRIPTION</h2>")[1] ?? "").slice(0, 4_000);
   const images = [...main.matchAll(/href="(\/uploads\/[^\"]+)"/g)].map((match) => new URL(match[1]!, vehicle.detailUrl!).href);
-  return { ...vehicle, description, imageUrls: [...new Set(images)],
+  return { ...vehicle, description, imageUrls: images.length ? [...new Set(images)] : vehicle.imageUrls,
     mileage: miles ? Number(miles.replaceAll(",", "")) : null,
     engineSize: Number(text(main.match(/class="cc">([\s\S]*?)<\/div>/)?.[1] ?? "").match(/[\d.]+/)?.[0]) || null };
 }
@@ -117,7 +119,15 @@ export const handhConnector: StockConnector = {
     const vehicles: CanonicalVehicle[] = [];
     for (const vehicle of frozen) {
       try { vehicles.push(handhDetail(await fetchPageHtml(vehicle.detailUrl!, context.fetchImpl), vehicle)); }
-      catch { detailMissing++; vehicles.push(vehicle); }
+      catch (error) {
+        // H&H can publish a full new-bike stock card before its detail page exists.
+        const listedNewBike = error instanceof PublicReadStatusError && error.status === 404 &&
+          vehicle.condition === "NEW" && vehicle.availability === "available" &&
+          vehicle.sourceVehicleId && vehicle.make && vehicle.model && vehicle.year &&
+          (vehicle.pricePence || vehicle.isPoa) && vehicle.imageUrls.length > 0;
+        if (!listedNewBike) detailMissing++;
+        vehicles.push(vehicle);
+      }
     }
     return { vehicles, detailMissing };
   },

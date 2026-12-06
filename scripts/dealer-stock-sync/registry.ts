@@ -261,11 +261,14 @@ export const DEALER_REGISTRY: readonly DealerRecord[] = [
   }),
   dealer({
     key: "handh-motorcycles", displayName: "H&H Motorcycles", status: "confirmed",
-    website: "https://www.handhmotorcycles.im/", stockUrls: ["https://www.handhmotorcycles.im/used-motorcycles"],
+    website: "https://www.handhmotorcycles.im/", stockUrls: ["https://www.handhmotorcycles.im/used-motorcycles", "https://www.handhmotorcycles.im/new-motorcycles"],
     platformHint: "H&H public stock feed", connectorKey: "handh", groupKey: null, locations: ["Isle of Man"],
-    sources: [source("used-motorcycles", "H&H used stock", "https://www.handhmotorcycles.im/used-motorcycles", "handh")],
-    notes: "Used stock only. New model catalogue has no verified stock availability and is deliberately excluded.",
-    lastVerifiedAt: "2026-11-22",
+    sources: [
+      source("used-motorcycles", "H&H used stock", "https://www.handhmotorcycles.im/used-motorcycles", "handh"),
+      source("new-motorcycles", "H&H new stock", "https://www.handhmotorcycles.im/new-motorcycles", "handh"),
+    ],
+    notes: "New and used listings have separate paginated feeds and browsing sessions.",
+    lastVerifiedAt: "2026-12-06",
   }),
   dealer({
     key: "isle-of-man-motorcycles", displayName: "Isle of Man Motorcycles", status: "confirmed",
