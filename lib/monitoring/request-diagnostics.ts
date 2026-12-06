@@ -27,6 +27,8 @@ let recent: RequestDiagnostic[] = [];
 const STATIC_SEGMENTS = new Set("api admin account listings listing search sell private dealer dealers profile logo photos images upload media listing-photo costs users stock-reviews preview me auth token sign-in sign-up payments webhooks monitoring events report-issue _next static chunks".split(" "));
 // These established endpoints must stay distinguishable without exposing query values.
 const EXACT_STATIC_PATHS = new Set([
+  "/api/listing-images/intent", "/api/listing-images/finalize",
+  "/api/listing-images/imagekit-upload", "/api/listing-images/imagekit-finalize",
   "/api/account-updates", "/api/media/cloudinary-ref", "/api/vehicle-check",
   "/acceptable-use", "/categories", "/contact", "/cookies", "/dealer-advertising", "/dealer-terms",
   "/faq", "/forgot-password", "/pricing", "/privacy", "/private-seller-terms", "/refunds",
@@ -35,7 +37,10 @@ const EXACT_STATIC_PATHS = new Set([
 const REQUEST_KINDS = ["fetch", "rsc", "prefetch"] as const;
 const RESPONSE_TYPES = ["basic", "cors", "default", "error", "opaque", "opaqueredirect"] as const;
 const RESPONSE_CONTENT_TYPES = ["html", "rsc", "json", "other"] as const;
-const PROVIDER_TARGETS = ["provider:external", "provider:supabase", "provider:imagekit"];
+const PROVIDER_TARGETS = [
+  "provider:external", "provider:supabase", "provider:supabase-signup", "provider:supabase-token",
+  "provider:imagekit", "provider:imagekit-upload", "provider:cloudinary-upload",
+];
 const EXCEPTION_CATEGORIES = ["Error", "TypeError", "AbortError", "TimeoutError", "NetworkError", "SecurityError", "other"] as const;
 
 /** Only route shapes/provider categories leave the browser; no queries, IDs or bodies. */
@@ -50,7 +55,13 @@ export function diagnosticTarget(input: string, origin: string): string | null {
         .map(segment => STATIC_SEGMENTS.has(segment) ? segment : ":segment").join("/");
     }
     if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-    if (url.hostname.endsWith(".supabase.co")) return "provider:supabase";
+    if (url.hostname.endsWith(".supabase.co")) {
+      if (url.pathname === "/auth/v1/signup") return "provider:supabase-signup";
+      if (url.pathname === "/auth/v1/token") return "provider:supabase-token";
+      return "provider:supabase";
+    }
+    if (url.origin === "https://upload.imagekit.io" && url.pathname === "/api/v2/files/upload") return "provider:imagekit-upload";
+    if (url.origin === "https://api.cloudinary.com" && /^\/v1_1\/[^/]+\/image\/upload$/.test(url.pathname)) return "provider:cloudinary-upload";
     if (url.hostname === "ik.imagekit.io") return "provider:imagekit";
     return "provider:external";
   } catch { return null; }

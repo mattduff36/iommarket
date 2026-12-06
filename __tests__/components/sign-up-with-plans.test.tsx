@@ -6,6 +6,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { SignUpWithPlans } from "@/components/auth/sign-up-with-plans";
 import {
   SIGNUP_VERIFICATION_POLL_MS,
+  SIGNUP_VERIFICATION_RATE_LIMIT_POLL_MS,
   SIGNUP_VERIFICATION_WINDOW_MS,
   SignupVerificationWait,
 } from "@/components/auth/signup-verification-wait";
@@ -464,6 +465,79 @@ describe("SignUpWithPlans", () => {
     });
     expect(pushMock).not.toHaveBeenCalled();
     expect(document.body).not.toHaveTextContent("strong-password-123");
+  });
+
+  it("waits for a visible online tab and respects the provider cooldown when resuming", async () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    try {
+      signInWithPasswordMock.mockResolvedValue({ error: { message: "Too many requests" } });
+      renderVerificationWait();
+      visibility.mockReturnValue("visible");
+      fireEvent(document, new Event("visibilitychange"));
+      expect(signInWithPasswordMock).not.toHaveBeenCalled();
+      online.mockReturnValue(true);
+      await act(async () => { window.dispatchEvent(new Event("online")); });
+      expect(signInWithPasswordMock).toHaveBeenCalledTimes(1);
+      fireEvent(document, new Event("visibilitychange"));
+      await act(async () => { await vi.advanceTimersByTimeAsync(SIGNUP_VERIFICATION_POLL_MS); });
+      expect(signInWithPasswordMock).toHaveBeenCalledTimes(1);
+      visibility.mockReturnValue("hidden");
+      await act(async () => { await vi.advanceTimersByTimeAsync(SIGNUP_VERIFICATION_RATE_LIMIT_POLL_MS); });
+      expect(signInWithPasswordMock).toHaveBeenCalledTimes(1);
+      visibility.mockReturnValue("visible");
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(signInWithPasswordMock).toHaveBeenCalledTimes(2);
+    } finally {
+      online.mockRestore();
+      visibility.mockRestore();
+    }
+  });
+
+  it("does not restart a verification that expired while the page was hidden", async () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      renderVerificationWait();
+      await act(async () => { await vi.advanceTimersByTimeAsync(SIGNUP_VERIFICATION_WINDOW_MS); });
+      expect(screen.getByRole("heading", { name: "Sign in to continue" })).toBeTruthy();
+      visibility.mockReturnValue("visible");
+      fireEvent(document, new Event("visibilitychange"));
+      expect(signInWithPasswordMock).not.toHaveBeenCalled();
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
+  it("expires while offline even if the browser sends no new events", async () => {
+    vi.useFakeTimers();
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    try {
+      renderVerificationWait();
+      await act(async () => { await vi.advanceTimersByTimeAsync(SIGNUP_VERIFICATION_WINDOW_MS); });
+      expect(screen.getByRole("heading", { name: "Sign in to continue" })).toBeTruthy();
+      expect(signInWithPasswordMock).not.toHaveBeenCalled();
+    } finally {
+      online.mockRestore();
+    }
+  });
+
+  it("ignores a successful sign-in that finishes after the deadline", async () => {
+    vi.useFakeTimers();
+    let finish!: (result: unknown) => void;
+    signInWithPasswordMock.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    try {
+      renderVerificationWait();
+      await act(async () => { await vi.advanceTimersByTimeAsync(SIGNUP_VERIFICATION_WINDOW_MS); });
+      expect(screen.getByRole("heading", { name: "Sign in to continue" })).toBeTruthy();
+      await act(async () => { finish({ data: { session: {} }, error: null }); });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(pushMock).not.toHaveBeenCalled();
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 
   it("does not start another sign-in while the first attempt is still running", async () => {

@@ -48,10 +48,13 @@ export function SignupVerificationWait({
     const startedAt = Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    function stop(nextPhase: Exclude<VerificationPhase, "waiting">) {
+    const deadlineTimer = setTimeout(() => stop("timed-out"), SIGNUP_VERIFICATION_WINDOW_MS);
+
+    function stop(nextPhase?: Exclude<VerificationPhase, "waiting">) {
       stopped = true;
-      if (timer) clearTimeout(timer);
-      setPhase(nextPhase);
+      clearTimeout(deadlineTimer);
+      clearTimeout(timer);
+      if (nextPhase) setPhase(nextPhase);
     }
 
     function schedule(delayMs: number) {
@@ -62,6 +65,7 @@ export function SignupVerificationWait({
         return;
       }
       timer = setTimeout(() => {
+        timer = undefined;
         void attempt();
       }, Math.min(delayMs, remaining));
     }
@@ -72,6 +76,8 @@ export function SignupVerificationWait({
         stop("timed-out");
         return;
       }
+
+      if (document.visibilityState === "hidden" || !navigator.onLine) return;
 
       inFlight = true;
       try {
@@ -93,8 +99,7 @@ export function SignupVerificationWait({
           return;
         }
 
-        stopped = true;
-        if (timer) clearTimeout(timer);
+        stop();
         navigateRef.current(nextPath);
         refreshRef.current();
       } catch {
@@ -104,10 +109,16 @@ export function SignupVerificationWait({
       }
     }
 
+    function resumeWhenDue() {
+      if (timer === undefined) void attempt();
+    }
+    document.addEventListener("visibilitychange", resumeWhenDue);
+    window.addEventListener("online", resumeWhenDue);
     void attempt();
     return () => {
-      stopped = true;
-      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", resumeWhenDue);
+      window.removeEventListener("online", resumeWhenDue);
+      stop();
     };
   }, [email, nextPath, password]);
 

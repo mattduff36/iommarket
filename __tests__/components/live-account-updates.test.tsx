@@ -27,8 +27,19 @@ describe("background account updates", () => {
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ version: "first" }) });
     await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
     expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(refresh).toHaveBeenCalledTimes(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
     expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+  it("keeps unsaved edits when a failed initial read recovers", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await act(async () => { render(<><LiveAccountUpdates /><form><input aria-label="Draft" /></form></>); });
+    fireEvent.input(screen.getByLabelText("Draft"), { target: { value: "unsaved" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent("check for updates");
+    expect(screen.getByLabelText("Draft")).toHaveValue("unsaved");
   });
   it("does not poll offline and resumes on reconnect", async () => {
     Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
@@ -38,6 +49,7 @@ describe("background account updates", () => {
     Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
     await act(async () => { window.dispatchEvent(new Event("online")); });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
   it("aborts a hung poll and can poll again after its deadline", async () => {
     fetchMock.mockImplementation((_url: string, options: RequestInit) => new Promise((_resolve, reject) => {
