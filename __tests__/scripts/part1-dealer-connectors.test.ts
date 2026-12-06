@@ -80,7 +80,7 @@ describe("confirmed dealer public stock sources", () => {
     const vehicle = handhDetail(fixture("handh-detail.html"), vehicles[0]!);
     expect(vehicle).toMatchObject({ make: "Honda", model: "GB350", mileage: 1800, pricePence: 375000, condition: "USED" });
     expect(vehicle.imageUrls).toHaveLength(4);
-    expect(getDealer("handh-motorcycles").sources.every((source) => !source.startUrl?.includes("/new-"))).toBe(true);
+    expect(vehicles.every((item) => item.condition === "USED")).toBe(true);
   });
   it("removes Dragon manufacturer icons and derives condition only from explicit detail routes", () => {
     const vehicle = normalizeVanMossel(listed, context())!;
