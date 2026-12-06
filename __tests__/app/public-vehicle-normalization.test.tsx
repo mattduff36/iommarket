@@ -8,6 +8,7 @@ const { mockDb, visibility } = vi.hoisted(() => ({
     status: { in: includeSold ? ["LIVE", "SOLD"] : ["LIVE"] }, id: { not: "hidden" },
   })),
   mockDb: {
+    $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
     category: { findFirst: vi.fn(), findMany: vi.fn() },
     region: { findMany: vi.fn() },
     attributeDefinition: { findMany: vi.fn() },

@@ -59,8 +59,8 @@ export default async function HomePage() {
   const currentUser = await getCurrentUser();
   const sampleVisibility = await getSampleVisibility();
   const liveWhere = await marketplaceListingWhereWithSettings({ viewer: currentUser });
-  /* Fetch categories and dealer/search datasets */
-  const [categories, regions, vehicleAttributes, dealerResults, pricing] = await Promise.all([
+  // Run the three search reference reads on one pool connection per request.
+  const searchReferences = db.$transaction([
     db.category.findMany({
       where: { active: true, parentId: null },
       orderBy: { sortOrder: "asc" },
@@ -76,6 +76,9 @@ export default async function HomePage() {
       where: { slug: { in: ["make", "model"] } },
       select: { id: true, slug: true },
     }),
+  ]);
+  const [[categories, regions, vehicleAttributes], dealerResults, pricing] = await Promise.all([
+    searchReferences,
     db.dealerProfile.findMany(
       getMarketplaceDealerSpotlightQuery(liveWhere, currentUser, sampleVisibility),
     ),

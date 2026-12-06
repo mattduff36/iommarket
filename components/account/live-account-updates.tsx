@@ -19,7 +19,7 @@ export function shouldWatchAccountPage(pathname: string) {
 export function LiveAccountUpdates() {
   const pathname = usePathname();
   const router = useRouter();
-  const [waitingPath, setWaitingPath] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState<{ path: string; confirmed: boolean } | null>(null);
   useEffect(() => {
     if (!shouldWatchAccountPage(pathname)) return;
     let stopped = false;
@@ -32,6 +32,7 @@ export function LiveAccountUpdates() {
     const scope = pathname.startsWith("/admin") ? "admin" : "account";
     const isVisible = () => document.visibilityState !== "hidden";
     const canPoll = () => isVisible() && navigator.onLine !== false;
+    let missedInitialRead = !canPoll();
     const markDirty = (event: Event) => {
       if (event.target instanceof HTMLElement && event.target.closest("form")) dirty = true;
     };
@@ -53,15 +54,17 @@ export function LiveAccountUpdates() {
         const data: unknown = await response.json();
         if (stopped || !data || typeof data !== "object" || !("version" in data) || typeof data.version !== "string") return;
         succeeded = true;
-        if (version !== null && version !== data.version) {
+        if (missedInitialRead || (version !== null && version !== data.version)) {
           if (dirty || document.querySelector('[role="dialog"][data-state="open"]')) {
-            setWaitingPath(pathname);
+            setWaiting(current => current?.path === pathname && current.confirmed === !missedInitialRead
+              ? current : { path: pathname, confirmed: !missedInitialRead });
             return;
           }
           router.refresh();
           window.dispatchEvent(new Event("itrader:account-updated"));
-          setWaitingPath(null);
+          setWaiting(null);
         }
+        missedInitialRead = false;
         version = data.version;
       } catch {
         // Keep existing content; monitoring still records failed requests.
@@ -69,6 +72,7 @@ export function LiveAccountUpdates() {
         clearTimeout(deadline);
         request = null;
         busy = false;
+        if (!succeeded && version === null) missedInitialRead = true;
         failures = succeeded ? 0 : Math.min(failures + 1, 4);
         if (!stopped && canPoll()) {
           timeout = setTimeout(() => { void poll(); }, Math.min(5_000 * 2 ** failures, 60_000));
@@ -124,9 +128,10 @@ export function LiveAccountUpdates() {
       document.removeEventListener("input", markDirty);
     };
   }, [pathname, router]);
-  return waitingPath === pathname && shouldWatchAccountPage(pathname) ? (
+  return waiting?.path === pathname && shouldWatchAccountPage(pathname) ? (
     <p role="status" className="border-b border-border bg-surface px-4 py-2 text-center text-sm text-text-secondary">
-      Updates are available. Finish your changes, then reopen this page to see them.
+      {waiting.confirmed ? "Updates are available. Finish your changes, then reopen this page to see them."
+        : "Connection restored. Finish your changes, then reopen this page to check for updates."}
     </p>
   ) : null;
 }

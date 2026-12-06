@@ -29,6 +29,7 @@ export function SiteHeader({ previewSite = false }: { previewSite?: boolean }) {
   const signingOut = useRef(false);
   const sessionUser = useRef<User | null>(null);
   const profileRead = useRef<symbol | null>(null);
+  const profileRetryPending = useRef(false);
   const lastProfilePath = useRef(pathname);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -64,9 +65,10 @@ export function SiteHeader({ previewSite = false }: { previewSite?: boolean }) {
     }
   }
 
-  async function fetchMe(force = false) {
+  async function fetchMe(force = false, recovery = false) {
     const user = sessionUser.current;
     if (!user || (profileRead.current && !force)) return;
+    profileRetryPending.current = false;
     const read = Symbol();
     profileRead.current = read;
     const current = () => profileRead.current === read && !signingOut.current;
@@ -105,6 +107,7 @@ export function SiteHeader({ previewSite = false }: { previewSite?: boolean }) {
       }));
     } catch {
       if (!current()) return;
+      profileRetryPending.current = !recovery;
       setAuthState((s) => ({
         ...s,
         displayName: userEmail || null,
@@ -118,8 +121,19 @@ export function SiteHeader({ previewSite = false }: { previewSite?: boolean }) {
 
   useEffect(() => {
     const refreshAccount = () => { void fetchMe(true); };
+    const recoverProfile = () => {
+      if (profileRetryPending.current && navigator.onLine && document.visibilityState === "visible") {
+        void fetchMe(false, true);
+      }
+    };
     window.addEventListener("itrader:account-updated", refreshAccount);
-    return () => window.removeEventListener("itrader:account-updated", refreshAccount);
+    window.addEventListener("online", recoverProfile);
+    document.addEventListener("visibilitychange", recoverProfile);
+    return () => {
+      window.removeEventListener("itrader:account-updated", refreshAccount);
+      window.removeEventListener("online", recoverProfile);
+      document.removeEventListener("visibilitychange", recoverProfile);
+    };
   }, []);
 
   useEffect(() => {

@@ -7,7 +7,7 @@ describe("request diagnostics", () => {
   beforeEach(() => vi.useRealTimers());
   it("removes query values, identifiers and third-party paths", () => {
     expect(diagnosticTarget("/api/listings/private-id?email=secret", "https://example.test")).toBe("/api/listings/:segment");
-    expect(diagnosticTarget("https://project.supabase.co/auth/v1/token?secret=x", "https://example.test")).toBe("provider:supabase");
+    expect(diagnosticTarget("https://project.supabase.co/auth/v1/token?secret=x", "https://example.test")).toBe("provider:supabase-token");
     expect(diagnosticTarget("/api/media/listing-photo?photoId=private&width=960", "https://example.test")).toBe("/api/media/listing-photo");
     expect(diagnosticTarget("/api/monitoring/events", "https://example.test")).toBeNull();
   });
@@ -18,6 +18,24 @@ describe("request diagnostics", () => {
       expect(safeRequestDiagnostics([{ target, method: "GET", at: 1, status: 500, durationMs: 1, outcome: "http-error" }])[0]?.target).toBe(path);
     }
     expect(diagnosticTarget("/privacy/private-id", "https://example.test")).toBe("/:segment/:segment");
+  });
+  it.each([
+    ["/api/listing-images/intent", "/api/listing-images/intent"],
+    ["/api/listing-images/finalize", "/api/listing-images/finalize"],
+    ["/api/listing-images/imagekit-upload", "/api/listing-images/imagekit-upload"],
+    ["/api/listing-images/imagekit-finalize", "/api/listing-images/imagekit-finalize"],
+    ["https://project.supabase.co/auth/v1/signup", "provider:supabase-signup"],
+    ["https://project.supabase.co/auth/v1/token", "provider:supabase-token"],
+    ["https://project.supabase.co/auth/v1/user", "provider:supabase"],
+    ["https://project.supabase.co.evil.test/auth/v1/signup", "provider:external"],
+    ["https://upload.imagekit.io/api/v2/files/upload", "provider:imagekit-upload"],
+    ["https://api.cloudinary.com/v1_1/private-account/image/upload", "provider:cloudinary-upload"],
+    ["https://api.cloudinary.com/v1_1/private-account/image/destroy", "provider:external"],
+  ])("distinguishes known seller and auth endpoints without retaining input values: %s", (url, target) => {
+    const safeTarget = diagnosticTarget(url + "?private=value", "https://example.test");
+    expect(safeTarget).toBe(target);
+    expect(diagnosticTarget(target, "https://example.test")).toBe(target);
+    expect(safeRequestDiagnostics([{ target: safeTarget, method: "POST", at: 1, status: null, durationMs: 10, outcome: "network-error" }])[0]?.target).toBe(target);
   });
   it("preserves only exact provider tokens when sanitizing again", () => {
     for (const provider of ["provider:external", "provider:imagekit", "provider:supabase"]) {

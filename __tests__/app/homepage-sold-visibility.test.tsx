@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const dbMock = {
+  $transaction: vi.fn((queries: Promise<unknown>[]) => Promise.all(queries)),
   category: { findMany: vi.fn() },
   region: { findMany: vi.fn() },
   attributeDefinition: { findMany: vi.fn() },
@@ -49,6 +50,18 @@ describe("homepage sold visibility", () => {
     dbMock.listing.count.mockResolvedValue(0);
     dbMock.listing.findMany.mockResolvedValue([]);
     dbMock.listingAttributeValue.findMany.mockResolvedValue([]);
+  });
+
+  it("groups the three search reference reads in one transaction and leaves other homepage reads outside it", async () => {
+    const { default: HomePage } = await import("@/app/(public)/page");
+
+    await HomePage();
+
+    expect(dbMock.$transaction).toHaveBeenCalledExactlyOnceWith([
+      dbMock.category.findMany.mock.results[0].value,
+      dbMock.region.findMany.mock.results[0].value,
+      dbMock.attributeDefinition.findMany.mock.results[0].value,
+    ]);
   });
 
   it("does not fetch a SOLD count after the homepage banner is removed", async () => {

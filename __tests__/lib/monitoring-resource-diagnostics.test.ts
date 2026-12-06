@@ -2,6 +2,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { createResourceDiagnostics, safeResourceDiagnostic } from "@/lib/monitoring/resource-diagnostics";
 
+import { safeEventEvidence } from "@/scripts/fixerrors/evidence";
+
 const selectedUrl = "https://ik.imagekit.io/private/responsive.jpg?token=private";
 const timing = (overrides: Record<string, unknown> = {}) => ({
   name: selectedUrl, entryType: "resource", initiatorType: "img",
@@ -28,6 +30,25 @@ function responsiveImage() {
 }
 
 describe("closed resource failure evidence", () => {
+  it.each([
+    ["itrader-google-analytics", "https://www.googletagmanager.com/gtag/js", "site-analytics"],
+    ["itrader-ga4", "https://www.googletagmanager.com/gtag/js", "marketing-google"],
+    ["itrader-meta-pixel", "https://connect.facebook.net/en_US/fbevents.js", "marketing-meta"],
+  ])("exports the managed loader for %s without a URL or measurement ID", (id, url, owner) => {
+    const { collect } = setup([]);
+    const target = { tagName: "SCRIPT", id, src: url + "?id=private-id#private-fragment" };
+    const resource = safeResourceDiagnostic(collect(failure(target)));
+    const exported = safeEventEvidence({ resource });
+    expect(resource).toEqual({ elementKind: "script", target: "provider:external", scriptOwner: owner });
+    expect(exported.resourceScriptOwner).toBe(owner);
+    expect(JSON.stringify(exported)).not.toMatch(/private|https:|itrader-ga4/);
+    for (const different of [{ ...target, id: "unknown" }, { ...target, src: url + "/other" },
+      { ...target, src: url.replace("https:", "http:") }, { ...target, tagName: "IMG" }]) {
+      expect(collect(failure(different))).not.toHaveProperty("scriptOwner");
+    }
+    expect(safeEventEvidence({ resource: { ...resource, scriptOwner: "private-value" } })).not.toHaveProperty("resourceScriptOwner");
+  });
+
   it("attributes a marked photo 429 and identifies failures of decorative layers", () => {
     const url = "https://itrader.im/api/media/listing-photo?imageId=private";
     const { collect } = setup([timing({

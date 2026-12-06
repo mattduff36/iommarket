@@ -199,6 +199,22 @@ describe("SiteHeader auth initialization", () => {
     });
   });
 
+  it.each([true, false])("retries a failed profile read once on reconnect (recovered: %s)", async (recovers) => {
+    const user = { id: "user-1", email: "seller@example.test" };
+    authMocks.getSession.mockResolvedValue({ data: { session: { user } } });
+    const fetcher = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    if (recovers) fetcher.mockResolvedValueOnce(Response.json({ name: "Seller", role: "DEALER" }));
+    else fetcher.mockRejectedValueOnce(new TypeError("Still offline"));
+    vi.stubGlobal("fetch", fetcher);
+    render(<SiteHeader />);
+    await waitFor(() => expect(screen.getByTestId("header-auth-name")).toHaveTextContent(user.email));
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("header-auth-name")).toHaveTextContent(recovers ? "Seller" : user.email);
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it("shares the initial profile read and lets an explicit refresh supersede an older response", async () => {
     const user = { email: "member@example.test" };
     let finishFirst!: (value: Response) => void;

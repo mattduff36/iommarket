@@ -4,6 +4,11 @@ import { MEDIA_DENIAL_SOURCES, MEDIA_RATE_LIMIT_TIMING, type MediaDenialSource }
 const ELEMENT_KINDS = ["img", "script", "link", "video", "audio", "source", "other", "window"] as const;
 const LINK_RELS = ["stylesheet", "preload", "modulepreload", "prefetch", "icon", "manifest"] as const;
 const LINK_AS = ["audio", "document", "embed", "fetch", "font", "image", "object", "script", "style", "track", "video", "worker"] as const;
+const MANAGED_SCRIPTS = [
+  { id: "itrader-google-analytics", url: "https://www.googletagmanager.com/gtag/js", owner: "site-analytics" },
+  { id: "itrader-ga4", url: "https://www.googletagmanager.com/gtag/js", owner: "marketing-google" },
+  { id: "itrader-meta-pixel", url: "https://connect.facebook.net/en_US/fbevents.js", owner: "marketing-meta" },
+] as const;
 const MAX_TIMING_AGE_MS = 1_000;
 const MAX_DURATION_MS = 300_000;
 const MAX_RESOURCE_BYTES = 1_073_741_824;
@@ -14,6 +19,7 @@ export interface ResourceDiagnostic {
   target?: string;
   linkRel?: typeof LINK_RELS[number];
   linkAs?: typeof LINK_AS[number];
+  scriptOwner?: typeof MANAGED_SCRIPTS[number]["owner"];
   mediaErrorCode?: number;
   responseStatus?: number;
   mediaDenialSource?: MediaDenialSource;
@@ -64,6 +70,10 @@ export function safeResourceDiagnostic(value: unknown): ResourceDiagnostic | und
   const code = read(value, "mediaErrorCode");
   if ((elementKind === "audio" || elementKind === "video") && boundedNumber(code, 4, true) && code >= 1) result.mediaErrorCode = code;
   if (!result.target) return result;
+  if (elementKind === "script" && result.target === "provider:external") {
+    const script = MANAGED_SCRIPTS.find(item => item.owner === read(value, "scriptOwner"));
+    if (script) result.scriptOwner = script.owner;
+  }
   const status = read(value, "responseStatus");
   // 0 is an opaque/unavailable status, never evidence of an HTTP failure.
   if (status === 0 || boundedNumber(status, 599, true) && status >= 100) result.responseStatus = status;
@@ -169,8 +179,11 @@ export function createResourceDiagnostics(browser: ResourceBrowser): (event: Eve
     const source = selectedSource(target, elementKind, typeof origin === "string" ? origin : "");
     const safeTarget = typeof origin !== "string" ? undefined : source ? diagnosticTarget(source, origin)
       : elementKind === "link" ? responsivePreloadTarget(target, origin) : undefined;
+    const scriptOwner = elementKind === "script" && safeTarget === "provider:external"
+      ? MANAGED_SCRIPTS.find(item => item.id === read(target, "id") && item.url === source?.split(/[?#]/, 1)[0])?.owner
+      : undefined;
     const facts = {
-      elementKind, target: safeTarget, linkRel: read(target, "rel"), linkAs: read(target, "as"),
+      elementKind, target: safeTarget, scriptOwner, linkRel: read(target, "rel"), linkAs: read(target, "as"),
       mediaErrorCode: read(read(target, "error"), "code"),
       decorativePhoto: read(read(target, "dataset"), "decorativePhoto") === "true",
     };
