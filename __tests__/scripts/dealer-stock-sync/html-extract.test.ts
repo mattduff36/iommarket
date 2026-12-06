@@ -111,6 +111,9 @@ describe("named HTML extractors", () => {
       '<a href="/vehicle/volkswagen-caddy"><div id="makemodel"><h3>Volkswagen Caddy</h3></div></a>' +
       "<div class='price '><text>&pound;</text>23,595</div></div><footer>Sold vehicles | POA</footer>";
     const parse = (html: string) => extractManxVehicleCards(html, "https://www.manxcarstore.com")[0];
+    for (const [flag, expected] of [[true, "NEW"], [false, "USED"]] as const) {
+      expect(parse(card.replace("&quot;Price&quot;", `&quot;IsNew&quot;:${flag},&quot;Price&quot;`))?.condition).toBe(expected);
+    }
     expect(parse(card)).toMatchObject({ price: 23595, isPoa: false, availability: "available", vehicleType: "Van", registration: null });
     expect(parse(card.replace("<text>&pound;</text>23,595", "Reserved"))).toMatchObject({ availability: "reserved" });
   });

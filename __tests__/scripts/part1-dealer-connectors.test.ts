@@ -58,14 +58,15 @@ describe("confirmed dealer public stock sources", () => {
     expect(result).toMatchObject({ pagesFetched: 2, advertisedCount: 2, paginationUncertain: false });
     expect((await vanMosselConnector.fetchList({ ...ctx, source: { ...ctx.source, maxPages: 1 }, fetchImpl })).paginationUncertain).toBe(true);
   });
-  it("uses Motor Mall's price order on every page and rejects short coverage", async () => {
-    const ctx = context("van-mossel-motor-mall");
+  it.each([["van-mossel-motor-mall", "VMV0495"], ["isle-of-man-motorcycles", "VMV0847"]])(
+    "uses stable price ordering on every %s page and rejects short coverage", async (dealer, advertiserId) => {
+    const ctx = context(dealer);
     let repeat = false;
     const fetchImpl: typeof fetch = async input => {
       const url = new URL(String(input));
       expect(url.searchParams.get("sorting")).toBe("price");
       const id = repeat ? "first" : url.searchParams.get("page") ?? "first";
-      return new Response(nuxtHtml({ amount: 2, vehicles: [{ ...listed, id, advertiser: { id: "VMV0495" } }] }));
+      return new Response(nuxtHtml({ amount: 2, vehicles: [{ ...listed, id, advertiser: { id: advertiserId } }] }));
     };
     expect(await vanMosselConnector.fetchList({ ...ctx, fetchImpl })).toMatchObject({ pagesFetched: 2, rawCount: 2, paginationUncertain: false });
     repeat = true;

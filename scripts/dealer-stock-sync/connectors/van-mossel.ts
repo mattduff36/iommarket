@@ -61,8 +61,8 @@ async function fetchList(context: ConnectorContext): Promise<SourceListResult> {
   let pagesFetched = 0, advertisedCount: number | null = null, uncertain = false;
   for (let page = 1; page <= (context.source.maxPages ?? 30); page++) {
     const pageUrl = new URL(startUrl);
-    // Motor Mall's default relevance order repeats vehicles across page boundaries.
-    if (context.dealer.key === "van-mossel-motor-mall") pageUrl.searchParams.set("sorting", "price");
+    // The default relevance order can repeat stock across pages and omit other vehicles.
+    pageUrl.searchParams.set("sorting", "price");
     if (page > 1) pageUrl.searchParams.set("page", String(page));
     const html = await fetchPageHtml(pageUrl.href, context.fetchImpl);
     const batch = vanMosselStockPage(html);

@@ -157,7 +157,7 @@ export async function fetchPageHtml(url: string, fetchImpl: typeof fetch = fetch
       signal: AbortSignal.timeout(15_000),
       headers: {
         accept: "text/html,application/xhtml+xml",
-        "user-agent": new URL(url).hostname === "brentmealin.com" ? "iTrader dealer stock integration (https://itrader.im/)" : BROWSER_UA,
+        "user-agent": BROWSER_UA,
       },
     });
     if (!response.ok) throw new PublicReadStatusError(response.status);
