@@ -325,7 +325,7 @@ export async function GET(request: NextRequest) {
       sold: listing.status === "SOLD",
       photo: toListingPhotoSource(listing.images[0]),
       categoryName: listing.category.name,
-      regionName: listing.region.name,
+      regionName: listing.region?.name ?? "Location not provided",
       writeOffCategory: listing.attributeValues[0]?.value ?? null,
       badge: marketplaceListingBadge({
         status: listing.status,

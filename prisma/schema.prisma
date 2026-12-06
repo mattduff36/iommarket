@@ -1286,9 +1286,17 @@ model ListingView {
   viewerHashVersion Int      @default(1)
   createdAt         DateTime @default(now())
 
+  contactSellerKind String?
+  phoneOffered      Boolean @default(false)
+  phoneRevealed     Boolean @default(false)
+  diallerTapped     Boolean @default(false)
+  formOpened        Boolean @default(false)
+  messageSubmitted  Boolean @default(false)
+
   listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
   viewer  User?   @relation(fields: [viewerId], references: [id], onDelete: SetNull)
 
+  @@index([contactSellerKind, createdAt])
   @@index([listingId, createdAt])
   @@index([viewerHash, createdAt])
 }

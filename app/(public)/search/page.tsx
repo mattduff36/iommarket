@@ -19,10 +19,9 @@ import {
   knownVehicleCategorySlug,
   scopeCategorySearchRecord,
 } from "@/lib/search/category-filters";
+import { availableCuratedSearches, hasCuratedStock, matchCuratedSearch } from "@/lib/seo/curated-search";
 import { categoryLandingCopy } from "@/lib/seo/category-copy";
 import { publicPageMetadata } from "@/lib/seo/page-metadata";
-import { buildCategorySearchPath } from "@/lib/navigation-paths";
-import Link from "@/components/navigation/link";
 import { listingPhotoSelect, toListingPhotoSource } from "@/lib/images/photo";
 import { findListingsInAttributeOrder } from "@/lib/search/attribute-sort";
 import {
@@ -69,11 +68,12 @@ import {
 } from "@/lib/search/vehicle-inventory";
 
 interface Props {
-  searchParams: Promise<Record<string, string | undefined>>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
-  const sp = normalizeSearchParams(await searchParams);
+  const raw = await searchParams;
+  const sp = normalizeSearchParams(raw);
   const activeCategory = sp.category
     ? await db.category.findFirst({
         where: {
@@ -87,13 +87,15 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const categoryCopy = activeCategory
     ? categoryLandingCopy(activeCategory.slug, activeCategory.name)
     : null;
+  const curated = activeCategory?.slug === "car" ? matchCuratedSearch(raw) : undefined;
+  const canonicalOrder = Object.keys(raw).join("&") === Object.keys(curated?.filters ?? {}).join("&");
   return publicPageMetadata({
-    title: sp.q ? `Search: ${sp.q}` : categoryCopy?.title ?? "Search",
+    title: curated?.heading ?? (sp.q ? `Search: ${sp.q}` : categoryCopy?.title ?? "Search"),
     description:
-      categoryCopy?.description ??
+      curated?.description ?? categoryCopy?.description ??
       "Search cars, vans, motorbikes and motorhomes on iTrader.im, including vehicles located in the Isle of Man and the United Kingdom.",
     path: seo.canonicalPath,
-    index: seo.indexable,
+    index: curated ? canonicalOrder && await hasCuratedStock(curated) : seo.indexable,
   });
 }
 
@@ -105,7 +107,8 @@ interface NumericRangeFilter {
 
 export default async function SearchPage({ searchParams }: Props) {
   await expireStaleLiveListings();
-  const requested = normalizeSearchParams(await searchParams);
+  const raw = await searchParams;
+  const requested = normalizeSearchParams(raw);
   const selectedCategory = requested.category
     ? await db.category.findFirst({
         where: {
@@ -416,7 +419,9 @@ export default async function SearchPage({ searchParams }: Props) {
     ? categoryLandingCopy(selectedCategory.slug, selectedCategory.name)
     : null;
   const categoryLanding = Boolean(categoryCopy && !query && searchSeo.indexable);
-  const resultHeading = query ? `Results for “${query}”` : categoryCopy?.heading ?? "All Listings";
+  const curated = vehicleSlug === "car" ? matchCuratedSearch(raw) : undefined;
+  const relatedSearches = vehicleSlug === "car" && categoryLanding ? await availableCuratedSearches() : [];
+  const resultHeading = curated?.heading ?? (query ? `Results for “${query}”` : categoryCopy?.heading ?? "All Listings");
   const breadcrumbLabel = query
     ? resultHeading
     : selectedCategory?.name ??
@@ -468,29 +473,7 @@ export default async function SearchPage({ searchParams }: Props) {
           {resultHeading}
         </h1>
         {categoryLanding && categoryCopy ? (
-          <div className="mt-3 max-w-3xl space-y-3 text-sm leading-relaxed text-text-secondary">
-            <p>{categoryCopy.intro}</p>
-            <p>
-              <Link href="/sell-on-the-isle-of-man" className="text-text-trust hover:underline">
-                Sell a vehicle on the Isle of Man
-              </Link>
-              {" · "}
-              <Link href="/dealer-advertising" className="text-text-trust hover:underline">
-                Advertise as a dealer
-              </Link>
-            </p>
-            <ul className="flex flex-wrap gap-x-4 gap-y-2">
-              {categories
-                .filter((category) => category.slug !== selectedCategory?.slug)
-                .map((category) => (
-                  <li key={category.slug}>
-                    <Link href={buildCategorySearchPath(category.slug)} className="text-text-trust hover:underline">
-                      {category.name}
-                    </Link>
-                  </li>
-                ))}
-            </ul>
-          </div>
+          <p className="mt-3 max-w-3xl text-sm leading-relaxed text-text-secondary">{categoryCopy.intro}</p>
         ) : null}
       </div>
       <div className="sticky top-16 z-20 bg-canvas/95 backdrop-blur-sm py-2 mb-5 border-b border-border">
@@ -508,6 +491,7 @@ export default async function SearchPage({ searchParams }: Props) {
             value: r.slug,
           }))}
           initial={currentParams}
+          quickSearches={relatedSearches}
           mode="instant"
           showAdvancedInline
           className="mb-0"
@@ -536,7 +520,7 @@ export default async function SearchPage({ searchParams }: Props) {
             sold: listing.status === "SOLD",
             photo: toListingPhotoSource(listing.images[0]),
             categoryName: listing.category.name,
-            regionName: listing.region.name,
+            regionName: listing.region?.name ?? "Location not provided",
             writeOffCategory: listing.attributeValues[0]?.value ?? null,
             badge: marketplaceListingBadge({
               status: listing.status,
@@ -550,6 +534,10 @@ export default async function SearchPage({ searchParams }: Props) {
           }))}
           total={total}
           pageSize={pageSize}
+          initialPage={page}
+          nextPageCategory={vehicleSlug && Object.entries(requested).every(([key, value]) => !value || key === "category" || key === "page")
+            ? selectedCategory?.name.toLowerCase()
+            : undefined}
           queryParams={currentParams}
           enableFavourites={Boolean(currentUser)}
         />
@@ -558,6 +546,7 @@ export default async function SearchPage({ searchParams }: Props) {
           No listings found. Try adjusting your search.
         </p>
       )}
+
     </div>
   );
 }

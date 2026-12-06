@@ -34,6 +34,8 @@ interface Props {
   initialListings: ListingItem[];
   total: number;
   pageSize: number;
+  initialPage?: number;
+  nextPageCategory?: string;
   queryParams: SearchParams;
   enableFavourites?: boolean;
 }
@@ -44,12 +46,14 @@ export function ListingResultsClient({
   initialListings,
   total,
   pageSize,
+  initialPage = 1,
+  nextPageCategory,
   queryParams,
   enableFavourites = false,
 }: Props) {
   const router = useRouter();
   const [items, setItems] = useState<ListingItem[]>(initialListings);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(initialPage);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
@@ -57,7 +61,7 @@ export function ListingResultsClient({
   const sort = parseSearchSort(queryParams.sort);
   const loaderRef = useRef<HTMLDivElement | null>(null);
   const requestRef = useRef<AbortController | null>(null);
-  const hasMore = items.length < total;
+  const hasMore = (initialPage - 1) * pageSize + items.length < total;
 
   const queryString = useMemo(() => {
     const url = buildSearchUrl(queryParams, {});
@@ -67,14 +71,14 @@ export function ListingResultsClient({
 
   useEffect(() => {
     setItems(initialListings);
-    setPage(1);
+    setPage(initialPage);
     setLoadError(null);
     setIsLoading(false);
     return () => {
       requestRef.current?.abort();
       requestRef.current = null;
     };
-  }, [initialListings, queryString]);
+  }, [initialListings, initialPage, queryString]);
 
   useEffect(() => {
     if (!hasMore || isLoading || loadError) return;
@@ -138,8 +142,8 @@ export function ListingResultsClient({
         <p className="text-sm text-text-secondary">
           {total} result{total !== 1 ? "s" : ""} found
         </p>
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-sm text-text-secondary">
+        <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-3 sm:w-auto sm:justify-start">
+          <label className="flex w-full min-w-0 items-center gap-2 whitespace-nowrap text-sm text-text-secondary sm:w-auto">
             Sort by
             <select
               value={sort}
@@ -147,7 +151,7 @@ export function ListingResultsClient({
                 const nextSort = event.target.value === "featured" ? undefined : event.target.value;
                 router.push(buildSearchUrl(queryParams, { sort: nextSort, page: undefined }));
               }}
-              className="h-9 rounded-md border border-border bg-surface px-2 text-sm text-text-primary focus:outline-none focus:border-border-focus"
+              className="h-9 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 text-sm text-text-primary focus:outline-none focus:border-border-focus"
             >
               {SEARCH_SORT_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -241,7 +245,13 @@ export function ListingResultsClient({
               Loading more listings...
             </span>
           ) : (
-            "Scroll for more"
+            nextPageCategory ? (
+              <Button asChild size="sm" variant="ghost" className="border border-border">
+                <a rel="next" href={buildSearchUrl(queryParams, { page: String(page + 1) })}>
+                  Next page of {nextPageCategory} <span aria-hidden="true">→</span>
+                </a>
+              </Button>
+            ) : "Scroll for more"
           )}
         </div>
       ) : (

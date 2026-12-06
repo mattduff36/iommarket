@@ -3,9 +3,10 @@ export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import Link from "@/components/navigation/link";
 import { notFound } from "next/navigation";
-import { headers } from "next/headers";
+import { ListingContactControls } from "@/components/listings/listing-contact-controls";
+import { recordPublicVisit } from "@/lib/analytics/listing-contact-cohort";
+import { contactPhone } from "@/lib/listings/contact-phone";
 import { db } from "@/lib/db";
-import { recordListingView } from "@/lib/listings/record-view";
 import { hasPublicListingSellerAccess } from "@/lib/listings/dealer-visibility";
 import { getCurrentUser } from "@/lib/auth";
 import { Badge } from "@/components/ui/badge";
@@ -59,7 +60,6 @@ import { listingPhotoSelect, toListingPhotoSource } from "@/lib/images/photo";
 import { getSocialImageDimensions } from "@/lib/images/cloudinary-url";
 import { listingSocialMetadataUrl, structuredListingImageUrl } from "@/lib/media/serve-photo";
 import { isDisclosedWriteOff, writeOffFromAttributeValues } from "@/lib/listings/write-off-category";
-import { buildViewerHash } from "@/lib/privacy/viewer-hash";
 import { buildCanonicalUrl } from "@/lib/seo/structured-data";
 import { buildListingProductJsonLd } from "@/lib/seo/listing-json-ld";
 import { buildListingShareDescription } from "@/lib/seo/listing-description";
@@ -270,41 +270,18 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
       )
     : false;
 
-  if (isVisible) {
-    const reqHeaders = await headers();
-    const ip =
-      reqHeaders.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-      reqHeaders.get("x-real-ip") ??
-      "unknown";
-    const hashed = buildViewerHash({
-      listingId: listing.id,
-      userId: currentUser?.id,
-      ip,
-    });
-
-    if (hashed) {
-      const windowStart = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const recentView = await db.listingView.findFirst({
-        where: {
-          listingId: listing.id,
-          viewerHash: hashed.viewerHash,
-          createdAt: { gte: windowStart },
-        },
-        select: { id: true },
-      });
-
-      if (!recentView) {
-        await recordListingView({
-          listingId: listing.id,
-          viewerId: currentUser?.id,
-          viewerHash: hashed.viewerHash,
-          viewerHashVersion: hashed.viewerHashVersion,
-        });
-      }
-    }
-  }
-
   if (!canView) notFound();
+  const contactAvailable = isVisible && listing.status === "LIVE";
+  const phoneOffered = contactAvailable && Boolean(contactPhone(listing.dealer?.phone));
+  const visitId = isVisible ? await recordPublicVisit({
+    listingId: listing.id,
+    ownerAuthUserId: listing.user.authUserId,
+    viewer: currentUser,
+    sellerKind: listing.dealer ? "Dealer" : "Private",
+    contactAvailable,
+    phoneOffered,
+  }) : null;
+
   const publicDealer = await getPublicListingDealer(listing.dealerId, new Date(), currentUser);
 
   const pendingRevision =
@@ -646,7 +623,6 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
               {listing.dealer ? (
                 <ListingDealerIdentity
                   fallbackName={listing.dealer.name}
-                  phone={listing.dealer.phone}
                   publicDealer={publicDealer}
                 />
               ) : (
@@ -667,14 +643,15 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
             </CardContent>
           </Card>
 
-          {isVisible && !isSold && !isPreviewListing && (
+          {contactAvailable && (
             <Card>
               <CardHeader>
-                <CardTitle>Contact Seller</CardTitle>
+                <CardTitle>Contact options</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
+                <ListingContactControls key={listing.id} listingId={listing.id} visitId={visitId} phoneOffered={phoneOffered}>
                 {currentUser ? (
-                  <ContactSellerForm listingId={listing.id} />
+                  <ContactSellerForm listingId={listing.id} visitId={visitId} />
                 ) : (
                   <div className="space-y-4">
                     <div className="rounded-lg border border-neon-blue-500/20 bg-neon-blue-500/5 p-4">
@@ -704,6 +681,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
                     </div>
                   </div>
                 )}
+                </ListingContactControls>
               </CardContent>
             </Card>
           )}

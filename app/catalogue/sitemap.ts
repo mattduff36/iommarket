@@ -16,6 +16,7 @@ import {
   sitemapPartitionIds,
   sliceSitemapPartition,
 } from "@/lib/seo/sitemap-partitions";
+import { availableCuratedSearches } from "@/lib/seo/curated-search";
 import { isSearchIndexingEnabled } from "@/lib/seo/indexing-policy";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +28,7 @@ const STATIC_ROUTES = [
   "/categories",
   "/dealers",
   "/vehicle-check",
+  "/market-reports/used-car-prices-2026-12-05",
   "/contact",
   "/sell-on-the-isle-of-man",
   "/dealer-advertising",
@@ -85,7 +87,9 @@ async function loadLiveSitemap(): Promise<MetadataRoute.Sitemap> {
     }),
   ]);
 
+  const curated = categories.some(({ slug }) => slug === "car") ? await availableCuratedSearches() : [];
   return dedupeSitemapEntries([
+    ...curated.map(({ path }) => ({ url: buildCanonicalUrl(path) })),
     ...STATIC_ROUTES.map((route) => ({
       url: buildCanonicalUrl(route),
     })),

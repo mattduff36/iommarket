@@ -31,6 +31,13 @@ describe("robots metadata", () => {
     setNodeEnv("production");
     process.env.PRODUCTION_LAUNCH_ENABLED = "1";
     process.env.NEXT_PUBLIC_APP_URL ??= "http://localhost:3000";
+    expect(robots().rules).toEqual({
+      userAgent: "*",
+      disallow: ["/admin", "/api", "/dealer/trade"],
+      allow: ["/", "/api/media/listing-photo?imageId=*&source=listing&mode=fill&frame=gallery&w=",
+        "/api/media/listing-photo?imageId=*&source=listing&mode=fit&frame=gallery&w=",
+        "/api/media/listing-photo?imageId=*&source=listing&mode=social&frame=social&w=1200$"],
+    });
     expect(robots().sitemap).toBe(buildCanonicalUrl("/sitemap.xml"));
   });
 

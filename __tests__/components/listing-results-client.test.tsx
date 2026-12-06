@@ -43,6 +43,20 @@ class IntersectionObserverMock {
 }
 
 describe("ListingResultsClient pagination", () => {
+  it("renders a crawlable next van page and resumes scrolling from the requested page", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ listings: [
+      { id: "three", title: "Third van", price: 1, featured: false, categoryName: "Van", regionName: "IOM East" },
+    ] }) });
+    vi.stubGlobal("fetch", fetchMock);
+    const item = { id: "two", title: "Second van", price: 1, featured: false, categoryName: "Van", regionName: "United Kingdom" };
+    render(<ListingResultsClient initialListings={[item]} total={3} pageSize={1} initialPage={2}
+      nextPageCategory="vans" queryParams={{ category: "van" }} />);
+    expect(screen.getByRole("link", { name: "Next page of vans" }).getAttribute("href")).toBe("/search?category=van&page=3");
+    expect(await screen.findByText("Third van")).toBeTruthy();
+    expect(fetchMock.mock.calls[0][0]).toContain("category=van&page=3");
+    expect(screen.getByText("End of results")).toBeTruthy();
+  });
+
   it("discards a pending old-query response after filters change", async () => {
     let finish!: (value: unknown) => void;
     const fetchMock = vi.fn().mockImplementation(() => new Promise(resolve => { finish = resolve; }));

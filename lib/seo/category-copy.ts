@@ -7,34 +7,34 @@ export interface CategoryLandingCopy {
 
 const KNOWN_CATEGORY_COPY: Record<string, CategoryLandingCopy> = {
   car: {
-    title: "Cars for sale",
+    title: "Cars for sale on the Isle of Man",
     heading: "Cars for sale",
     description:
-      "Browse cars advertised on iTrader.im by dealers and private sellers. A vehicle may be located in the Isle of Man or the United Kingdom.",
+      "Browse cars for sale on the Isle of Man. Compare prices and check each listing for the vehicle's location, including UK stock when advertised.",
     intro:
       "These are cars currently advertised on iTrader.im. The location shown on each listing is the place named by the seller and may be in the Isle of Man or the United Kingdom.",
   },
   van: {
-    title: "Vans for sale",
+    title: "Vans for sale on the Isle of Man",
     heading: "Vans for sale",
     description:
-      "Browse vans advertised on iTrader.im by dealers and private sellers. A vehicle may be located in the Isle of Man or the United Kingdom.",
+      "Browse new and used vans for sale on the Isle of Man. Compare prices and check each listing for the vehicle’s location, including UK stock when advertised.",
     intro:
       "These are vans currently advertised on iTrader.im. The location shown on each listing is the place named by the seller and may be in the Isle of Man or the United Kingdom.",
   },
   motorbike: {
-    title: "Motorbikes for sale",
+    title: "Motorbikes for sale on the Isle of Man",
     heading: "Motorbikes for sale",
     description:
-      "Browse motorbikes advertised on iTrader.im by dealers and private sellers. A vehicle may be located in the Isle of Man or the United Kingdom.",
+      "Browse motorbikes for sale on the Isle of Man. Compare prices and check each listing for the vehicle's location, including UK stock when advertised.",
     intro:
       "These are motorbikes currently advertised on iTrader.im. The location shown on each listing is the place named by the seller and may be in the Isle of Man or the United Kingdom.",
   },
   motorhome: {
-    title: "Motorhomes for sale",
+    title: "Motorhomes for sale on the Isle of Man",
     heading: "Motorhomes for sale",
     description:
-      "Browse motorhomes advertised on iTrader.im by dealers and private sellers. A vehicle may be located in the Isle of Man or the United Kingdom.",
+      "Browse motorhomes for sale on the Isle of Man. Compare prices and check each listing for the vehicle's location, including UK stock when advertised.",
     intro:
       "These are motorhomes currently advertised on iTrader.im. The location shown on each listing is the place named by the seller and may be in the Isle of Man or the United Kingdom.",
   },

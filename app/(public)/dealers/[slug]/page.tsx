@@ -37,6 +37,7 @@ import {
 import { buildCanonicalUrl } from "@/lib/seo/structured-data";
 import { JsonLd } from "@/components/seo/json-ld";
 import { PhoneContactLink } from "@/components/advertising/phone-contact-link";
+import { MARKETPLACE_REGIONS } from "@/lib/constants/regions";
 import { buildDealerJsonLd } from "@/lib/seo/listing-json-ld";
 import { defaultSocialImage, publicHttpsImageUrl, publicPageMetadata } from "@/lib/seo/page-metadata";
 import { applySampleDealerReviewVisibility } from "@/lib/listings/sample-related-visibility";
@@ -50,7 +51,7 @@ function stars(rating: number) {
   return "★".repeat(rating) + "☆".repeat(Math.max(0, 5 - rating));
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { slug } = await params;
   const currentUser = await getCurrentUser();
   let dealer = await db.dealerProfile.findUnique({
@@ -129,19 +130,37 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     !entitlement && currentUser?.role === "ADMIN" && !dealer.isAdminPreview;
   const indexable = !dealer.isAdminPreview && !viewerOnlyUnpaidProfile;
   const logo = publicHttpsImageUrl(dealer.logoUrl);
-  const bio = dealer.bio?.replace(/\s+/g, " ").trim();
-  const description = !bio
-    ? `Listings from ${dealer.name} on iTrader.im.`
-    : bio.length <= 180
-      ? bio
-      : bio.split(/(?<=[.!?])\s+/).find((sentence) => sentence.length > 0 && sentence.length <= 180)
-        ?? `Listings from ${dealer.name} on iTrader.im.`;
+  let title = dealer.name;
+  let description = `View the ${dealer.name} dealer profile on iTrader.im.`;
+  if (indexable) {
+    const stock = await db.listing.findMany({
+      where: { AND: [{ dealerId: dealer.id }, await marketplaceListingWhereWithSettings({})] },
+      distinct: ["categoryId", "regionId"],
+      select: { category: { select: { slug: true } }, region: { select: { slug: true } } },
+    });
+    if (stock.length) {
+      const labels = new Map([["car", "Cars"], ["van", "Vans"], ["motorbike", "Motorbikes"], ["motorhome", "Motorhomes"]]);
+      const slugs = [...new Set(stock.map((item) => item.category.slug))];
+      const categories = slugs.map((slug) => labels.get(slug)).filter((label) => label !== undefined);
+      const subject = categories.length === 1 && slugs.length === 1 ? categories[0] : "Vehicles";
+      const islandStock = stock.every((item) => MARKETPLACE_REGIONS.some(
+        (region) => region.slug.startsWith("iom-") && region.slug === item.region.slug,
+      ));
+      const location = islandStock ? " on the Isle of Man" : "";
+      title = `${dealer.name} – ${subject} for sale${location}`;
+      const inventory = categories.length === slugs.length
+        ? new Intl.ListFormat("en-GB", { type: "conjunction" }).format(categories.sort().map((label) => label.toLowerCase()))
+        : "vehicles";
+      description = `Browse ${inventory} for sale${location} from ${dealer.name} on iTrader.im. View current stock, prices and vehicle details.`;
+    }
+  }
+  const hasVariants = Object.keys((await searchParams) ?? {}).length > 0;
 
   return publicPageMetadata({
-    title: dealer.name,
+    title,
     description,
     path: buildDealerProfilePath(dealer.slug),
-    index: indexable,
+    index: indexable && !hasVariants,
     follow: indexable,
     image: logo && indexable
       ? { url: `${buildDealerProfilePath(dealer.slug)}/social-image`, width: 1200, height: 630, alt: `${dealer.name} on iTrader.im` }

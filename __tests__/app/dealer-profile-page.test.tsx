@@ -7,6 +7,7 @@ import { stubProductionFrontend, stubVerifiedStaging } from "@/__tests__/lib/ver
 import { buildDealerProfilePath } from "@/lib/navigation-paths";
 import { buildCanonicalUrl } from "@/lib/seo/structured-data";
 
+const stockMock = vi.fn();
 const getCurrentUserMock = vi.fn();
 const getDealerEntitlementMock = vi.fn();
 const expireStaleLiveListingsMock = vi.fn();
@@ -66,6 +67,7 @@ vi.mock("@/lib/listings/sample-visibility", async (importOriginal) => {
 
 vi.mock("@/lib/db", () => ({
   db: {
+    listing: { findMany: stockMock },
     dealerProfile: {
       findUnique: findUniqueMock,
       findFirst: findFirstMock,
@@ -129,6 +131,7 @@ describe("DealerProfilePage", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    stockMock.mockResolvedValue([]);
     expireStaleLiveListingsMock.mockResolvedValue(undefined);
     getCurrentUserMock.mockResolvedValue(null);
     getDealerEntitlementMock.mockResolvedValue({
@@ -191,13 +194,31 @@ describe("DealerProfilePage", () => {
     );
     expect(metadata.robots).toEqual({ index: true, follow: true });
     expect(metadata.openGraph?.images).toEqual([
-      expect.objectContaining({ url: "/og/itrader-social.png?v=official-20261003", width: 1200, height: 630 }),
+      expect.objectContaining({ url: "/og/itrader-marketplace-fd362266.png", width: 1200, height: 630 }),
     ]);
     expect(findUniqueMock).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { slug: "douglas-auto-exchange" },
       }),
     );
+  });
+
+  it("describes public stock and keeps condition variants out of the index", async () => {
+    findUniqueMock.mockResolvedValue(buildDealer({ verified: true }));
+    stockMock.mockResolvedValue([{ category: { slug: "car" }, region: { slug: "iom-east" } }]);
+    const metadata = await generateMetadata({
+      params: Promise.resolve({ slug: "douglas-auto-exchange" }),
+      searchParams: Promise.resolve({ condition: "USED" }),
+    });
+    expect(metadata.title).toBe("Douglas Auto Exchange – Cars for sale on the Isle of Man");
+    expect(metadata.robots).toEqual({ index: false, follow: true });
+    stockMock.mockResolvedValue([
+      { category: { slug: "car" }, region: { slug: "iom-east" } },
+      { category: { slug: "van" }, region: { slug: "uk" } },
+    ]);
+    const mixed = await generateMetadata({ params: Promise.resolve({ slug: "douglas-auto-exchange" }) });
+    expect(mixed.title).toBe("Douglas Auto Exchange – Vehicles for sale");
+    expect(mixed.description).toContain("cars and vans for sale from Douglas Auto Exchange");
   });
 
   it("uses a sized social card instead of advertising the raw dealer logo", async () => {

@@ -3,6 +3,8 @@
 import * as React from "react";
 import { useNavigationRouter as useRouter } from "@/components/navigation/navigation-pending";
 import { ChevronDown, ChevronUp, Search, SlidersHorizontal } from "lucide-react";
+import Link from "@/components/navigation/link";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -40,6 +42,7 @@ interface FilterOption {
 }
 
 export interface SearchControlsProps {
+  quickSearches?: { path: string; heading: string }[];
   makes: FilterOption[];
   modelsByMake: Record<string, string[]>;
   modelCountsByMake?: Record<string, Record<string, number>>;
@@ -59,6 +62,7 @@ export interface SearchControlsProps {
 }
 
 export function SearchControls({
+  quickSearches = [],
   makes,
   modelsByMake,
   modelCountsByMake,
@@ -411,6 +415,20 @@ export function SearchControls({
             <SlidersHorizontal className="h-3.5 w-3.5" />
             Advanced Search
           </Button>
+        )}
+        {quickSearches.length > 0 && (
+          <details className="group">
+            <summary className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "cursor-pointer list-none text-metallic-400 [&::-webkit-details-marker]:hidden")}>
+              Quick searches <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 group-open:rotate-180" />
+            </summary>
+            <nav aria-label="Quick car searches" className="absolute inset-x-0 z-10 mt-1 flex flex-col rounded-lg border border-border bg-surface p-2 shadow-lg sm:flex-row">
+              {quickSearches.map(({ path, heading }) => (
+                <Link key={path} href={path} className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "min-h-11 justify-start")}>
+                  {heading.replace(" for sale", "")}
+                </Link>
+              ))}
+            </nav>
+          </details>
         )}
         <Button
           type="button"
