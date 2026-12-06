@@ -1,4 +1,5 @@
 import { recordCollectionCheck } from "./database-health-streak";
+import type { MonitoringSeverity } from "./types";
 import { captureBusinessEvent } from "./capture";
 
 const projectUrl = "https://snlqivvogfqesxpbjiei.supabase.co";
@@ -6,13 +7,13 @@ const projectUrl = "https://snlqivvogfqesxpbjiei.supabase.co";
 const sharedPoolerClientLimit = 200;
 const poolerClientsMetric = "supavisor_connections_active";
 const rules = [
-  { title: "Database memory commitment is high", value: "node_memory_Committed_AS_bytes", limit: "node_memory_CommitLimit_bytes", threshold: 0.9, message: "Committed memory is at least 90% of the host commit limit. Check available RAM, swap activity and compute size." },
-  { title: "Database available RAM is low", value: "node_memory_MemAvailable_bytes", limit: "node_memory_MemTotal_bytes", threshold: 0.15, message: "Available RAM is at or below 15%. Check active workloads and swap activity." },
-  { title: "Database connection capacity is low", value: "connection_stats_connection_count", limit: "max_connections_connection_count", threshold: 0.8, message: "Postgres is using at least 80% of its connection slots. Check active sessions and application pool usage." },
+  { title: "Database memory commitment is high", value: "node_memory_Committed_AS_bytes", limit: "node_memory_CommitLimit_bytes", threshold: 0.9, severity: "LOW", message: "Reserved memory is at least 90% of the commit limit. Available RAM is monitored separately." },
+  { title: "Database available RAM is low", value: "node_memory_MemAvailable_bytes", limit: "node_memory_MemTotal_bytes", threshold: 0.15, severity: "HIGH", message: "Available RAM is at or below 15%. Check active workloads and swap activity." },
+  { title: "Database connection capacity is low", value: "connection_stats_connection_count", limit: "max_connections_connection_count", threshold: 0.8, severity: "HIGH", message: "Postgres is using at least 80% of its connection slots. Check active sessions and application pool usage." },
 ] as const;
 
-type Warning = { title: string; message: string; percent?: number; gapReason?: string };
-const unavailable = { title: "Database metrics are unavailable", message: "Check the production Supabase metrics endpoint, its credentials and its required measurements." };
+type Warning = { severity: MonitoringSeverity; title: string; message: string; percent?: number; gapReason?: string };
+const unavailable = { severity: "LOW" as const, title: "Database metrics are unavailable", message: "Some database monitoring readings are missing. The next scheduled check will try again." };
 
 export function databaseWarnings(metrics: string): Warning[] {
   const totals = new Map<string, number>();
@@ -25,7 +26,7 @@ export function databaseWarnings(metrics: string): Warning[] {
   }
   const warnings: Warning[] = [];
   const missing = [...wanted].filter(name => !totals.has(name) || (rules.some(rule => rule.limit === name) && totals.get(name) === 0));
-  if (totals.get("pg_up") === 0) warnings.push({ title: "Database metrics cannot reach Postgres", message: "Supabase reports its database probe failed. Check database availability immediately." });
+  if (totals.get("pg_up") === 0) warnings.push({ severity: "CRITICAL", title: "Database metrics cannot reach Postgres", message: "Supabase reports its database probe failed. Check database availability immediately." });
   for (const rule of rules) {
     const value = totals.get(rule.value);
     const limit = totals.get(rule.limit);
@@ -34,12 +35,12 @@ export function databaseWarnings(metrics: string): Warning[] {
     }
     const ratio = value / limit;
     const breached = rule.value === "node_memory_MemAvailable_bytes" ? ratio <= rule.threshold : ratio >= rule.threshold;
-    if (breached) warnings.push({ title: rule.title, message: rule.message, percent: Math.round(100 * ratio) });
+    if (breached) warnings.push({ severity: rule.severity, title: rule.title, message: rule.message, percent: Math.round(100 * ratio) });
   }
   const poolerClients = totals.get(poolerClientsMetric);
   if (poolerClients !== undefined && poolerClients >= sharedPoolerClientLimit * 0.8) {
     warnings.push({
-      title: "Shared database pooler is nearing its client limit",
+      severity: "HIGH", title: "Shared database pooler is nearing its client limit",
       message: "At least 160 of 200 Supabase shared pooler clients are connected. Compare traffic and application pool usage.",
       percent: Math.round(100 * poolerClients / sharedPoolerClientLimit),
     });
@@ -73,9 +74,9 @@ export async function runDatabaseHealthCheck(now: Date) {
   for (const warning of warnings) {
     if (warning.gapReason) continue;
     await captureBusinessEvent({
-      source: "BUSINESS", severity: warning.title === "Database metrics cannot reach Postgres" ? "CRITICAL" : "HIGH", title: warning.title, message: warning.message,
+      source: "BUSINESS", severity: warning.severity, title: warning.title, message: warning.message,
       component: "database-health", action: "databaseHealthCheck",
-      dedupeKey: ["database-health", warning.title, now.toISOString().slice(0, 13)].join(":"),
+      dedupeKey: ["database-health", warning.title, now.toISOString().slice(0, warning.severity === "LOW" ? 10 : 13)].join(":"),
       tags: warning.percent === undefined ? {} : { measuredPercent: warning.percent },
     });
   }
@@ -83,10 +84,13 @@ export async function runDatabaseHealthCheck(now: Date) {
   if (gap) console.warn("Database metrics collection gap", now.toISOString(), gap.gapReason);
   const start = await recordCollectionCheck(now, Boolean(gap));
   if (gap && start !== null) {
+    const sustained = Math.floor(now.getTime() / 300_000) - start >= 12;
     await captureBusinessEvent({
-      source: "BUSINESS", severity: "HIGH", title: gap.title, message: gap.message,
+      source: "BUSINESS", severity: sustained ? "HIGH" : "LOW",
+      title: sustained ? "Database monitoring has been incomplete for an hour" : gap.title,
+      message: sustained ? "Database readings have been incomplete for at least an hour. Check the production metrics endpoint and its required measurements." : gap.message,
       component: "database-health", action: "databaseHealthCheck",
-      dedupeKey: "database-health:collection-gap:" + start, tags: { reason: gap.gapReason! },
+      dedupeKey: sustained ? "database-health:sustained-gap:" + start : "database-health:brief-gap:" + now.toISOString().slice(0, 10), tags: { reason: gap.gapReason! },
     });
   }
   return { status: warnings.length ? "degraded" : "healthy", warnings };
