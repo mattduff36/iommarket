@@ -11,8 +11,8 @@ import type { ResultHistoryEntry, ResultHistoryState } from "@/lib/dealer-stock-
 const History = createContext<{ entries: ResultHistoryEntry[]; view: ResultHistoryState }>({ entries: [], view: "active" });
 const BUTTON = "min-h-11 rounded-md border border-border px-3 text-sm hover:bg-surface-elevated disabled:opacity-50";
 
-export function StockResultHistory({ entries, view, children }: {
-  entries: ResultHistoryEntry[]; view: ResultHistoryState; children: ReactNode;
+export function StockResultHistory({ entries, view, actions, children }: {
+  entries: ResultHistoryEntry[]; view: ResultHistoryState; actions?: ReactNode; children: ReactNode;
 }) {
   const visible = entries.filter(entry => entry.state === view);
   return <History.Provider value={{ entries, view }}>
@@ -26,6 +26,7 @@ export function StockResultHistory({ entries, view, children }: {
           {{active:"Needs attention",archived:"Archived",deleted:"Deleted"}[state]} ({entries.filter(entry => entry.state === state).length})
         </Link>)}
       </nav>
+      {actions}
     </div>
     <p className="text-sm text-text-secondary">Applied and no change results are archived automatically.</p>
     {visible.length === 0 ? <p className="text-sm text-text-secondary">{view === "active" ? "Nothing needs attention." : `No ${view} results.`}</p> : null}

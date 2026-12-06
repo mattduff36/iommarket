@@ -196,7 +196,8 @@ describe("admin stock reviews", () => {
     expect(screen.getByText("Approved, not applied yet").parentElement).toHaveTextContent("Approved, not applied yet · 4 vehicles");
     expect(screen.getByText("Open this review to check processing status or run a fresh check.")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Open dealer stock review" })).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: /approve/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve eligible (1)" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Clear blocked (0)" })).toBeDisabled();
   });
 
   it("shows a failed job with no report and does not treat a finished job as applied", async () => {
