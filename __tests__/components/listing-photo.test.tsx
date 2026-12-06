@@ -79,6 +79,8 @@ describe("PHOTO-RENDER-001 PHOTO-COMPAT-001 listing photo renderer", () => {
 
     const images = container.querySelectorAll("img");
     expect(images).toHaveLength(2);
+    expect(images[0]?.getAttribute("data-decorative-photo")).toBe("true");
+    expect(images[1]?.hasAttribute("data-decorative-photo")).toBe(false);
     expect(images[0]?.getAttribute("aria-hidden")).toBe("true");
     expect(images[0]?.className).toContain("blur-xl");
     expect(images[0]?.style.objectPosition).toBe("20% 80%");

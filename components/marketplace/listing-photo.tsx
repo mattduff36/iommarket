@@ -123,6 +123,7 @@ function ProviderListingPhoto({
           <img
             {...imageProps}
             alt={showThumbnail ? "" : photoAlt}
+            data-decorative-photo={hidden || undefined}
             aria-hidden={showThumbnail ? true : imageProps["aria-hidden"]}
             style={showThumbnail ? { ...imageProps.style, opacity: 0 } : imageProps.style}
             src={retrySrc ?? imageProps.src}
@@ -209,6 +210,7 @@ function CloudinaryListingPhoto({
           priority={priority && attempt.retries === 0}
           className={className}
           style={showThumbnail ? { ...style, opacity: 0 } : style}
+          data-decorative-photo={hidden || undefined}
           aria-hidden={hidden || showThumbnail || undefined}
           loader={useCloudinary ? listingPhotoLoader(photo, frame, mode) : undefined}
           unoptimized={unoptimized || !useCloudinary}
