@@ -50,9 +50,23 @@ async function readPhotoPath(body: ReadableStream<Uint8Array>): Promise<string |
 async function isImageBody(body: ReadableStream<Uint8Array>): Promise<boolean> {
   const reader = body.getReader();
   try {
-    const { value } = await reader.read();
-    if (!value || value.length < 12) return false;
-    const ascii = new TextDecoder().decode(value.slice(0, 16));
+    const value = new Uint8Array(16);
+    let received = 0;
+    while (received < value.length) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      const prefix = chunk.value.subarray(0, value.length - received);
+      value.set(prefix, received);
+      received += prefix.length;
+      // Twelve bytes suffice to recognize the usual signatures, including WebP.
+      if (received >= 12) {
+        const box = String.fromCharCode(...value.subarray(4, 8));
+        const brand = String.fromCharCode(...value.subarray(8, 12));
+        if (box !== "ftyp" || brand === "avif" || brand === "avis") break;
+      }
+    }
+    if (received < 12) return false;
+    const ascii = new TextDecoder().decode(value.subarray(0, received));
     return (value[0] === 0xff && value[1] === 0xd8 && value[2] === 0xff) ||
       (value[0] === 0x89 && ascii.slice(1, 4) === "PNG") ||
       ascii.startsWith("GIF8") || (ascii.startsWith("RIFF") && ascii.slice(8, 12) === "WEBP") ||

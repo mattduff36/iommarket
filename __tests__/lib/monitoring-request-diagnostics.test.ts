@@ -5,6 +5,21 @@ const pagehideEvent = (persisted = false) => Object.assign(new Event("pagehide")
 
 describe("request diagnostics", () => {
   beforeEach(() => vi.useRealTimers());
+  it.each(["opaque", "opaqueredirect"])("preserves an unreadable %s response as a neutral breadcrumb", async (type) => {
+    const response = Object.defineProperties(new Response(), { type: { value: type }, status: { value: 0 }, ok: { value: false } });
+    const target = { fetch: vi.fn().mockResolvedValue(response) };
+    const failure = vi.fn();
+    const restore = installRequestDiagnostics(target, "https://example.test", failure);
+    try {
+      expect(await target.fetch("/search")).toBe(response);
+      const [item] = requestDiagnostics();
+      expect(item).toMatchObject({ responseType: type, status: null, outcome: "opaque" });
+      expect(safeRequestDiagnostics([item, { ...item, status: 0, outcome: "http-error" }])).toEqual([item, item]);
+      expect(safeRequestDiagnostics([{ ...item, status: 503 }])).toEqual([]);
+      expect(safeRequestDiagnostics([{ ...item, outcome: "network-error" }])[0]?.outcome).toBe("network-error");
+      expect(failure).not.toHaveBeenCalled();
+    } finally { restore(); }
+  });
   it("removes query values, identifiers and third-party paths", () => {
     expect(diagnosticTarget("/api/listings/private-id?email=secret", "https://example.test")).toBe("/api/listings/:segment");
     expect(diagnosticTarget("https://project.supabase.co/auth/v1/token?secret=x", "https://example.test")).toBe("provider:supabase-token");
@@ -12,7 +27,7 @@ describe("request diagnostics", () => {
     expect(diagnosticTarget("/api/monitoring/events", "https://example.test")).toBeNull();
   });
   it("retains established public destinations without retaining query or dynamic path values", () => {
-    for (const path of ["/api/vehicle-check", "/forgot-password", "/privacy", "/vehicle-check-terms"]) {
+    for (const path of ["/api/advertising/events", "/api/vehicle-check", "/forgot-password", "/privacy", "/vehicle-check-terms"]) {
       const target = diagnosticTarget(path + "?private=value", "https://example.test");
       expect(target).toBe(path);
       expect(safeRequestDiagnostics([{ target, method: "GET", at: 1, status: 500, durationMs: 1, outcome: "http-error" }])[0]?.target).toBe(path);

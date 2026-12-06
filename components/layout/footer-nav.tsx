@@ -90,6 +90,7 @@ export function FooterNav({
               itemRefs.current[index] = element;
             }}
             href={item.href}
+            prefetch={false}
             className="text-metallic-400 hover:text-text-primary transition-colors"
           >
             {item.label}

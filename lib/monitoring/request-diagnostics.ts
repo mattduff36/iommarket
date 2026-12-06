@@ -6,7 +6,7 @@ export interface RequestDiagnostic {
   method: string;
   status: number | null;
   durationMs: number;
-  outcome: "ok" | "http-error" | "network-error" | "cancelled";
+  outcome: "ok" | "http-error" | "network-error" | "cancelled" | "opaque";
   requestId?: string;
   errorCategory?: typeof EXCEPTION_CATEGORIES[number];
   signalAborted?: boolean;
@@ -29,7 +29,7 @@ const STATIC_SEGMENTS = new Set("api admin account listings listing search sell 
 const EXACT_STATIC_PATHS = new Set([
   "/api/listing-images/intent", "/api/listing-images/finalize",
   "/api/listing-images/imagekit-upload", "/api/listing-images/imagekit-finalize",
-  "/api/account-updates", "/api/media/cloudinary-ref", "/api/vehicle-check",
+  "/api/account-updates", "/api/advertising/events", "/api/media/cloudinary-ref", "/api/vehicle-check",
   "/acceptable-use", "/categories", "/contact", "/cookies", "/dealer-advertising", "/dealer-terms",
   "/faq", "/forgot-password", "/pricing", "/privacy", "/private-seller-terms", "/refunds",
   "/safety", "/sell-on-the-isle-of-man", "/terms", "/vehicle-check", "/vehicle-check-terms",
@@ -86,12 +86,17 @@ function isSafeTarget(value: unknown): value is string {
   );
 }
 
+function hiddenResponseStatus(type: unknown, status: unknown): boolean {
+  return (type === "opaque" || type === "opaqueredirect") && (status === 0 || status === null);
+}
+
 export function safeRequestDiagnostic(value: unknown): RequestDiagnostic | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const row = value as Record<string, unknown>;
   if (!isSafeTarget(row.target)
     || typeof row.method !== "string" || !["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "OTHER"].includes(row.method)
-    || !(row.outcome === "ok" || row.outcome === "http-error" || row.outcome === "network-error" || row.outcome === "cancelled")
+    || !(row.outcome === "ok" || row.outcome === "http-error" || row.outcome === "network-error" || row.outcome === "cancelled"
+      || row.outcome === "opaque" && hiddenResponseStatus(row.responseType, row.status))
     || typeof row.at !== "number" || !Number.isSafeInteger(row.at) || row.at < 0
     || typeof row.durationMs !== "number" || !Number.isFinite(row.durationMs) || row.durationMs < 0 || row.durationMs > 300_000
     || !(row.status === null || typeof row.status === "number" && Number.isInteger(row.status) && row.status >= 0 && row.status <= 599)) return undefined;
@@ -99,8 +104,10 @@ export function safeRequestDiagnostic(value: unknown): RequestDiagnostic | undef
   const requestKind = REQUEST_KINDS.find(kind => kind === row.requestKind);
   const responseType = RESPONSE_TYPES.find(type => type === row.responseType);
   const responseContentType = RESPONSE_CONTENT_TYPES.find(type => type === row.responseContentType);
-  return { at: row.at, target: row.target, method: row.method, status: row.status,
-    durationMs: row.durationMs, outcome: row.outcome,
+  const opaque = (row.outcome === "http-error" || row.outcome === "ok" || row.outcome === "opaque")
+    && hiddenResponseStatus(responseType, row.status);
+  return { at: row.at, target: row.target, method: row.method, status: opaque ? null : row.status,
+    durationMs: row.durationMs, outcome: opaque ? "opaque" : row.outcome,
     ...(typeof row.requestId === "string" && /^[A-Za-z0-9:_-]{8,160}$/.test(row.requestId) ? { requestId: row.requestId } : {}),
     ...(errorCategory ? { errorCategory } : {}),
     ...(typeof row.signalAborted === "boolean" ? { signalAborted: row.signalAborted } : {}),
@@ -246,9 +253,11 @@ export function installRequestDiagnostics(
       const response = await original.call(target, input, init);
       if (route) {
         const correlation = response.headers.get("x-request-id") ?? response.headers.get("x-vercel-id");
-        record({ at: Date.now(), target: route, method, status: response.status,
-          requestKind: kind, ...responseProvenance(response, origin),
-          durationMs: Math.max(0, Math.min(300_000, Date.now() - started)), outcome: response.ok ? "ok" : "http-error",
+        const provenance = responseProvenance(response, origin);
+        const opaque = hiddenResponseStatus(provenance.responseType, response.status);
+        record({ at: Date.now(), target: route, method, status: opaque ? null : response.status,
+          requestKind: kind, ...provenance,
+          durationMs: Math.max(0, Math.min(300_000, Date.now() - started)), outcome: opaque ? "opaque" : response.ok ? "ok" : "http-error",
           ...(correlation && /^[A-Za-z0-9:_-]{8,160}$/.test(correlation) ? { requestId: correlation } : {}),
         }, url);
       }

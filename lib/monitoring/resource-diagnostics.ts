@@ -80,7 +80,7 @@ export function safeResourceDiagnostic(value: unknown): ResourceDiagnostic | und
   if (result.target === "/api/media/listing-photo") {
     if (elementKind === "img" && read(value, "decorativePhoto") === true) result.decorativePhoto = true;
     const observation = read(value, "photoObservation");
-    if (elementKind === "img" && (observation === "visible-retry-loaded" || observation === "no-visible-retry-observed")) {
+    if (elementKind === "img" && (observation === "visible-retry-loaded" || observation === "visible-thumbnail-loaded" || observation === "no-visible-retry-observed")) {
       result.photoObservation = observation;
     }
     if (status === 429) {
