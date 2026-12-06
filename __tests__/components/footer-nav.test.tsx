@@ -3,7 +3,13 @@ import * as React from "react";
 import "@testing-library/jest-dom/vitest";
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import NextLink from "next/link";
 import { FooterNav } from "@/components/layout/footer-nav";
+
+vi.mock("next/link", async (importOriginal) => {
+  const { default: Link } = await importOriginal<typeof import("next/link")>();
+  return { default: vi.fn((props: React.ComponentProps<typeof Link>) => <Link {...props} />) };
+});
 
 const items = [
   { href: "/one", label: "One" },
@@ -33,6 +39,14 @@ function mockLineStarts(topsByLabel: Record<string, number>) {
 describe("FooterNav", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("keeps each destination accessible without prefetching the footer", () => {
+    render(<FooterNav items={items} />);
+    for (const { href, label } of items) {
+      expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", href);
+      expect(vi.mocked(NextLink).mock.calls.some(([props]) => props.href === href && props.prefetch === false)).toBe(true);
+    }
   });
 
   it("hides dots at the start and end of a wrapped line", () => {

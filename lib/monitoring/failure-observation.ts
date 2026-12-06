@@ -1,5 +1,5 @@
 // Raw comparison keys stay in memory for this document. Only closed outcomes leave it.
-export type PhotoObservation = "visible-retry-loaded" | "no-visible-retry-observed";
+export type PhotoObservation = "visible-retry-loaded" | "visible-thumbnail-loaded" | "no-visible-retry-observed";
 export type PrefetchObservation = "no-click-observed" | "clicked" | "destination-url-observed";
 
 function navigationKey(raw: string) {
@@ -19,6 +19,24 @@ function photoKey(image: HTMLImageElement) {
     url.searchParams.delete("retry");
     return url.href;
   } catch { return; }
+}
+
+// At the end of the observation, the gallery may still be displaying a smaller
+// rendition in place of the failed original. Compare identities only in memory.
+function hasVisibleThumbnail(parent: Element, failedKey: string): boolean {
+  if (!parent.isConnected || document.visibilityState === "hidden") return false;
+  const image = parent.querySelector<HTMLImageElement>(':scope > picture > img[data-photo-fallback="thumbnail"]');
+  if (!image?.complete || !image.naturalWidth || image.closest('[aria-hidden="true"]')) return false;
+  if (!image.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+  const rect = image.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0 || rect.right <= 0 || rect.bottom <= 0
+    || rect.left >= window.innerWidth || rect.top >= window.innerHeight) return false;
+  const displayed = photoKey(image);
+  if (!displayed) return false;
+  const original = new URL(failedKey).searchParams;
+  const thumbnail = new URL(displayed).searchParams;
+  return original.get("imageId") === thumbnail.get("imageId")
+    && (original.get("source") ?? "listing") === (thumbnail.get("source") ?? "listing");
 }
 
 export function observeFailures() {
@@ -47,7 +65,7 @@ export function observeFailures() {
   }
   // React may reveal the decoded retry only after the capture-phase load event.
   function visibleLoad(image: HTMLImageElement, key: string, parent: Element) {
-    if (!image.isConnected || image.getAttribute("aria-hidden") === "true" || !image.getClientRects().length
+    if (image.dataset.photoFallback === "thumbnail" || !image.isConnected || image.getAttribute("aria-hidden") === "true" || !image.getClientRects().length
       || photoKey(image) !== key || image.closest("picture")?.parentElement !== parent) return;
     for (const [done, entry] of photos) {
       if (entry.key !== key || entry.parent !== parent) continue;
@@ -66,7 +84,10 @@ export function observeFailures() {
       const parent = image.closest("picture")?.parentElement;
       if (!key || !parent || pending.size >= 20 || document.visibilityState === "hidden") return send();
       const entry = { key, parent, loaded: false };
-      const finish = observe(() => send(entry.loaded ? "visible-retry-loaded" : "no-visible-retry-observed"));
+      const finish = observe(() => {
+        if (entry.loaded) send("visible-retry-loaded");
+        else send(hasVisibleThumbnail(parent, key) ? "visible-thumbnail-loaded" : "no-visible-retry-observed");
+      });
       photos.set(finish, entry);
     },
     load(image: HTMLImageElement) {

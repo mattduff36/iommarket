@@ -143,6 +143,33 @@ describe("scheduled image checks", () => {
     expect(await probePublicImage("https://itrader.im", request)).toBe(false);
     if (!url.startsWith("https://itrader.im")) expect(request).toHaveBeenCalledTimes(2);
   });
+  it.each([
+    { bytes: [255, 216, 255, ...Array(10).fill(0)], available: true },
+    { bytes: [255, 216], available: false },
+    { bytes: Array(20).fill(0), available: false },
+  ])("checks the image signature across network chunks ($available)", async ({ bytes, available }) => {
+    const image = new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+        controller.close();
+      },
+    }), { headers: { "content-type": "image/jpeg" } });
+    const request = vi.fn().mockResolvedValueOnce(home()).mockResolvedValueOnce(image);
+    expect(await probePublicImage("https://itrader.im", request)).toBe(available);
+  });
+  it("recognizes a split AVIF header without waiting for the rest of the image", async () => {
+    const cancel = vi.fn();
+    const response = new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(Uint8Array.of(0, 0, 0, 32));
+        controller.enqueue(new TextEncoder().encode("ftypavif"));
+      },
+      cancel,
+    }), { headers: { "content-type": "image/avif" } });
+    const request = vi.fn().mockResolvedValueOnce(home()).mockResolvedValueOnce(response);
+    expect(await probePublicImage("https://itrader.im", request)).toBe(true);
+    expect(cancel).toHaveBeenCalledOnce();
+  });
   it("does not mistake a working homepage for working photos", async () => {
     const request = vi.fn().mockResolvedValueOnce(home()).mockResolvedValue(new Response("Unavailable", { status: 503 }));
     expect(await probePublicImage("https://itrader.im", request)).toBe(false);
