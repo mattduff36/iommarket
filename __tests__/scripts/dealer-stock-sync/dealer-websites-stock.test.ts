@@ -1,3 +1,4 @@
+import { extractJsonLdVehicles } from "@/scripts/dealer-stock-sync/connectors/html-extract";
 /* @vitest-environment node */
 import { describe, expect, it } from "vitest";
 import { extractDealerWebsitesCards } from "@/scripts/dealer-stock-sync/connectors/named-html-more";
@@ -17,4 +18,12 @@ describe("Dealer Websites stock cards", () => {
     expect(car?.price).toBe(9995);
     expect(parseGenericVehicle(car, "https://dealer.example")?.availability).toBe("available");
   });
+});
+
+it("keeps explicit new and used conditions from structured offers through normalization", () => {
+  for (const [value, expected] of [["NewCondition", "NEW"], ["UsedCondition", "USED"]]) {
+    const vehicle = { "@type": "Car", model: "Focus", offers: { itemCondition: "https://schema.org/" + value } };
+    const html = '<script type="application/ld+json">' + JSON.stringify(vehicle) + '</script>';
+    expect(parseGenericVehicle(extractJsonLdVehicles(html)[0], null)?.condition).toBe(expected);
+  }
 });

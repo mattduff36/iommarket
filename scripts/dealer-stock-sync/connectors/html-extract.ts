@@ -59,6 +59,7 @@ export function extractJsonLdVehicles(html: string) {
     return {
       make: asString(nested(record, ["brand", "name"])) ?? asString(record.brand) ?? asString(record.manufacturer),
       model: asString(record.model) ?? asString(record.name),
+      itemCondition: record.itemCondition ?? nested(record, ["offers", "itemCondition"]),
       year: asNumber(record.vehicleModelDate) ?? asNumber(record.productionDate),
       mileage: asNumber(nested(record, ["mileageFromOdometer", "value"])),
       price: asNumber(nested(record, ["offers", "price"])),
@@ -175,6 +176,7 @@ export function discoverStockPageUrls(html: string, currentUrl: string) {
         if (page > 1 && !url.hash && (url.search === "" || url.search === "?order=valuedesc")) found.add(url.href);
         continue;
       }
+      if (url.hostname === "brentmealin.com" && /^\/showroom\/page\/(?:[2-9]|[1-9]\d+)\/?$/.test(url.pathname)) found.add(url.href);
       if (url.searchParams.get("page") === "1" || /^\/cars\/page\/1\/?$/i.test(url.pathname)) continue;
       if (
         /\/used-cars\/\d+\/?$/i.test(url.pathname) ||

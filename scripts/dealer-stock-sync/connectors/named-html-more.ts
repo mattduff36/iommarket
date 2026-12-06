@@ -466,6 +466,40 @@ export function extractPhilShawProducts(html: string, origin: string) {
 }
 
 export function extractExtraNamedHtml(html: string, origin: string) {
+  if (origin === "https://brentmealin.com") {
+    return html.split('class="showroom-car-container"').slice(1).map(card => {
+      const url = card.match(/class="view-details" href="([^"]+)"/)?.[1];
+      const title = card.match(/<h3>([\s\S]*?)<\/h3>/)?.[1];
+      if (!title || !url) throw new Error("Incomplete Brent Mealin showroom card");
+      return { ...parseYearMakeModel(title), url, price: priceFrom(card.match(/<h4>(.*?)<\/h4>/)?.[1] ?? ""),
+        image: card.match(/<img[^>]* src="([^"]+)"/)?.[1], availability: /\bsold\b/i.test(title) ? "sold" : "available" };
+    });
+  }
+  if (origin === "https://bestcars.im") {
+    return html.split('<div class="car_card"').slice(1).map(card => {
+      const url = card.match(/window\.location\.href='([^']+)'/)?.[1];
+      const title = card.match(/class="car_type">([^<]+)</)?.[1];
+      const make = card.match(/class="car_maker">([^<]+)</)?.[1];
+      if (!url || !make) throw new Error("Incomplete Best Cars stock card");
+      const image = card.match(/<img[^>]* src="([^"]+)"/)?.[1];
+      const price = card.match(/class="(?:cost|price_card)">([^<]+)</)?.[1] ?? "";
+      return { ...parseYearMakeModel(title ?? ""), make: decodeListingText(make), url, image, price: priceFrom(price),
+        mileage: card.match(/class="miles">([\d,]+)/)?.[1]?.replaceAll(",", ""),
+        availability: /\bsold\b/i.test(title + " " + price) || /\/x?sold/i.test(image ?? "") ? "sold" : "available" };
+    });
+  }
+  if (origin === "https://www.paulridgwayiom.com") {
+    return Array.from(html.matchAll(/<!--product_item-->([\s\S]*?)<!--\/product_item-->/g), match => {
+      const card = match[1]!;
+      const title = card.match(/class="u-product-title-link" href="([^"]+)">([^<]+)<\/a>/);
+      if (!title) throw new Error("Paul Ridgway stock card has no product link or title");
+      const url = new URL(title[1]!, origin);
+      const id = url.searchParams.get("productId");
+      if (!id || url.origin !== new URL(origin).origin) throw new Error("Invalid Paul Ridgway product link");
+      return { ...parseYearMakeModel(title[2]!), sourceVehicleId: id, url: url.href,
+        price: priceFrom(card), image: card.match(/<img[^>]* src="([^"]+)"/)?.[1] };
+    });
+  }
   return [
     ...extractFranklinsListBoxes(html, origin),
     ...extractManxVehicleCards(html, origin),

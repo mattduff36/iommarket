@@ -1,3 +1,4 @@
+import { explicitVehicleCondition } from "../../../../lib/listings/condition";
 import { isDealerPlaceholderImage } from "../../../../lib/images/dealer-placeholder";
 import {
   asNumber,
@@ -130,6 +131,7 @@ export function extractHasMoreResults(payload: unknown) {
 }
 
 export interface ParsedNetDirectorVehicle {
+  condition?: "NEW" | "USED";
   sourceVehicleId: string | null;
   registration: string | null;
   stockReference: string | null;
@@ -177,6 +179,9 @@ export function parseNetDirectorVehicle(
     nestedString(raw, ["registration", "number"]) ??
     asString(raw.registration) ??
     asString(raw.reg);
+  const condition = explicitVehicleCondition(raw.condition) ??
+    (typeof raw.isNew === "boolean" ? (raw.isNew ? "NEW" : "USED") : undefined) ??
+    (typeof snowplow?.ve_is_new === "boolean" ? (snowplow.ve_is_new ? "NEW" : "USED") : undefined);
   const isNew =
     raw.isNew === true ||
     snowplow?.ve_is_new === true ||
@@ -199,6 +204,7 @@ export function parseNetDirectorVehicle(
   const price = resolvePrice(raw);
 
   return {
+    condition,
     sourceVehicleId:
       asString(raw.id) ??
       nestedString(raw, ["identifiers", "stockId"]) ??

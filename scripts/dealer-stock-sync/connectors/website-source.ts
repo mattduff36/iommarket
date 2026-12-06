@@ -1,3 +1,4 @@
+import { explicitVehicleCondition } from "../../../lib/listings/condition";
 import { extractSnccOverview } from "./sncc-overview";
 import { asNumber, asRecord, asString, nested, poundsToPence, resolveMaybeUrl } from "../json";
 import { emptyVehicle, validateCanonicalVehicle, type ConnectorContext, type StockConnector } from "./contract";
@@ -100,6 +101,7 @@ export function parseGenericVehicle(rawValue: unknown, origin: string | null) {
         ? "unknown"
         : "available";
   return {
+    condition: explicitVehicleCondition(raw.condition) ?? explicitVehicleCondition(raw.itemCondition) ?? undefined,
     sourceVehicleId:
       asString(raw.sourceVehicleId) ??
       asString(raw.id) ??
