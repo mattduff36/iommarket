@@ -59,6 +59,7 @@ export function isPublicPath(pathname: string): boolean {
     pathname.startsWith("/dealers") ||
     pathname.startsWith("/uidemo") ||
     pathname.startsWith("/vehicle-check") ||
+    pathname === "/market-reports/used-car-prices-2026-12-05" ||
     pathname === "/privacy" ||
     pathname === "/terms" ||
     pathname === "/cookies" ||
