@@ -1,8 +1,18 @@
 /* @vitest-environment node */
-import { expect, it } from "vitest";
-import { databaseWarnings } from "@/lib/monitoring/database-health";
+import { afterEach, expect, it, vi } from "vitest";
+import { captureBusinessEvent } from "@/lib/monitoring/capture";
+import { recordCollectionCheck } from "@/lib/monitoring/database-health-streak";
+import { databaseWarnings, runDatabaseHealthCheck } from "@/lib/monitoring/database-health";
 
 import { exceptionSeverity } from "@/lib/monitoring/severity";
+
+vi.mock("@/lib/monitoring/capture", () => ({ captureBusinessEvent: vi.fn() }));
+vi.mock("@/lib/monitoring/database-health-streak", () => ({ recordCollectionCheck: vi.fn() }));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
 
 const sample = [
   'supavisor_connections_active{mode="transaction"} 150', 'supavisor_connections_active{mode="session"} 9',
@@ -15,7 +25,7 @@ const sample = [
 it("accepts a healthy sample and detects each pressure threshold independently", () => {
   expect(databaseWarnings(sample)).toEqual([]);
   const breached = sample.replace("bytes 89", "bytes 90").replace("bytes 16", "bytes 15").replace("} 19", "} 20");
-  expect(databaseWarnings(breached).map(warning => warning.percent)).toEqual([90, 15, 80]);
+  expect(databaseWarnings(breached).map(warning => [warning.percent, warning.severity])).toEqual([[90, "LOW"], [15, "HIGH"], [80, "HIGH"]]);
 });
 
 it("reports missing metrics and exporter database failures", () => {
@@ -35,4 +45,23 @@ it("escalates an observed server refusal without promoting browser messages or o
   expect(exceptionSeverity("SERVER", refusal, "HIGH")).toBe("CRITICAL");
   expect(exceptionSeverity("CLIENT", refusal)).toBe("MEDIUM");
   expect(exceptionSeverity("SERVER", "(EAUTHQUERY) authentication query failed")).toBe("HIGH");
+});
+
+it("groups brief gaps by day and alerts once per uninterrupted hour-long gap", async () => {
+  vi.stubEnv("VERCEL_ENV", "production");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://snlqivvogfqesxpbjiei.supabase.co");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test");
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 503 })));
+  const initial = new Date("2026-12-06T09:00:00Z").getTime();
+  const slot = Math.floor(initial / 300_000);
+  vi.mocked(recordCollectionCheck).mockResolvedValueOnce(null).mockResolvedValue(slot);
+  for (const minutes of [0, 10, 55, 60, 65]) {
+    await runDatabaseHealthCheck(new Date(initial + minutes * 60_000));
+  }
+  expect(vi.mocked(captureBusinessEvent).mock.calls.map(([event]) => [event.severity, event.dedupeKey])).toEqual([
+    ["LOW", "database-health:brief-gap:2026-12-06"],
+    ["LOW", "database-health:brief-gap:2026-12-06"],
+    ["HIGH", "database-health:sustained-gap:" + slot],
+    ["HIGH", "database-health:sustained-gap:" + slot],
+  ]);
 });

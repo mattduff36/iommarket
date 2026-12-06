@@ -17,6 +17,7 @@ import type { PlanAction } from "@/lib/dealer-stock-sync/types";
 import { stockApplyOutcome } from "@/lib/dealer-stock-sync/apply-recovery";
 
 
+import { BulkReviewActions } from "./bulk-review-actions";
 import { StockDealerPicker } from "./dealer-picker";
 import { DownloadStockWorker } from "./download-worker";
 import { StockWorkerDashboard } from "./worker-dashboard";
@@ -252,7 +253,14 @@ export function StockReviewsClient({ initial, query, pairing, offlineStatus, ora
       {pairing}
       </>} dealers={selectableDealers} offlineContent={offlineStatus} downloadFallback={snapshot.desktopEnabled ? <DownloadStockWorker /> : null} initialNow={snapshot.now} initial={dashboard} managedSnapshot connectionLost={connectionLost} readyCount={readyCount} jobs={liveJobs}>
       <StockDealerPicker retainOnDisconnect={connectionLost || oraclePilot} dealers={selectableDealers} unavailable={unavailableProfiles} />
-      <StockResultHistory entries={shownHistory} view={historyView}>
+      <StockResultHistory entries={shownHistory} view={historyView} actions={<BulkReviewActions key={historyView} disabled={connectionLost}
+        reports={shownHistory.flatMap(entry => {
+          const report = reportsById.get(entry.id);
+          if (entry.kind !== "report" || entry.state !== historyView || report?.status !== "PENDING_REVIEW") return [];
+          return [{ id: report.id, name: report.binding.dealer.name, fingerprint: report.fingerprint, actions: actionsOf(report.plan),
+            keys: readSelectionKeys(report.plan, report.fingerprint, actionsOf(report.plan).length),
+            claimed: readQueuedReviewBatches(report.plan).filter(batch => snapshot.batchStatuses?.[batch.reportId] !== "SUCCEEDED").flatMap(batch => batch.actions) }];
+        })} />} >
       <div data-review-layout={wide ? "split" : "accordion"} className={wide && selectedResult ? "grid min-w-0 grid-cols-[minmax(280px,0.8fr)_minmax(0,1.7fr)] items-start gap-5" : "min-w-0"}>
       <div className={wide && selectedResult ? "max-h-[calc(100dvh-8rem)] space-y-5 overflow-y-auto pr-2" : "space-y-5"}>
       {dealers.length === 0 ? (
