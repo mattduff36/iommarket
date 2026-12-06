@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 const root = fileURLToPath(new URL("./", import.meta.url));
 const vitestShim = fileURLToPath(new URL("./vitest.globals-shim.ts", import.meta.url));
@@ -27,6 +27,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["**/__tests__/**/*.test.{ts,tsx}"],
+    exclude: [...configDefaults.exclude, ".local/**"],
     globals: true,
     setupFiles: ["./vitest.setup.ts"],
     // Separate processes so env mutations cannot cross workers.

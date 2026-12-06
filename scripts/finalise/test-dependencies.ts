@@ -17,7 +17,7 @@ export function affectedTestFiles(root: string, suites: string[], changed: strin
   try {
     const globalSources = globalFiles.map(file => readFileSync(path.join(root, file), "utf8").replace(/\r\n/g, "\n"));
     if (createHash("sha256").update(JSON.stringify(globalSources)).digest("hex") !==
-        "13a6f361a6685fcd0c9d5e51c59854da93e913cd74e948bbc3fd6fc1f161d556") return null;
+        "66f524a8066e4a91163ba4727310f0637224d89508cb1998a9256fe71107423b") return null;
   } catch { return null; }
   const dirty = new Set(changed);
   const cache = new Map<string, string[] | null>();
