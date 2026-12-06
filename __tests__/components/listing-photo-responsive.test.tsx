@@ -273,6 +273,8 @@ describe("listing photo responsive delivery", () => {
     expect(images).toHaveLength(2);
     const blur = images[0];
     const foreground = images[1];
+    expect(blur?.getAttribute("data-decorative-photo")).toBe("true");
+    expect(images[1]?.hasAttribute("data-decorative-photo")).toBe(false);
     expect(blur?.getAttribute("aria-hidden")).toBe("true");
     expect(blur?.className).toContain("blur-xl");
     expect(blur?.getAttribute("loading")).toBe("lazy");

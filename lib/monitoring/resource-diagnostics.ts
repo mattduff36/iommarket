@@ -172,7 +172,7 @@ export function createResourceDiagnostics(browser: ResourceBrowser): (event: Eve
     const facts = {
       elementKind, target: safeTarget, linkRel: read(target, "rel"), linkAs: read(target, "as"),
       mediaErrorCode: read(read(target, "error"), "code"),
-      decorativePhoto: read(target, "ariaHidden") === "true",
+      decorativePhoto: read(read(target, "dataset"), "decorativePhoto") === "true",
     };
     const eventAt = read(event, "timeStamp"), now = monotonicNow(performance);
     if (!source || !safeTarget || installedAt === undefined || now === undefined
