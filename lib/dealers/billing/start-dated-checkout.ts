@@ -20,7 +20,7 @@ export async function startDatedCheckout(dealerId: string, userId: string, offer
     if (offer.rippleSignupId || Boolean(offer.rippleCheckoutStartedAt) !== Boolean(offer.rippleMerchantReference))
       throw new DatedCheckoutPending();
     const now = new Date();
-    if (isBccFixedOffer(dealer.slug, offer.fixedEnd) && !bccSignupOpen(now)) throw new OfferError("The agreed signup day has passed.");
+    if (isBccFixedOffer(dealer.slug, offer.fixedEnd) && !bccSignupOpen(now)) throw new OfferError("The signup deadline has passed.");
     if (offer.status !== "INVITED" || offer.expiresAt <= now || !offer.fixedEnd || offer.fixedEnd <= now ||
         (offer.mode !== "grant" && offer.mode !== "fixed")) throw new OfferError("Ask iTrader to update your invitation.");
     if (offer.claimId && !(await tx.dealerOnboardingInvite.count({where:{id:offer.claimId, userId, dealerId, status:"COMPLETED"}})))

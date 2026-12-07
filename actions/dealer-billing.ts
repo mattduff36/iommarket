@@ -167,8 +167,8 @@ export async function adminBilling(
         } else if (op === "resend" && o.status === "INVITED") {
           const agreed = isBccFixedOffer(dealer.slug, o.fixedEnd);
           if (agreed && !bccSignupOpen(now))
-            throw new OfferError("The agreed signup day has passed.");
-          expiresAt = agreed ? new Date(bccFixedOffer.signupEnds) : billingInvitationExpiry(now, o.fixedEnd);
+            throw new OfferError("The signup deadline has passed.");
+          expiresAt = billingInvitationExpiry(now, o.fixedEnd);
           if (expiresAt <= now)
             throw new OfferError(
               "The offer end date has passed. Issue revised terms.",

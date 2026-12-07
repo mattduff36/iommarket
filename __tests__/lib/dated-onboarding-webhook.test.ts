@@ -100,10 +100,10 @@ describe("verified dated Ripple billing", () => {
     tx.dealerBillingOffer.findUniqueOrThrow.mockResolvedValue(offer());
     record.mockResolvedValue(true);
   });
-  it("accepts the signed BCC penny only on the agreed day for the reserved dealer and annual bridge", async () => {
+  it("accepts the signed BCC penny through the last signup day for the reserved dealer and fixed first payment", async () => {
     const bccCode = "F20257BD4EF04EF0";
     const reference = createRippleReference({ purpose: "dealer_onboarding", targetId: "dealer-offer", linkCode: bccCode });
-    const payload = rippleEnvelope({ timestamp: "2026-12-07T12:01:00Z", data: {
+    const payload = rippleEnvelope({ timestamp: "2027-12-06T23:59:59Z", data: {
       amount: 0.01, signup_id: "signup-42", recurring: true, merchant_reference: reference, link_code: bccCode,
       subscription: { amount: "49.99", next_billing_date: "2027-12-07" },
     } });
@@ -112,12 +112,12 @@ describe("verified dated Ripple billing", () => {
     const setup = parseRippleWebhookEnvelope(JSON.parse(body)).event;
     const firstDue = new Date("2027-12-07T00:00:00Z");
     tx.dealerBillingOffer.findUniqueOrThrow.mockResolvedValue({ ...offer(), rippleLinkCode: bccCode, mode: "fixed",
-      rippleMerchantReference: reference, fixedEnd: firstDue, rippleCheckoutStartedAt: new Date("2026-12-07T12:00:00Z"),
-      expiresAt: new Date("2026-12-08T00:00:00Z") });
+      rippleMerchantReference: reference, fixedEnd: firstDue, rippleCheckoutStartedAt: new Date("2027-12-06T23:55:00Z"),
+      expiresAt: new Date("2027-12-07T00:00:00Z") });
     tx.dealerProfile.findUnique.mockResolvedValue({ slug: "another-dealer" });
     await expect(handleDatedRippleEvent(setup)).rejects.toThrow();
     tx.dealerProfile.findUnique.mockResolvedValue({ slug: "bcc-cars" });
-    await expect(handleDatedRippleEvent({ ...setup, eventTimestamp: new Date("2026-12-08T00:00:00Z") })).rejects.toThrow();
+    await expect(handleDatedRippleEvent({ ...setup, eventTimestamp: new Date("2027-12-07T00:00:00Z") })).rejects.toThrow();
     await expect(handleDatedRippleEvent(setup)).resolves.toBe(true);
     expect(tx.dealerBillingOffer.update).toHaveBeenCalledWith({ where: { id: "dealer-offer" },
       data: expect.objectContaining({ firstDue, status: "ARRANGED" }) });
