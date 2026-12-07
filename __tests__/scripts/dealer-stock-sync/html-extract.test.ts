@@ -65,6 +65,16 @@ const AUTOWEB_CARD = `
 `;
 
 describe("Autoweb HTML extract", () => {
+  it.each([
+    ["2022 (22) CITROËN C3 Aircross", "C3 Aircross"],
+    ["2019 (19) CITROËN Grand C4 SpaceTourer", "Grand C4 SpaceTourer"],
+  ])("retains the accented make in a BCC card titled %s", (title, model) => {
+    const html = AUTOWEB_CARD.replaceAll("2019 (19) Fiat 500", title);
+    expect(extractAutowebListings(html, "https://www.bcccars.im")).toEqual([
+      expect.objectContaining({ make: "CITROËN", model, price: 7695 }),
+    ]);
+  });
+
   it("parses Autoweb result cards into importable vehicles", () => {
     const cards = extractAutowebListings(AUTOWEB_CARD, "https://www.bcccars.im");
     expect(cards).toHaveLength(1);
@@ -106,6 +116,16 @@ describe("Autoweb HTML extract", () => {
 });
 
 describe("named HTML extractors", () => {
+  it("preserves the dealer's commercial classification for BCC stock", () => {
+    const commercial = AUTOWEB_CARD.replace("Hatchback", "Commercial");
+    const origin = "https://www.bcccars.im";
+    expect(extractAutowebListings(commercial, origin)[0]).toMatchObject({
+      bodyType: "Commercial",
+      vehicleType: "commercial",
+    });
+    expect(extractAutowebListings(AUTOWEB_CARD, origin)[0]).not.toHaveProperty("vehicleType");
+  });
+
   it("reads Manx stock card pricing and ignores unrelated sold navigation", () => {
     const card = '<div class="vehicle" data-finance="{&quot;Price&quot;:23595,&quot;Type&quot;:&quot;Van&quot;,&quot;VRM&quot;:&quot;TBC&quot;}">' +
       '<a href="/vehicle/volkswagen-caddy"><div id="makemodel"><h3>Volkswagen Caddy</h3></div></a>' +
