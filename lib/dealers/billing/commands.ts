@@ -202,14 +202,14 @@ export async function issueOffer(data: FormData, adminId: string) {
     if (agreed && (!bccSignupOpen(now) || mode !== "fixed" ||
         !isBccFixedOffer(dealer.slug, end) ||
         contact !== bccFixedOffer.contact || ownerContact !== contact))
-      reject("Check this dealer’s agreed signup day, contact and payment date.");
+      reject("Check this dealer’s signup deadline, contact and payment date.");
     if ((live || agreed) && !liveLink)
       reject(
         "No approved Ripple link matches this dealer, price and first payment date. Check the offer before sending.",
       );
     if (grant && first < grant)
       reject("The first payment must honour the existing grant.");
-    const expiresAt = agreed ? new Date(bccFixedOffer.signupEnds) : billingInvitationExpiry(now, end);
+    const expiresAt = agreed && draft ? new Date(bccFixedOffer.signupEnds) : billingInvitationExpiry(now, end);
     let claimId: string | null = null,
       claimPath = "/dealer/billing-offer";
     if (dealer.user.email.endsWith(".preview")) {

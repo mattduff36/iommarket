@@ -75,7 +75,7 @@ describe("issuing dated dealer invitations", () => {
   it("saves an unsent draft once and updates the same draft on retry", async () => {
     const data = bccForm();
     const values = { contact: "sales@bcccars.im", rippleLinkCode: "F20257BD4EF04EF0",
-      mode: "fixed", fixedEnd: new Date("2027-12-07T00:00:00Z"), expiresAt: new Date("2026-12-08T00:00:00Z") };
+      mode: "fixed", fixedEnd: new Date("2027-12-07T00:00:00Z"), expiresAt: new Date("2027-12-07T00:00:00Z") };
     await expect(issueOffer(data, "admin")).resolves.toEqual({ draft: true });
     expect(tx.dealerBillingOffer.create).toHaveBeenCalledWith({ data: expect.objectContaining({ ...values, status: "DRAFT" }) });
     tx.dealerBillingOffer.findFirst.mockResolvedValue({ id: "saved", status: "DRAFT" });
@@ -94,10 +94,12 @@ describe("issuing dated dealer invitations", () => {
     await issueOffer(data, "admin");
     expect(tx.dealerOnboardingInvite.create).not.toHaveBeenCalled();
     expect(tx.dealerPromotionCampaign.upsert).not.toHaveBeenCalled();
-    const expiresAt = new Date("2026-12-08T00:00:00Z");
+    const draftDeadline = new Date("2027-12-07T00:00:00Z");
     const rippleLinkCode = isLive ? "F20257BD4EF04EF0" : null;
-    expect(tx.dealerBillingOffer.create).toHaveBeenCalledWith({ data: expect.objectContaining({ status: "DRAFT", expiresAt, rippleLinkCode }) });
+    expect(tx.dealerBillingOffer.create).toHaveBeenCalledWith({ data: expect.objectContaining({ status: "DRAFT", expiresAt: draftDeadline, rippleLinkCode }) });
     data.set("op", "issue");
+    vi.setSystemTime(new Date("2027-06-15T12:00:00Z"));
+    const expiresAt = new Date("2027-06-22T23:00:00Z");
     await issueOffer(data, "admin");
     expect(tx.dealerOnboardingInvite.create).toHaveBeenCalledWith({ data: expect.objectContaining({
       userId: "owner", targetAuthUserId: prepared.user.authUserId, recipientEmailNorm: "sales@bcccars.im", expiresAt,
@@ -108,7 +110,7 @@ describe("issuing dated dealer invitations", () => {
     "does not save a draft for %s", async scenario => {
       const data = bccForm();
       if (["INVITED", "ARRANGED", "ACTIVE"].includes(scenario)) tx.dealerBillingOffer.findFirst.mockResolvedValue({ status: scenario });
-      if (scenario === "next day") vi.setSystemTime(new Date("2026-12-08T00:00:00Z"));
+      if (scenario === "next day") vi.setSystemTime(new Date("2027-12-07T00:00:00Z"));
       if (scenario === "before") vi.setSystemTime(new Date("2026-12-06T23:59:59Z"));
       if (scenario === "different dealer") tx.dealerProfile.findUnique.mockResolvedValue(dealer);
       if (scenario === "amount") data.set("terms", JSON.stringify({ ...defaults.templates[0], monthlyPence: 4900 }));
