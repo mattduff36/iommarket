@@ -114,7 +114,8 @@ describe("RLS-REG-001 public model coverage", () => {
     const models = parsePrismaModels(schema);
     const { lastEnableByTable, lastDisableByTable } = collectRlsHistory();
 
-    expect(models).toHaveLength(100);
+    expect(models).toHaveLength(101);
+    expect(models).toContain("SearchDemand");
 
     const missing = models.filter((model) => !lastEnableByTable.has(model));
     expect(missing).toEqual([]);

@@ -38,3 +38,11 @@ it("rejects malformed visit identifiers, respects withdrawn analytics consent an
   mocks.update.mockRejectedValueOnce(new Error("offline"));
   await expect(markContactEvent("listing-a", "visit-a", "messageSubmitted")).resolves.toBeUndefined();
 });
+it("prevents administrators and owners marking historical visit tokens", async () => {
+  mocks.viewer.mockResolvedValueOnce({id:"local-user",role:"ADMIN"});
+  await markContactEvent("listing-a","visit-a","messageSubmitted");
+  expect(mocks.update).not.toHaveBeenCalled();
+  mocks.viewer.mockResolvedValueOnce({id:"local-user",role:"DEALER"});
+  await markContactEvent("listing-a","visit-a","formOpened");
+  expect(mocks.update.mock.lastCall?.[0].where.listing).toEqual({userId:{not:"local-user"}});
+});

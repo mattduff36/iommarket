@@ -7,6 +7,7 @@ interface VisitInput {
   viewerHashVersion: number;
   contactSellerKind?: "Dealer" | "Private";
   phoneOffered?: boolean;
+  contactDealerId?: string;
 }
 
 /** Avoids a write transaction on repeat visits. The second lookup under lock

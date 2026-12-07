@@ -1,5 +1,6 @@
 "use client";
 
+import { demandSearchUrl } from "@/lib/analytics/search-submission";
 import { ReportableError } from "@/components/monitoring/reportable-error";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigationRouter as useRouter } from "@/components/navigation/navigation-pending";
@@ -166,7 +167,7 @@ export function ListingResultsClient({
               checked={includeSold}
               onChange={(e) => {
                 const next = e.target.checked ? "true" : undefined;
-                router.push(buildSearchUrl(queryParams, { includeSold: next, page: undefined }));
+                router.push(demandSearchUrl(buildSearchUrl(queryParams, { includeSold: next, page: undefined })));
               }}
               className="h-4 w-4 rounded border-border accent-neon-blue-500"
             />

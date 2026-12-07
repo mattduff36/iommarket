@@ -24,10 +24,12 @@ export async function markContactEvent(listingId: string, visitId: string | null
   try {
     if (!(await contactAnalyticsAllowed())) return;
     const viewer = await getCurrentUser();
+    if (viewer?.role === "ADMIN") return;
     const { hash, identifiable } = await listingViewer(listingId, viewer?.id);
     if (!hash || !identifiable) return;
     await db.listingView.updateMany({
       where: {
+        ...(viewer ? { listing: { userId: { not: viewer.id } } } : {}),
         id: visitId, listingId, viewerHash: hash.viewerHash,
         createdAt: { gt: new Date(Date.now() - 86_400_000) },
         contactSellerKind: { not: null },

@@ -1286,6 +1286,7 @@ model ListingView {
   viewerHashVersion Int      @default(1)
   createdAt         DateTime @default(now())
 
+  contactDealerId   String?
   contactSellerKind String?
   phoneOffered      Boolean @default(false)
   phoneRevealed     Boolean @default(false)
@@ -1297,6 +1298,7 @@ model ListingView {
   viewer  User?   @relation(fields: [viewerId], references: [id], onDelete: SetNull)
 
   @@index([contactSellerKind, createdAt])
+  @@index([contactDealerId, createdAt])
   @@index([listingId, createdAt])
   @@index([viewerHash, createdAt])
 }
@@ -2731,4 +2733,14 @@ model DealerBillingOffer {
   updatedAt DateTime @updatedAt
   @@index([dealerId, createdAt])
   @@index([status, nextDue])
+}
+
+// Anonymous submission receipts. The random ID identifies one deliberate search.
+model SearchDemand {
+  id          String   @id @db.Uuid
+  day         DateTime @db.Date
+  criteria    Json
+  resultCount Int
+
+  @@index([day])
 }
