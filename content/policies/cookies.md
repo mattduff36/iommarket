@@ -1,6 +1,6 @@
 # COOKIE POLICY
 *iTrader.im - Online Vehicle Marketplace*
-*Effective 3 October 2026*
+*Effective 7 December 2026*
 
 ## 1. INTRODUCTION
 
@@ -30,7 +30,7 @@
 
 **3.4** Advertising and marketing cookies. These are optional and off by default. If you opt in, and only on a deployment where advertising measurement is configured, the Platform may load Meta and Google measurement scripts. An earlier analytics-only choice does not allow marketing. Withdrawing marketing consent stops unsent marketing events and removes the first-party campaign cookie. Campaign parameters are limited to an allowlist of source, medium, campaign, content, term and supported click identifiers, are kept for up to 90 days, and are not used to authorise a payment or set a payment amount.
 
-**3.5** Analytics and marketing are separate choices in the cookie banner. Analytics currently means Google Analytics 4, which is loaded only on the production Platform after you consent to analytics. An analytics-only choice does not allow marketing measurement. The Vehicle Check local-storage record in clause 3.2 is created only when you actively acknowledge the Vehicle Check Terms in that feature and can be removed through your browser storage controls. This policy describes the controls in the product. It is not a legal sign-off, and live advertising activation still needs owner review.
+**3.5** Analytics and marketing are separate choices in the cookie banner. With analytics permission we use Google Analytics 4 and first-party marketplace reporting. We measure listing contact actions and count deliberate searches, including recognised vehicle terms, selected filters and the number of matching listings. Unrecognised search text is grouped under a generic label. A random search reference in tab storage prevents repeat counting. Our search demand report contains no visitor identifiers. Google Analytics 4 is loaded only on the production Platform after you consent to analytics. An analytics-only choice does not allow marketing measurement. The Vehicle Check local-storage record in clause 3.2 is created only when you actively acknowledge the Vehicle Check Terms in that feature and can be removed through your browser storage controls. This policy describes the controls in the product. It is not a legal sign-off, and live advertising activation still needs owner review.
 
 
 ## 4. THIRD-PARTY COOKIES

@@ -1,5 +1,13 @@
 export const dynamic = "force-dynamic";
 
+import { SearchDemandReceipt } from "@/components/analytics/search-demand-receipt";
+import { searchDemandModels } from "@/lib/analytics/search-demand-catalogue";
+import { isPlaceholderAuthUserId } from "@/lib/listings/sample-visibility";
+import { searchDemandCriteria } from "@/lib/analytics/search-demand-criteria";
+import { recordSearchDemand, submissionId } from "@/lib/analytics/record-search-demand";
+import { requiresStagingAdmin } from "@/lib/deployment/staging-access-policy";
+import { isPreviewPackUser } from "@/lib/preview-packs/frontend-visibility";
+import { contactAnalyticsAllowed } from "@/lib/analytics/contact-visit";
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
@@ -460,8 +468,20 @@ export default async function SearchPage({ searchParams }: Props) {
     minMtplm: sp.minMtplm, maxMtplm: sp.maxMtplm,
   };
 
+  const id = typeof raw.submission === "string" && submissionId.test(raw.submission) ? raw.submission : null;
+  const measure = id && page === 1 && !requiresStagingAdmin() && currentUser?.role !== "ADMIN"
+    && !(currentUser && (isPreviewPackUser(currentUser) || isPlaceholderAuthUserId(currentUser.authUserId))) && await contactAnalyticsAllowed().catch(() => false);
+  const catalogue = measure && (currentParams.q || currentParams.make || currentParams.model) ? await searchDemandModels().catch(() => []) : [];
+  const criteria = measure ? searchDemandCriteria(currentParams, catalogue) : {};
+  const issued = now.getTime();
+  async function recordAction() {
+    "use server";
+    if (measure && id) await recordSearchDemand(id, criteria, total, issued);
+  }
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:py-12 sm:px-6 lg:px-8">
+      {measure && id ? <SearchDemandReceipt id={id} recordAction={recordAction} /> : null}
       <Breadcrumbs
         items={[
           { label: "Buy", href: "/categories" },

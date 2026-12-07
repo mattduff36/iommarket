@@ -21,6 +21,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { AdminEmptyState } from "@/components/admin/admin-empty-state";
 import { AdminPageHeader } from "@/components/admin/admin-page-header";
 import { loadContactReport } from "@/lib/analytics/contact-report";
+import { DealerMonthReport } from "@/components/admin/analytics/dealer-month-report";
+import { SearchDemandReport } from "@/components/admin/analytics/search-demand-report";
+import { loadSearchDemand } from "@/lib/analytics/search-demand-report";
+import { loadDealerMonth } from "@/lib/analytics/dealer-month";
 import { ContactReport } from "@/components/admin/analytics/contact-report";
 import { AnalyticsPanel } from "@/components/admin/analytics/analytics-panel";
 import { AnalyticsRangeControl } from "@/components/admin/analytics/analytics-range-control";
@@ -50,7 +54,7 @@ function sellerName(listing: { dealer: { name: string } | null; user: { email: s
 }
 
 export default async function AdminAnalyticsPage(props: {
-  searchParams?: Promise<{ range?: string }>;
+  searchParams?: Promise<{ range?: string; month?: string; dealer?: string }>;
 }) {
   if (!(await isAdmin())) redirect("/");
   await expireStaleLiveListings();
@@ -181,7 +185,7 @@ export default async function AdminAnalyticsPage(props: {
   const favouriteListingsById = new Map(
     favouriteListings.map((listing) => [listing.id, listing]),
   );
-  const [funnel, acquisition, contactReport] = await Promise.all([
+  const [funnel, acquisition, contactReport, dealerMonth, searchDemand] = await Promise.all([
     loadBusinessFunnel({
       since: range.since,
       until: range.until,
@@ -190,6 +194,8 @@ export default async function AdminAnalyticsPage(props: {
     }),
     loadGoogleAnalytics({ since: range.since, until: new Date(range.until.getTime() - 1) }),
     loadContactReport(range.since, range.until),
+    loadDealerMonth(params.month, now, params.dealer),
+    loadSearchDemand(range.startDate, range.endDate),
   ]);
   const visitorsAvailable = acquisition.status === "available";
   const energyFmAvailable = visitorsAvailable || acquisition.status === "no-data";
@@ -274,6 +280,8 @@ export default async function AdminAnalyticsPage(props: {
         />
       </div>
 
+      <DealerMonthReport report={dealerMonth} range={range.key} />
+      <SearchDemandReport rows={searchDemand} />
       <ContactReport report={contactReport} until={range.until} />
       <AnalyticsPanel id="daily-trend-heading" title="Daily trend" detail={range.key} className="mb-6">
         <TrendChart points={trend} includeVisitors={visitorsAvailable} />
@@ -364,7 +372,7 @@ export default async function AdminAnalyticsPage(props: {
 
       <AnalyticsPanel id="activity-heading" title="Activity" detail={range.key} className="mb-6">
         <p className="mb-3 text-xs text-text-tertiary">
-          These are activity totals for the selected range, not one visitor cohort. Search and contact interactions appear as consented Google Analytics events because those actions are not stored as marketplace records.
+          These are activity totals for the selected range, not one visitor cohort. The search demand and seller contact reports above show consented first-party measurements.
         </p>
         <RankBars items={activity} emptyLabel="No marketplace activity in this range." />
       </AnalyticsPanel>

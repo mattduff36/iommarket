@@ -1,5 +1,6 @@
 "use client";
 
+import { demandSearchUrl } from "@/lib/analytics/search-submission";
 import * as React from "react";
 import { useNavigationRouter as useRouter } from "@/components/navigation/navigation-pending";
 import { ChevronDown, ChevronUp, Search, SlidersHorizontal } from "lucide-react";
@@ -169,7 +170,8 @@ export function SearchControls({
 
   function getAllParams(): SearchParams {
     return {
-      ...advancedParams,
+      ...(mode === "instant" ? initial : advancedParams),
+      page: undefined,
       condition: condition || undefined,
       ...(category ? { category } : {}),
       make: make || undefined,
@@ -186,8 +188,9 @@ export function SearchControls({
 
   function instantNav(overrides: Partial<SearchParams>) {
     if (mode === "instant") {
+      const next = buildSearchUrl(initial, overrides);
       trackMarketplaceEvent("search_performed", { source: "filters" });
-      router.push(buildSearchUrl(initial, overrides));
+      router.push(next === buildSearchUrl(initial, {}) ? next : demandSearchUrl(next));
     }
   }
 
@@ -242,12 +245,12 @@ export function SearchControls({
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     trackMarketplaceEvent("search_performed", { source: "submit" });
-    router.push(buildSearchUrl({}, getAllParams()));
+    router.push(demandSearchUrl(buildSearchUrl({}, getAllParams())));
   }
 
   function handleAdvancedApply(values: SearchParams) {
     if (mode === "instant") {
-      router.push(buildSearchUrl({}, values));
+      router.push(demandSearchUrl(buildSearchUrl({}, values)));
       return;
     }
     const nextCategory = knownVehicleCategorySlug(values.category);
@@ -297,7 +300,8 @@ export function SearchControls({
       return;
     }
     setAdvancedParams({});
-    router.push("/search");
+    const appliedFilters = Object.entries(initial).some(([key,value]) => value && !["sort", "page", "numericFilterUnits"].includes(key));
+    router.push(mode === "instant" && appliedFilters ? demandSearchUrl("/search") : "/search");
   }
 
   const selectClass = "h-11 rounded-sm border border-border bg-surface-elevated text-text-primary text-sm font-medium";

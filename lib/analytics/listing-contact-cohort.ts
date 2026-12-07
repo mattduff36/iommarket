@@ -8,8 +8,9 @@ import { requiresStagingAdmin } from "@/lib/deployment/staging-access-policy";
 interface VisitContext {
   listingId: string;
   ownerAuthUserId: string;
-  viewer: { id: string; authUserId: string; email: string } | null;
+  viewer: { id: string; authUserId: string; email: string; role: string } | null;
   sellerKind: "Dealer" | "Private";
+  dealerId?: string | null;
   contactAvailable: boolean;
   phoneOffered: boolean;
 }
@@ -17,7 +18,8 @@ interface VisitContext {
 async function measureContact(input: VisitContext) {
   if (!input.contactAvailable || requiresStagingAdmin() || isPlaceholderAuthUserId(input.ownerAuthUserId)) return false;
   const viewer = input.viewer;
-  if (viewer && (isPlaceholderAuthUserId(viewer.authUserId) || isPreviewPackUser(viewer))) return false;
+  if (viewer && (viewer.role === "ADMIN" || viewer.authUserId === input.ownerAuthUserId
+    || isPlaceholderAuthUserId(viewer.authUserId) || isPreviewPackUser(viewer))) return false;
   try {
     return await contactAnalyticsAllowed() && !(await isRateLimitExempt());
   } catch {
@@ -32,7 +34,11 @@ export async function recordPublicVisit(input: VisitContext) {
     const measure = identifiable && await measureContact(input);
     const visit = await recordListingView({
       listingId: input.listingId, viewerId: input.viewer?.id, ...hash,
-      ...(measure ? { contactSellerKind: input.sellerKind, phoneOffered: input.phoneOffered } : {}),
+      ...(measure ? {
+        contactSellerKind: input.sellerKind,
+        phoneOffered: input.phoneOffered,
+        ...(input.sellerKind === "Dealer" && input.dealerId ? { contactDealerId: input.dealerId } : {}),
+      } : {}),
     });
     return measure && visit.contactSellerKind ? visit.id : null;
   } catch {

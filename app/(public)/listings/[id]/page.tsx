@@ -278,6 +278,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     ownerAuthUserId: listing.user.authUserId,
     viewer: currentUser,
     sellerKind: listing.dealer ? "Dealer" : "Private",
+    dealerId: listing.dealerId,
     contactAvailable,
     phoneOffered,
   }) : null;

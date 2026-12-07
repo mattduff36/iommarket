@@ -25,8 +25,8 @@ export const POLICY_DEFINITIONS: Record<PolicySlug, PolicyDefinition> = {
     slug: "cookies",
     title: "Cookie Policy",
     route: "/cookies",
-    version: "2026-10-03.2",
-    effectiveDate: "3 October 2026",
+    version: "2026-12-07.1",
+    effectiveDate: "7 December 2026",
     fileName: "cookies.md",
   },
   terms: {
