@@ -1,3 +1,4 @@
+import { bccFixedOffer } from "./fixed-onboarding-terms";
 import { excludePreviewPackDealersWhere } from "@/lib/preview-packs/frontend-visibility";
 import { db } from "@/lib/db";
 import type { DealerBillingOffer, Prisma } from "@prisma/client";
@@ -85,6 +86,7 @@ export async function loadDealers(): Promise<BillingDealer[]> {
     select: {
       id: true,
       name: true,
+      slug: true,
       isAdminPreview: true,
       user: { select: { email: true, disabledAt: true } },
       tier: true,
@@ -106,6 +108,8 @@ export async function loadDealers(): Promise<BillingDealer[]> {
   return rows.map((d) => ({
     id: d.id,
     name: d.name,
+    ...(d.slug === bccFixedOffer.dealerSlug && d.user.email.endsWith(".preview")
+      ? { agreedOffer: { firstDay: bccFixedOffer.firstDay, contact: bccFixedOffer.contact } } : {}),
     tier: d.tier,
     email:
       d.billingContact?.email ||

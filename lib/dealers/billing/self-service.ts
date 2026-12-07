@@ -3,6 +3,7 @@ import {
   isLiveDealerOnboardingEnabled,
   resolveOnboardingRippleLink,
 } from "./ripple-links";
+import { bccFixedOffer, isBccFixedOffer } from "./fixed-onboarding-terms";
 import { firstChargeDate, billingInvitationExpiry } from "./schedule";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -45,12 +46,15 @@ export async function prepareContinuation(dealerId: string, userId: string) {
     const d = await lockDealer(tx, dealerId);
     if (d.userId !== userId) throw new OfferError("Use your dealer account.");
     if (await tx.dealerBillingOffer.count({ where: { dealerId } })) return;
+    if (d.slug === bccFixedOffer.dealerSlug && d.user.email.endsWith(".preview"))
+      throw new OfferError("Ask iTrader for your agreed fixed-date invitation.");
     await checkPaid(tx, dealerId, new Date());
     const grant = await continuationGrant(dealerId, tx);
     if (!grant?.grantEndsAt)
       throw new OfferError("No active grant is available to continue.");
     const now = new Date();
     const firstDue = firstChargeDate(terms, "grant", grant.grantEndsAt, now);
+    if (isBccFixedOffer(d.slug, firstDue)) throw new OfferError("This reserved payment date requires the agreed fixed-date invitation.");
     const live = isLiveDealerOnboardingEnabled();
     const link = live
       ? resolveOnboardingRippleLink({ dealerSlug: d.slug, firstDue, terms })

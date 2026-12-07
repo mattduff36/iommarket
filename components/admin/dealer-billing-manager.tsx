@@ -105,7 +105,8 @@ function IssueOffer({
   busy: boolean;
   submit: SubmitBilling;
 }) {
-  const templates = liveBilling
+  const agreed = dealer.agreedOffer;
+  const templates = liveBilling || agreed
     ? settings.templates.filter(
         (t) =>
           t.tier === "PRO" &&
@@ -126,7 +127,7 @@ function IssueOffer({
     ) ?? templates[0];
   const [templateId, setTemplateId] = useState(initial?.id ?? "");
   const [mode, setMode] = useState<string>(
-    dealer.grantEnd ? "grant" : liveBilling ? "fixed" : settings.defaultMode,
+    agreed ? "fixed" : dealer.grantEnd ? "grant" : liveBilling ? "fixed" : settings.defaultMode,
   );
   const [review, setReview] = useState<{
     data: FormData;
@@ -149,7 +150,7 @@ function IssueOffer({
           setError("");
           try {
             const data = new FormData(e.currentTarget);
-            const terms = liveBilling ? template : readTerms(data, templateId);
+            const terms = liveBilling || agreed ? template : readTerms(data, templateId);
             const end =
               mode === "fixed"
                 ? wallTimeToUtc(
@@ -195,13 +196,14 @@ function IssueOffer({
             type="email"
             autoComplete="off"
             defaultValue={
-              usableEmail(dealer.email) ||
+              agreed?.contact || usableEmail(dealer.email) ||
               usableEmail(dealer.offer?.contact ?? "")
             }
           />
           <Input
             label="Account owner email"
             name="ownerEmail"
+            defaultValue={agreed?.contact}
             type="email"
             autoComplete="off"
             helperText="For a prepared account if the owner and billing contacts differ."
@@ -231,13 +233,20 @@ function IssueOffer({
               {dealer.grantEnd && (
                 <option value="grant">After the existing grant</option>
               )}
-              {!liveBilling && (
+              {!liveBilling && !agreed && (
                 <option value="signup">From completed signup</option>
               )}
               <option value="fixed">Use an agreed end date</option>
             </select>
           </label>
-          {mode === "fixed" && (
+          {mode === "fixed" && agreed ? (
+            <label>
+              Agreed first monthly payment
+              <select className={selectClass} name="endLocal" defaultValue={agreed.firstDay + "T00:00"}>
+                <option value={agreed.firstDay + "T00:00"}>{dateLabel(agreed.firstDay + "T12:00:00Z")}</option>
+              </select>
+            </label>
+          ) : mode === "fixed" && (
             <Input
               label="Agreed free period end (Isle of Man time)"
               type="datetime-local"
@@ -251,10 +260,10 @@ function IssueOffer({
             mode === "signup" ? template : { ...template, freeMonths: 0 },
           )}
         </p>
-        {liveBilling ? (
+        {liveBilling || agreed ? (
           <p className="text-sm text-text-secondary">
             Available first payment dates:{" "}
-            {firstDays.map((day) => dateLabel(day + "T12:00:00Z")).join(" or ")}
+            {(agreed ? [agreed.firstDay] : firstDays).map((day) => dateLabel(day + "T12:00:00Z")).join(" or ")}
             .
           </p>
         ) : (
@@ -311,6 +320,14 @@ function IssueOffer({
               )}
               .
             </p>
+          )}
+          {agreed && (!dealer.offer || dealer.offer.status === "DRAFT") && (
+            <Button disabled={busy} onClick={() => {
+              const draft = new FormData();
+              review.data.forEach((value, key) => draft.set(key, value));
+              draft.set("op", "save-draft");
+              submit(draft, "Draft saved.");
+            }}>Save draft</Button>
           )}
           <Button
             disabled={busy}

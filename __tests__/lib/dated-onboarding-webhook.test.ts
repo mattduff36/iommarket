@@ -3,7 +3,8 @@ import { createRippleReference } from "@/lib/payments/ripple-reference";
 import { eventFromMinimizedPayload, parseRippleWebhookEnvelope } from "@/lib/payments/ripple-contract";
 import { handleDatedRippleEvent } from "@/lib/payments/dated-onboarding-webhook";
 import { datedChargeEnd, rippleDayStart } from "@/lib/payments/dated-onboarding-calendar";
-import { installRippleTestEnv, rippleEnvelope } from "./ripple-test-env";
+import { createRippleWebhookSignature, verifyRippleWebhookSignature } from "@/lib/payments/ripple-signature";
+import { RIPPLE_TEST_WEBHOOK_SECRET, installRippleTestEnv, rippleEnvelope } from "./ripple-test-env";
 
 const code = "97D6EF3CCC5A4BD6";
 const { tx, verified, record } = vi.hoisted(() => ({
@@ -11,7 +12,7 @@ const { tx, verified, record } = vi.hoisted(() => ({
   record: vi.fn(),
   tx: {
     $queryRaw: vi.fn(),
-    dealerProfile: { update: vi.fn() },
+    dealerProfile: { update: vi.fn(), findUnique: vi.fn() },
     dealerBillingOffer: {
       findUnique: vi.fn(),
       findFirst: vi.fn(),
@@ -38,8 +39,8 @@ vi.mock("@/lib/payments/webhook-subscriptions", () => ({
   lockProviderPayment: vi.fn(),
   recordCharge: record,
 }));
-vi.mock("@/lib/dealers/billing/ripple-links", () => ({
-  getOnboardingRippleLink: (value: string) => (value === code ? { code, firstDay: "2027-01-02" } : null),
+vi.mock("@/lib/dealers/billing/ripple-links", async original => ({
+  ...(await original<typeof import("@/lib/dealers/billing/ripple-links")>()),
   isProductionDealerBillingTarget: verified,
 }));
 
@@ -98,6 +99,28 @@ describe("verified dated Ripple billing", () => {
     verified.mockReturnValue(true);
     tx.dealerBillingOffer.findUniqueOrThrow.mockResolvedValue(offer());
     record.mockResolvedValue(true);
+  });
+  it("accepts the signed BCC penny only on the agreed day for the reserved dealer and annual bridge", async () => {
+    const bccCode = "F20257BD4EF04EF0";
+    const reference = createRippleReference({ purpose: "dealer_onboarding", targetId: "dealer-offer", linkCode: bccCode });
+    const payload = rippleEnvelope({ timestamp: "2026-12-07T12:01:00Z", data: {
+      amount: 0.01, signup_id: "signup-42", recurring: true, merchant_reference: reference, link_code: bccCode,
+      subscription: { amount: "49.99", next_billing_date: "2027-12-07" },
+    } });
+    const body = JSON.stringify(payload);
+    verifyRippleWebhookSignature(body, { "x-ripple-signature": createRippleWebhookSignature(body, RIPPLE_TEST_WEBHOOK_SECRET) }, RIPPLE_TEST_WEBHOOK_SECRET);
+    const setup = parseRippleWebhookEnvelope(JSON.parse(body)).event;
+    const firstDue = new Date("2027-12-07T00:00:00Z");
+    tx.dealerBillingOffer.findUniqueOrThrow.mockResolvedValue({ ...offer(), rippleLinkCode: bccCode, mode: "fixed",
+      rippleMerchantReference: reference, fixedEnd: firstDue, rippleCheckoutStartedAt: new Date("2026-12-07T12:00:00Z"),
+      expiresAt: new Date("2026-12-08T00:00:00Z") });
+    tx.dealerProfile.findUnique.mockResolvedValue({ slug: "another-dealer" });
+    await expect(handleDatedRippleEvent(setup)).rejects.toThrow();
+    tx.dealerProfile.findUnique.mockResolvedValue({ slug: "bcc-cars" });
+    await expect(handleDatedRippleEvent({ ...setup, eventTimestamp: new Date("2026-12-08T00:00:00Z") })).rejects.toThrow();
+    await expect(handleDatedRippleEvent(setup)).resolves.toBe(true);
+    expect(tx.dealerBillingOffer.update).toHaveBeenCalledWith({ where: { id: "dealer-offer" },
+      data: expect.objectContaining({ firstDue, status: "ARRANGED" }) });
   });
   it("replays the verified setup metadata and records the penny separately from revenue", async () => {
     const envelope = event();

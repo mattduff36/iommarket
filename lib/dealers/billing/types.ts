@@ -50,6 +50,7 @@ export interface BillingOffer {
   history: { at: string; message: string }[];
 }
 export interface BillingDealer {
+  agreedOffer?: { firstDay: string; contact: string };
   tier: "STARTER" | "PRO";
   id: string;
   name: string;

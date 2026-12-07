@@ -31,6 +31,7 @@ import {
 } from "@/lib/dealers/onboarding/tokens";
 import { updateOutreachHold } from "@/lib/dealers/billing/outreach-hold";
 import { prepareContinuation } from "@/lib/dealers/billing/self-service";
+import { bccFixedOffer, bccSignupOpen, isBccFixedOffer } from "@/lib/dealers/billing/fixed-onboarding-terms";
 import { billingInvitationExpiry } from "@/lib/dealers/billing/schedule";
 import { sendLiveBillingReminder } from "@/lib/dealers/billing/live-reminders";
 import { reminderFor } from "@/lib/dealers/billing/reminders";
@@ -73,9 +74,10 @@ export async function adminBilling(
         create: { key: settingsKey(), value: settings },
         update: { value: settings },
       });
-    } else if (op === "issue") {
+    } else if (op === "issue" || op === "save-draft") {
       const result = await issueOffer(form, admin.id);
       refresh();
+      if (result.draft) return {};
       {
         try {
           await deliverBillingEmail(result.recipient, dealerBillingEmail(result, "invitation", new Date(), billingEmailUrl(result.claimPath)), undefined, scope);
@@ -108,6 +110,9 @@ export async function adminBilling(
           if (email.endsWith(".preview")) {
             throw new OfferError("Enter a deliverable billing email.");
           }
+          if (dealer.slug === bccFixedOffer.dealerSlug && dealer.user.email.endsWith(".preview") &&
+              email !== bccFixedOffer.contact)
+            throw new OfferError("Use the agreed billing contact for this prepared offer.");
           await tx.dealerBillingContact.upsert({
             where: { dealerId },
             create: { dealerId, email },
@@ -160,7 +165,10 @@ export async function adminBilling(
             },
           });
         } else if (op === "resend" && o.status === "INVITED") {
-          expiresAt = billingInvitationExpiry(now, o.fixedEnd);
+          const agreed = isBccFixedOffer(dealer.slug, o.fixedEnd);
+          if (agreed && !bccSignupOpen(now))
+            throw new OfferError("The agreed signup day has passed.");
+          expiresAt = agreed ? new Date(bccFixedOffer.signupEnds) : billingInvitationExpiry(now, o.fixedEnd);
           if (expiresAt <= now)
             throw new OfferError(
               "The offer end date has passed. Issue revised terms.",
