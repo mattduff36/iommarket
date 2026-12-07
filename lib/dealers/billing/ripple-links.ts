@@ -2,11 +2,14 @@ import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
 import { PRODUCTION_PROJECT_REF } from "@/scripts/wipe-preview-marketplace/target";
 import type { OfferTerms } from "./types";
 
+import { bccFixedOffer } from "./fixed-onboarding-terms";
+
 const products = [
   { code: "97D6EF3CCC5A4BD6", firstDay: "2027-01-02", dealerSlug: null },
   { code: "C0B42DA1FA3D4125", firstDay: "2027-01-02", dealerSlug: "van-mossel-motor-mall" },
   { code: "840EE73EA403437F", firstDay: "2027-01-02", dealerSlug: "isle-of-man-motorcycles" },
   { code: "F29B7525A9874FD9", firstDay: "2027-03-03", dealerSlug: null },
+  { code: "F20257BD4EF04EF0", firstDay: bccFixedOffer.firstDay, dealerSlug: bccFixedOffer.dealerSlug },
 ].map(product => ({
   ...product,
   url: "https://portal.startyourripple.co.uk/card/codelabplatfdcf3a8/pay/" + product.code,
@@ -47,4 +50,4 @@ export function resolveOnboardingRippleLink({dealerSlug, terms, firstDue}: {deal
   const candidates = products.filter(product => product.firstDay === day);
   return candidates.find(product => product.dealerSlug === dealerSlug) ?? candidates.find(product => !product.dealerSlug) ?? null;
 }
-export const onboardingRippleFirstDays = [...new Set(products.map(product => product.firstDay))];
+export const onboardingRippleFirstDays = [...new Set(products.filter(product => !product.dealerSlug).map(product => product.firstDay))];

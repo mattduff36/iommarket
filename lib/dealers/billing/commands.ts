@@ -3,6 +3,7 @@ import {
   isLiveDealerOnboardingEnabled,
   resolveOnboardingRippleLink,
 } from "./ripple-links";
+import { bccFixedOffer, bccSignupOpen, isBccFixedOffer } from "./fixed-onboarding-terms";
 import { liveBillingCampaign, stagingBillingCampaign } from "./campaign";
 import { Prisma, type DealerBillingOffer } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -145,10 +146,13 @@ export async function issueOffer(data: FormData, adminId: string) {
   return db.$transaction(async (tx) => {
     const dealer = await lockDealer(tx, dealerId);
     await checkPaid(tx, dealerId, now);
+    const draft = data.get("op") === "save-draft";
     const old = await tx.dealerBillingOffer.findFirst({
       where: { dealerId },
       orderBy: { createdAt: "desc" },
     });
+    if (draft && old && (old.status !== "DRAFT" || old.claimId || old.rippleMerchantReference || old.rippleCheckoutStartedAt || old.rippleSignupId))
+      reject("Only an unsent draft can be updated.");
     if (old?.status === "INVITED" && Boolean(old.rippleLinkCode) !== live)
       reject("This invitation belongs to a different billing environment.");
     if (
@@ -162,7 +166,7 @@ export async function issueOffer(data: FormData, adminId: string) {
       reject("Resume dealer outreach before issuing an invitation.");
     if (old && ["ARRANGED", "ACTIVE", "FAILED"].includes(old.status))
       reject("This dealer already accepted an offer.");
-    if (old && ["INVITED", "DRAFT"].includes(old.status)) {
+    if (!draft && old && ["INVITED", "DRAFT"].includes(old.status)) {
       if (old.status === "INVITED") await revokeClaim(tx, old);
       await tx.dealerBillingOffer.update({
         where: { id: old.id },
@@ -183,21 +187,29 @@ export async function issueOffer(data: FormData, adminId: string) {
           ? z.coerce.date().parse(data.get("fixedEnd"))
           : null;
     const first = firstChargeDate(terms, mode, end, now);
+    const agreed = dealer.slug === bccFixedOffer.dealerSlug &&
+      (dealer.user.email.endsWith(".preview") || isBccFixedOffer(dealer.slug, first) ||
+        (old && ["INVITED", "DRAFT"].includes(old.status) && isBccFixedOffer(dealer.slug, old.fixedEnd)));
+    if (draft && !agreed) reject("This dealer has no agreed fixed draft.");
     const liveLink =
-      live && mode !== "signup"
+      (live || agreed) && mode !== "signup"
         ? resolveOnboardingRippleLink({
             dealerSlug: dealer.slug,
             terms,
             firstDue: first,
           })
         : null;
-    if (live && !liveLink)
+    if (agreed && (!bccSignupOpen(now) || mode !== "fixed" ||
+        !isBccFixedOffer(dealer.slug, end) ||
+        contact !== bccFixedOffer.contact || ownerContact !== contact))
+      reject("Check this dealer’s agreed signup day, contact and payment date.");
+    if ((live || agreed) && !liveLink)
       reject(
         "No approved Ripple link matches this dealer, price and first payment date. Check the offer before sending.",
       );
     if (grant && first < grant)
       reject("The first payment must honour the existing grant.");
-    const expiresAt = billingInvitationExpiry(now, end);
+    const expiresAt = agreed ? new Date(bccFixedOffer.signupEnds) : billingInvitationExpiry(now, end);
     let claimId: string | null = null,
       claimPath = "/dealer/billing-offer";
     if (dealer.user.email.endsWith(".preview")) {
@@ -219,6 +231,20 @@ export async function issueOffer(data: FormData, adminId: string) {
         })
       )
         reject("Resolve the existing account invitation first.");
+    }
+    if (draft) {
+      const values = { rippleLinkCode: live ? liveLink!.code : null, terms, contact, mode, fixedEnd: end, expiresAt };
+      if (old) {
+        await tx.dealerBillingOffer.update({ where: { id: old.id }, data: values });
+      } else {
+        await tx.dealerBillingOffer.create({ data: {
+          ...values, dealerId, createdBy: adminId, status: "DRAFT", history: [event("Fixed offer saved as a draft.")],
+        } });
+      }
+      return { draft: true as const };
+    }
+    if (dealer.user.email.endsWith(".preview")) {
+      const owner = ownerContact;
       const campaign = await tx.dealerPromotionCampaign.upsert({
         where: { key: live ? liveBillingCampaign : stagingBillingCampaign },
         update: {},
@@ -258,7 +284,7 @@ export async function issueOffer(data: FormData, adminId: string) {
         dealerId,
         createdBy: adminId,
         claimId,
-        rippleLinkCode: liveLink?.code ?? null,
+        rippleLinkCode: live ? liveLink?.code ?? null : null,
         terms,
         contact,
         mode,
@@ -275,6 +301,7 @@ export async function issueOffer(data: FormData, adminId: string) {
       },
     });
     return {
+      draft: false as const,
       claimPath,
       dealerName: dealer.name,
       terms,

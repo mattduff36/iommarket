@@ -3,6 +3,7 @@ import {
   getOnboardingRippleLink,
   isProductionDealerBillingTarget,
 } from "@/lib/dealers/billing/ripple-links";
+import { bccFixedOffer, bccSignupOpen } from "@/lib/dealers/billing/fixed-onboarding-terms";
 import { history } from "@/lib/dealers/billing/repository";
 import { termsSchema } from "@/lib/dealers/billing/types";
 import { firstChargeDate } from "@/lib/dealers/billing/schedule";
@@ -48,6 +49,13 @@ function verifySetup(o: DealerBillingOffer, e: Event, expectedDay: string) {
 
 export async function applyDatedRippleSetup(tx: Tx, o: DealerBillingOffer, e: Event, day: string) {
   const first = verifySetup(o, e, day);
+  const product = getOnboardingRippleLink(o.rippleLinkCode);
+  if (product?.dealerSlug === bccFixedOffer.dealerSlug) {
+    const dealer = await tx.dealerProfile.findUnique({ where: { id: o.dealerId }, select: { slug: true } });
+    if (dealer?.slug !== product.dealerSlug || o.mode !== "fixed" ||
+        !bccSignupOpen(e.eventTimestamp!) || !bccSignupOpen(o.rippleCheckoutStartedAt!))
+      throw new Error("Invalid dated Ripple setup");
+  }
   const reference = e.providerPaymentId!;
   await lockProviderPayment(tx, reference);
   const existing = await tx.providerPaymentClaim.findUnique({
