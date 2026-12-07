@@ -135,10 +135,11 @@ export function extractAutowebListings(html: string, origin: string) {
     const title =
       chunk.match(/data-title="([^"]+)"/i)?.[1] ??
       chunk.match(/>(\d{4}\s+\(\d{2}\)\s+[^<]+)</)?.[1];
-    const yearMatch = title?.match(/^(\d{4})\s+\(\d{2}\)\s+([A-Za-z0-9\-]+)\s+(.+)$/);
+    const yearMatch = title?.match(/^(\d{4})\s+\(\d{2}\)\s+([\p{L}\p{M}\p{N}-]+)\s+(.+)$/u);
     const priceText = chunk.match(/class="Price"><strong>\s*£([\d,]+)/i)?.[1];
     const href = chunk.match(/href="(\/used\/[^"]+)"/i)?.[1];
     if (!yearMatch || !priceText) continue;
+    const bodyType = specValue(chunk, "Bodystyle");
     cards.push({
       id,
       sourceVehicleId: id,
@@ -148,7 +149,8 @@ export function extractAutowebListings(html: string, origin: string) {
       price: Number(priceText.replace(/,/g, "")),
       url: resolveMaybeUrl(href ?? null, origin),
       transmission: specValue(chunk, "Gearbox"),
-      bodyType: specValue(chunk, "Bodystyle"),
+      bodyType,
+      ...(bodyType?.toLowerCase() === "commercial" ? { vehicleType: "commercial" } : {}),
       fuel: specValue(chunk, "Fuel Type"),
       engineSize: specValue(chunk, "Engine Size"),
       mileage: specValue(chunk, "Mileage"),
