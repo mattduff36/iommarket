@@ -2,6 +2,7 @@
 
 import { ReportableError } from "@/components/monitoring/reportable-error";
 import { AdminDataCell } from "@/components/admin/admin-data-cell";
+import { invitationStatusClass } from "@/components/admin/dealer-onboarding-status";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -187,7 +188,7 @@ export function OnboardingManager({
                     <AdminDataCell title={<AdminRecordLink external href={dealerAdminHref(invite.dealerId)}>{invite.dealerName}</AdminRecordLink>} subtitle={invite.recipientEmail} />
                   </TableCell>
                   <TableCell>
-                    <p className="text-text-primary">{invite.statusLabel}</p>
+                    <span className={invitationStatusClass(invite.statusLabel)}>{invite.statusLabel}</span>
                     {invite.error ? <ReportableError as="p" className="mt-0.5 text-xs text-text-error">{invite.error}</ReportableError> : null}
                   </TableCell>
                   <TableCell className={adminDateCellClass}>{invite.expiresLabel}</TableCell>

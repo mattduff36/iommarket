@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IssueOffer } from "@/components/admin/dealer-invitation-offers";
 import type { BillingDealer } from "@/lib/dealers/billing/types";
-import { rippleInvitationOffers } from "@/lib/dealers/billing/ripple-offer-catalog";
+import { DealerCurrentOffer } from "@/components/admin/dealer-current-offer";
+import { defaults, type BillingOffer } from "@/lib/dealers/billing/types";
 
 const dealer: BillingDealer = {
   id: "dealer", slug: "sample-motors", name: "Sample Motors", email: "billing@example.org",
@@ -14,12 +15,12 @@ describe("dealer invitation offers", () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-08T14:00:00Z")); });
   afterEach(() => { cleanup(); vi.useRealTimers(); });
 
-  it("lists all registered Ripple subscriptions and sends the reviewed selection to the action", () => {
+  it("shows only eligible collection dates and passes the reviewed Ripple code to the action", () => {
     const submit = vi.fn();
     render(<IssueOffer dealer={dealer} submit={submit} busy={false} />);
-    const offers = screen.getByRole("combobox", { name: "Offers" });
-    expect(offers).toHaveValue("F29B7525A9874FD9");
-    expect(screen.getAllByRole("option")).toHaveLength(rippleInvitationOffers.length);
+    const dates = within(screen.getByRole("group", { name: "First monthly collection" }));
+    expect(dates.getAllByRole("radio")).toHaveLength(1);
+    expect(dates.getByRole("radio", { name: "3 March 2027" })).toBeChecked();
     fireEvent.change(screen.getByLabelText(/Account owner email/), { target: { value: "owner@example.org" } });
     fireEvent.click(screen.getByRole("button", { name: "Review invitation" }));
     expect(submit).not.toHaveBeenCalled();
@@ -32,28 +33,68 @@ describe("dealer invitation offers", () => {
   });
 
   it("shows the upfront amount and delay before confirming a rolling package", () => {
-    render(<IssueOffer dealer={{ ...dealer, grantEnd: null }} submit={vi.fn()} busy={false} />);
-    fireEvent.change(screen.getByRole("combobox", { name: "Offers" }), { target: { value: "BB930FFCDBF14D05" } });
-    expect(screen.getByText("£1.00 at signup. Monthly payments of £29.99 start 1 calendar month after signup.")).toBeVisible();
+    const submit = vi.fn();
+    render(<IssueOffer dealer={{ ...dealer, grantEnd: null }} submit={submit} busy={false} />);
+    fireEvent.click(screen.getByRole("radio", { name: /Dealer Starter/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "Count from sign-up" }));
+    expect(screen.getByRole("radio", { name: "1 month" })).toBeChecked();
+    expect(screen.getByText("£1.00 at sign-up")).toBeVisible();
+    expect(screen.getByText("Monthly payments start 1 calendar month after sign-up")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Review invitation" }));
-    expect(screen.getByRole("button", { name: "Send invitation" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
+    expect(submit.mock.calls[0][0].get("packageCode")).toBe("BB930FFCDBF14D05");
   });
   it("explains the immediate Pro grant tier change before sending a Starter offer", () => {
     render(<IssueOffer dealer={dealer} submit={vi.fn()} busy={false} />);
     const notice = /access switches from Dealer Pro to Dealer Starter immediately/i;
     expect(screen.queryByText(notice)).toBeNull();
-    fireEvent.change(screen.getByRole("combobox", { name: "Offers" }), { target: { value: "74BD864894044D03" } });
+    fireEvent.click(screen.getByRole("radio", { name: /Dealer Starter/ }));
+    expect(screen.getByRole("radio", { name: "3 March 2027" })).toBeChecked();
     expect(screen.getByText(notice)).toHaveTextContent(/1 March 2027/i);
     fireEvent.click(screen.getByRole("button", { name: "Review invitation" }));
     expect(screen.getByRole("region", {name: "Invitation preview"})).toHaveTextContent(notice);
   });
 
-  it("clears a reviewed invitation when switching to a subscription-checkout package", () => {
+  it("clears a reviewed invitation when switching to a different payment start", () => {
     render(<IssueOffer dealer={dealer} submit={vi.fn()} busy={false} />);
     fireEvent.click(screen.getByRole("button", { name: "Review invitation" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "Offers" }), { target: { value: "8181FAC1359E413E" } });
-    expect(screen.getByText(/Available through the dealer subscription checkout/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Review invitation" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("radio", { name: "Count from sign-up" }));
+    expect(screen.getByRole("radio", { name: "3 months" })).toBeChecked();
+    expect(screen.queryByRole("radio", { name: "1 month" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Send invitation" })).toBeNull();
+  });
+
+  it("uses the dealer's dedicated Ripple link when it replaces a general date", () => {
+    const submit = vi.fn();
+    render(<IssueOffer dealer={{ ...dealer, slug: "van-mossel-motor-mall", grantEnd: null }} submit={submit} busy={false} />);
+    expect(screen.getAllByRole("radio", { name: "2 January 2027" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Review invitation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
+    expect(submit.mock.calls[0][0].get("packageCode")).toBe("C0B42DA1FA3D4125");
+  });
+
+  it("blocks review when the current grant outlasts all registered offers", () => {
+    render(<IssueOffer dealer={{ ...dealer, grantEnd: "2029-01-01T00:00:00Z" }} submit={vi.fn()} busy={false} />);
+    expect(screen.getByRole("radio", { name: /Dealer Pro/ })).toBeDisabled();
+    expect(screen.getByText(/No registered invitation offer is available/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Review invitation" })).toBeDisabled();
+  });
+
+  it("explains when a draft grant ends and shows collection metrics once billing is active", () => {
+    const offer: BillingOffer = {
+      id: "offer", contact: dealer.email, terms: defaults.templates[0], status: "DRAFT",
+      mode: "fixed", fixedEnd: "2027-03-03T00:00:00Z", firstDue: "2027-03-03T00:00:00Z",
+      nextDue: null, paidCount: 0, history: [],
+    };
+    const { rerender } = render(
+      <DealerCurrentOffer offer={offer} grantEnd={dealer.grantEnd} statusLabel="Draft offer">{null}</DealerCurrentOffer>,
+    );
+    expect(screen.getByText(/Free grant access continues until/)).toHaveTextContent(/1 March 2027/);
+    expect(screen.getByText("3 March 2027")).toBeVisible();
+    expect(screen.queryByText("Successful collections")).not.toBeInTheDocument();
+    rerender(
+      <DealerCurrentOffer offer={{ ...offer, status: "ACTIVE", paidCount: 1 }} grantEnd={null} statusLabel="Payments active">{null}</DealerCurrentOffer>,
+    );
+    expect(screen.getByText("Successful collections")).toBeVisible();
   });
 });

@@ -13,6 +13,7 @@ import { formatGrantEnd } from "@/lib/dealers/billing/grant-dates";
 import { IssueOffer } from "./dealer-invitation-offers";
 import { BillingEmailEditor, FreeGrantEditor } from "./dealer-invitation-editors";
 import { DealerCurrentOffer } from "./dealer-current-offer";
+import { invitationStatusClass, offerStatusVariant } from "./dealer-onboarding-status";
 import { adminBilling } from "@/actions/dealer-billing";
 import { ArrowUpRight } from "lucide-react";
 import { AdminRecordLink } from "@/components/admin/admin-record-link";
@@ -258,6 +259,7 @@ export function DealerBillingManager({
                         usableEmail(d.email) ||
                         usableEmail(d.offer?.contact ?? "");
                       const progress = progressByDealer[d.id];
+                      const progressStatus = progress?.status ?? "No invitation";
                       const expanded = expandedDealerId === d.id;
                       const prepareBilling = progress?.accountOnlyCompleted && (!d.offer || ["DRAFT", "WITHDRAWN", "CANCELLED"].includes(d.offer.status));
                       return (
@@ -294,20 +296,15 @@ export function DealerBillingManager({
                             </TableCell>
                             <TableCell>
                               {contact || (
-                                <Badge variant="neutral">Missing</Badge>
+                                <Badge variant="warning" className="whitespace-nowrap">Missing</Badge>
                               )}
                             </TableCell>
                             <TableCell>
                               <Badge
-                                variant={
-                                  ["DRAFT", "INVITED"].includes(
-                                    d.offer?.status ?? "",
-                                  )
-                                    ? "info"
-                                    : "neutral"
-                                }
+                                variant={offerStatusVariant[d.offer?.status ?? ""] ?? "neutral"}
+                                className="whitespace-nowrap"
                               >
-                                {d.offer && d.offer.status !== "ON_HOLD"
+                                {d.offer
                                   ? (labels[d.offer.status] ?? d.offer.status)
                                   : "N/A"}
                               </Badge>
@@ -315,14 +312,14 @@ export function DealerBillingManager({
                             <TableCell>
                               <button
                                 type="button"
-                                className="inline-flex items-center gap-2 text-left text-sm font-medium hover:underline focus-visible:underline"
+                                className={`${invitationStatusClass(progressStatus)} gap-1.5 text-left hover:underline focus-visible:underline`}
                                 aria-expanded={expanded}
                                 aria-controls={`progress-${d.id}`}
-                                aria-label={`Invitation progress for ${d.name}: ${progress?.status ?? "No invitation"}`}
+                                aria-label={`Invitation progress for ${d.name}: ${progressStatus}`}
                                 onClick={() => setExpandedDealerId(expanded ? null : d.id)}
                               >
                                 <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
-                                {progress?.status ?? "No invitation"}
+                                {progressStatus}
                               </button>
                             </TableCell>
                             <TableCell className="text-right">
@@ -406,7 +403,7 @@ export function DealerBillingManager({
                     </AdminRecordLink>
                   </div>
                   {offer && (
-                    <DealerCurrentOffer offer={offer} statusLabel={labels[offer.status] ?? offer.status}>
+                    <DealerCurrentOffer offer={offer} grantEnd={selected.grantEnd} statusLabel={labels[offer.status] ?? offer.status}>
                       <div className="flex flex-wrap items-center gap-2 empty:hidden">
                         {offer.ripplePending && (
                           <p className="text-sm text-text-secondary">
