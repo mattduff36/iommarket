@@ -47,8 +47,8 @@ export function IssueOffer({ dealer, busy, submit }: { dealer: BillingDealer; bu
         data.set("expectedOfferId", dealer.offer?.id ?? "");
         setReview(data);
       }}>
-        <div className={grid}>
-          <label className="text-sm font-medium">
+        <div className={`${grid} min-w-0 items-start border-t border-border pt-4`}>
+          <label className="min-w-0 text-sm font-medium text-text-secondary">
             Offers
             <select className={selectClass} name="packageCode" value={code} onChange={e => setCode(e.target.value)}>
               {rippleInvitationOffers.map(item => (
@@ -59,28 +59,42 @@ export function IssueOffer({ dealer, busy, submit }: { dealer: BillingDealer; bu
           <Input label="Account owner email (optional)" type="email" name="ownerEmail" defaultValue={dealer.agreedOffer?.contact}
             helperText="For a new account, leave blank to use the billing email." />
         </div>
-        <p className="text-sm text-text-secondary" aria-live="polite">
+        <p className={`rounded-md border p-3 text-sm ${blocked ? "border-premium-gold-500/40 bg-premium-gold-500/5 text-premium-gold-400" : "border-border bg-surface-elevated text-text-primary"}`} aria-live="polite">
           {blocked ?? paymentSummary}
         </p>
         {switchNotice && !review && <p className="text-sm">{switchNotice}</p>}
-        {!contact && <p className="text-sm">Add a billing email to review this invitation.</p>}
         <Button type="submit" disabled={busy || !contact || Boolean(blocked)}>Review invitation</Button>
       </form>
       {review && !blocked && (
-        <section aria-label="Invitation preview" className="space-y-3 rounded-md border border-border p-4">
+        <section aria-label="Invitation preview" className="space-y-3 rounded-md border border-border bg-surface-elevated p-3 sm:p-4">
           <h5 className="font-semibold">Invitation preview for {dealer.name}</h5>
-          <p>Billing email · {contact}</p>
-          {review.get("ownerEmail") && review.get("ownerEmail") !== contact ? <p>Account owner email · {String(review.get("ownerEmail"))}</p> : null}
-          <p>{offer.terms.name} · {price} per month</p>
-          <p>{paymentSummary}</p>
-          {switchNotice && <p className="text-sm">{switchNotice}</p>}
-          {dealer.agreedOffer && (!dealer.offer || saved) && <Button type="button" variant="ghost" disabled={busy} onClick={() => {
-            const draft = new FormData();
-            review.forEach((value, key) => draft.set(key, value));
-            draft.set("op", "save-draft");
-            submit(draft, "Draft saved.");
-          }}>Save draft</Button>}
-          <Button type="button" disabled={busy} onClick={() => submit(review, "Invitation sent.")}>Send invitation</Button>
+          <div className="space-y-1">
+            <p className="text-sm text-text-secondary">{offer.terms.name}</p>
+            <p className="font-semibold"><span className="text-xl tabular-nums">{price}</span>{" "}<span className="text-sm font-normal text-text-secondary">per month</span></p>
+            <p className="text-sm">{paymentSummary}</p>
+          </div>
+          <dl className={`${grid} border-t border-border pt-3 text-sm`}>
+            <div className="min-w-0">
+              <dt className="text-xs text-text-secondary">Billing email</dt>
+              <dd className="break-words">{contact}</dd>
+            </div>
+            {review.get("ownerEmail") && review.get("ownerEmail") !== contact ? (
+              <div className="min-w-0">
+                <dt className="text-xs text-text-secondary">Account owner email</dt>
+                <dd className="break-words">{String(review.get("ownerEmail"))}</dd>
+              </div>
+            ) : null}
+          </dl>
+          {switchNotice && <p className="text-sm text-text-secondary">{switchNotice}</p>}
+          <div className="flex flex-wrap gap-2">
+            {dealer.agreedOffer && (!dealer.offer || saved) && <Button type="button" variant="ghost" disabled={busy} onClick={() => {
+              const draft = new FormData();
+              review.forEach((value, key) => draft.set(key, value));
+              draft.set("op", "save-draft");
+              submit(draft, "Draft saved.");
+            }}>Save draft</Button>}
+            <Button type="button" disabled={busy} onClick={() => submit(review, "Invitation sent.")}>Send invitation</Button>
+          </div>
         </section>
       )}
     </div>

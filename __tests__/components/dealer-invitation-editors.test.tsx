@@ -13,7 +13,7 @@ const dealer: BillingDealer = {
 it("lets an admin add a missing email and submits only the billing contact action", () => {
   const submit = vi.fn();
   render(<BillingEmailEditor dealer={dealer} busy={false} submit={submit} />);
-  expect(screen.getByText("Missing")).toBeVisible();
+  expect(screen.getByText("Required to review invitation")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Edit billing email" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Billing email" }), { target: { value: "billing@example.com" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));

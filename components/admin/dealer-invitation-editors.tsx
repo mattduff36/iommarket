@@ -5,33 +5,40 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { SubmitBilling } from "./billing-settings";
 import type { BillingDealer } from "@/lib/dealers/billing/types";
+import { effectiveBillingContact } from "@/lib/dealers/billing/contact";
 import { formatGrantEnd, grantEndAfterDay, grantLastDay } from "@/lib/dealers/billing/grant-dates";
 
 type Props = { dealer: BillingDealer; busy: boolean; submit: SubmitBilling };
 
-function InlineEditor({ label, value, display, type, busy, editable, allowSameDay = false, onSave }: {
+function InlineEditor({ label, value, display, type, busy, editable, needsAttention = false, allowSameDay = false, onSave }: {
   label: string;
   value: string;
   display: string;
   type: "email" | "date";
   busy: boolean;
   editable: boolean;
+  needsAttention?: boolean;
   allowSameDay?: boolean;
   onSave: (value: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   return (
-    <div className="min-w-0 space-y-1">
-      <div className="flex items-center gap-2">
-        <span className="text-sm font-medium">{label}</span>
+    <div className={`min-w-0 rounded-md border p-3 ${needsAttention ? "border-premium-gold-500/40 bg-premium-gold-500/5" : "border-border bg-surface-elevated"}`}>
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0 space-y-0.5">
+          <p className="text-xs font-medium text-text-secondary">{label}</p>
+          {!editing && (
+            <p className={`break-words text-sm font-medium ${needsAttention ? "text-premium-gold-400" : "text-text-primary"}`}>{display}</p>
+          )}
+        </div>
         {editable && !editing && (
-          <Button type="button" variant="ghost" size="sm" aria-label={`Edit ${label.toLowerCase()}`}
+          <Button type="button" variant="ghost" size="sm" className="shrink-0" aria-label={`Edit ${label.toLowerCase()}`}
             disabled={busy} onClick={() => { setDraft(value); setEditing(true); }}>Edit</Button>
         )}
       </div>
-      {editing ? (
-        <form className="space-y-2" onSubmit={event => {
+      {editing && (
+        <form className="mt-2 space-y-2" onSubmit={event => {
           event.preventDefault();
           onSave(draft.trim());
         }}>
@@ -44,16 +51,15 @@ function InlineEditor({ label, value, display, type, busy, editable, allowSameDa
             <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(false)}>Cancel</Button>
           </div>
         </form>
-      ) : <p className="break-words text-sm text-text-secondary">{display}</p>}
+      )}
     </div>
   );
 }
 
 export function BillingEmailEditor({ dealer, busy, submit }: Props) {
-  const email = dealer.agreedOffer?.contact || dealer.email;
-  const value = email && !/\.preview$/i.test(email) ? email : "";
+  const value = effectiveBillingContact({ accountEmail: dealer.email, agreedContact: dealer.agreedOffer?.contact });
   return <InlineEditor key={dealer.id + value} label="Billing email" type="email" value={value}
-    display={value || "Missing"} editable busy={busy} onSave={next => {
+    display={value || "Required to review invitation"} needsAttention={!value} editable busy={busy} onSave={next => {
       const form = new FormData();
       form.set("op", "contact");
       form.set("dealerId", dealer.id);

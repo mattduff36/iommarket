@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import { formatGrantEnd } from "@/lib/dealers/billing/grant-dates";
 import { IssueOffer } from "./dealer-invitation-offers";
 import { BillingEmailEditor, FreeGrantEditor } from "./dealer-invitation-editors";
+import { DealerCurrentOffer } from "./dealer-current-offer";
 import { adminBilling } from "@/actions/dealer-billing";
 import { ArrowUpRight } from "lucide-react";
 import { AdminRecordLink } from "@/components/admin/admin-record-link";
@@ -38,7 +39,6 @@ import {
   dateLabel,
   panel,
   selectClass,
-  termsText,
 } from "./billing-offer-fields";
 import { BillingSettingsView } from "./billing-settings";
 
@@ -374,8 +374,8 @@ export function DealerBillingManager({
                   tabIndex={-1}
                   aria-label="Selected dealer"
                 >
-                  <div className="flex items-center justify-between gap-3">
-                    <h3 className="text-lg font-semibold">{selected.name}</h3>
+                  <div className="flex items-start justify-between gap-3">
+                    <h3 className="min-w-0 break-words text-xl font-semibold leading-tight">{selected.name}</h3>
                     <Button
                       size="sm"
                       variant="ghost"
@@ -406,33 +406,10 @@ export function DealerBillingManager({
                     </AdminRecordLink>
                   </div>
                   {offer && (
-                    <div className="space-y-3">
-                      <p>
-                        <strong>{labels[offer.status] ?? offer.status}</strong>{" "}
-                        ·{" "}
-                        {offer.status === "ON_HOLD"
-                          ? offer.history.at(-1)?.message
-                          : offer.terms.name}
-                      </p>
-                      {offer.status !== "ON_HOLD" && (
-                        <>
-                          <p>
-                            {termsText(
-                              offer.mode === "signup"
-                                ? offer.terms
-                                : { ...offer.terms, freeMonths: 0 },
-                            )}
-                          </p>
-                          <p>
-                            First collection {dateLabel(offer.firstDue)} · Next
-                            collection {dateLabel(offer.nextDue)} · Successful
-                            collections {offer.paidCount}
-                          </p>
-                        </>
-                      )}
-                      <div className="flex flex-wrap gap-2">
+                    <DealerCurrentOffer offer={offer} statusLabel={labels[offer.status] ?? offer.status}>
+                      <div className="flex flex-wrap items-center gap-2 empty:hidden">
                         {offer.ripplePending && (
-                          <p>
+                          <p className="text-sm text-text-secondary">
                             Ripple checkout has started. Awaiting confirmation.
                           </p>
                         )}
@@ -503,9 +480,9 @@ export function DealerBillingManager({
                             </>
                           )}
                       </div>
-                      <details>
-                        <summary>Offer history</summary>
-                        <ul className="mt-2 space-y-1 text-sm">
+                      <details className="border-t border-border pt-3 text-sm text-text-secondary">
+                        <summary className="cursor-pointer">Offer history</summary>
+                        <ul className="mt-2 space-y-1">
                           {offer.history.map((h, i) => (
                             <li key={i}>
                               {dateLabel(h.at)} · {h.message}
@@ -513,11 +490,11 @@ export function DealerBillingManager({
                           ))}
                         </ul>
                       </details>
-                    </div>
+                    </DealerCurrentOffer>
                   )}
-                  <div className="space-y-4 border-t border-border pt-4">
-                    <h4 className="font-semibold">Invitation review</h4>
-                    <div className="grid gap-4 md:grid-cols-2">
+                  <section aria-labelledby={`invitation-review-${selected.id}`} className="space-y-4 rounded-lg border border-border p-3 sm:p-5">
+                    <h4 id={`invitation-review-${selected.id}`} className="font-semibold">Invitation review</h4>
+                    <div className="grid min-w-0 gap-3 sm:grid-cols-2">
                       <BillingEmailEditor key={selected.email} dealer={selected} busy={busy} submit={submit} />
                       <FreeGrantEditor key={selected.grantEnd ?? "none"} dealer={selected} busy={busy} submit={submit} />
                     </div>
@@ -533,7 +510,7 @@ export function DealerBillingManager({
                         submit={submit}
                       />
                     )}
-                  </div>
+                  </section>
                 </section>
               )}
               <details className={panel}>
