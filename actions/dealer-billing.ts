@@ -169,8 +169,8 @@ export async function adminBilling(
           const { firstChargeDate } = await import("@/lib/dealers/billing/schedule");
           const { offerView } = await import("@/lib/dealers/billing/repository");
           const v = offerView(o);
-          const firstDue = o.fixedEnd && o.fixedEnd > now && v.mode !== "signup" ? firstChargeDate(v.terms, v.mode, o.fixedEnd, now) : null;
-          const approved = firstDue && resolveOnboardingRippleLink({dealerSlug:dealer.slug, terms:v.terms, firstDue});
+          const firstDue = v.mode === "signup" || (o.fixedEnd && o.fixedEnd > now) ? firstChargeDate(v.terms, v.mode, o.fixedEnd, now) : null;
+          const approved = firstDue && resolveOnboardingRippleLink({dealerSlug:dealer.slug, terms:v.terms, mode:v.mode, firstDue});
           if (!approved || approved.code !== o.rippleLinkCode) throw new OfferError("Issue revised terms with an approved Ripple link before contacting this dealer.");
         }
         if (op === "collect" || op === "fail") {
@@ -322,7 +322,9 @@ export async function dealerBilling(
         if (form.get("card") === "decline") throw new OfferError("Your test card was declined. Select another card to try again.");
         if (form.get("card") !== "approve") throw new OfferError("Choose a test card to continue.");
         const description = quote.deferred
-          ? "Simulated £0.01 card check approved. No membership payment collected today."
+          ? quote.signupPayment
+            ? "Simulated £1.00 signup payment approved."
+            : "Simulated £0.01 card check approved. No membership payment collected today."
           : "Test card approved for the first membership payment.";
         await arrange(tx, { ...o, history: [...history(o.history), event(description, now)] }, now);
       } else if (

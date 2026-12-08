@@ -5,6 +5,8 @@ import { handleDatedRippleEvent } from "@/lib/payments/dated-onboarding-webhook"
 import { datedChargeEnd, rippleDayStart } from "@/lib/payments/dated-onboarding-calendar";
 import { createRippleWebhookSignature, verifyRippleWebhookSignature } from "@/lib/payments/ripple-signature";
 import { RIPPLE_TEST_WEBHOOK_SECRET, installRippleTestEnv, rippleEnvelope } from "./ripple-test-env";
+import { fixedRippleLinks, rollingRippleLinks } from "@/lib/dealers/billing/ripple-package-register";
+import { getDealerTierFromProviderPlanId } from "@/lib/payments/ripple-mapping";
 
 const code = "97D6EF3CCC5A4BD6";
 const { tx, verified, record } = vi.hoisted(() => ({
@@ -146,6 +148,71 @@ describe("verified dated Ripple billing", () => {
     expect(tx.subscription.create.mock.calls[0][0].data.grantStartsAt).toEqual(
       new Date("2026-12-03T12:01:00Z"),
     );
+  });
+  it("honours immediate access if a manual grant ended while the dealer was in Ripple checkout", async () => {
+    tx.subscription.findFirst.mockResolvedValue(null);
+    await handleDatedRippleEvent(event().event);
+    expect(tx.subscription.create.mock.lastCall?.[0].data).toMatchObject({
+      grantStartsAt: new Date("2026-12-03T12:01:00Z"), grantEndsAt: due,
+    });
+  });
+  it("verifies every fixed Starter and rolling package against setup and renewal amounts", async () => {
+    const fixedStarter = fixedRippleLinks.filter(p => p.tier === "STARTER");
+    expect(fixedStarter.map(p => p.firstDay)).toEqual(expect.arrayContaining(["2027-01-02", "2027-03-03"]));
+    for (const tier of ["STARTER", "PRO"]) {
+      expect(rollingRippleLinks.filter(p => p.tier === tier).map(p => p.monthsFromSignup)).toEqual(expect.arrayContaining([1, 2, 3, 6, 12]));
+    }
+    const signup = new Date("2026-12-31T11:00:00Z");
+    // Jan, Feb and Jun clamp to the last real calendar day. Jun/Sep use BST.
+    const expectedByMonths: Record<number, string> = {
+      1: "2027-01-31", 2: "2027-02-28", 3: "2027-03-31", 6: "2027-06-30", 12: "2027-12-31",
+    };
+    for (const p of [...fixedStarter, ...rollingRippleLinks]) {
+      vi.clearAllMocks();
+      const reference = createRippleReference({ purpose: "dealer_onboarding", targetId: "dealer-offer", linkCode: p.code });
+      const firstDay = p.firstDay ?? expectedByMonths[p.monthsFromSignup];
+      const first = rippleDayStart(firstDay);
+      const current = { ...offer(), rippleLinkCode: p.code, rippleMerchantReference: reference,
+        rippleCheckoutStartedAt: new Date(+signup - 60_000), expiresAt: new Date(+signup + 86_400_000),
+        mode: p.firstDay ? "fixed" : "signup", fixedEnd: p.firstDay ? first : null,
+        terms: { ...offer().terms, id: p.code, monthlyPence: p.monthlyPence, tier: p.tier, freeMonths: p.monthsFromSignup },
+      };
+      tx.dealerBillingOffer.findUnique.mockResolvedValue(null);
+      tx.dealerBillingOffer.findUniqueOrThrow.mockResolvedValue(current);
+      tx.providerPaymentClaim.findUnique.mockResolvedValue(null);
+      tx.subscriptionCharge.findUnique.mockResolvedValue(null);
+      const setup = event("payment.received", { link_code: p.code, merchant_reference: reference,
+        amount: p.setupPence / 100, subscription: { amount: p.monthlyPence / 100, next_billing_date: firstDay },
+      }, signup.toISOString()).event;
+      await expect(handleDatedRippleEvent({ ...setup, amount: p.setupPence === 1 ? 100 : 1 })).rejects.toThrow();
+      await expect(handleDatedRippleEvent({ ...setup, nextBillingDate: "2028-04-25" })).rejects.toThrow();
+      await expect(handleDatedRippleEvent({ ...setup, subscriptionAmount: p.monthlyPence + 1 })).rejects.toThrow();
+      expect(tx.dealerProfile.update).not.toHaveBeenCalled();
+      expect(await handleDatedRippleEvent(setup)).toBe(true);
+      expect(tx.dealerProfile.update).toHaveBeenCalledWith({ where: { id: "dealer" }, data: { tier: p.tier } });
+      expect(getDealerTierFromProviderPlanId(p.code)).toBe(p.tier);
+      expect(tx.dealerBillingOffer.update.mock.lastCall?.[0].data).toMatchObject({ firstDue: first, nextDue: first, status: "ARRANGED" });
+      if (p.monthsFromSignup) {
+        expect(tx.subscription.create.mock.lastCall?.[0].data).toMatchObject({ source: "PAYMENT", status: "ACTIVE",
+          currentPeriodEnd: first, providerPlanId: p.code, providerSubscriptionId: setup.signupId });
+        expect(record).toHaveBeenCalledWith("ripple-onboarding-dealer-offer", setup, null, tx);
+        tx.providerPaymentClaim.findUnique.mockResolvedValue({ subscriptionChargeId: "signup-charge" });
+        tx.subscriptionCharge.findUnique.mockResolvedValue({ id: "signup-charge", subscriptionId: "ripple-onboarding-dealer-offer", eventTimestamp: signup, amount: 100 });
+      } else {
+        expect(tx.subscription.create.mock.lastCall?.[0].data).toMatchObject({ source: "ADMIN_GRANT", grantStartsAt: signup, grantEndsAt: first });
+        expect(record).not.toHaveBeenCalled();
+        tx.providerPaymentClaim.findUnique.mockResolvedValue({ onboardingSetupOfferId: current.id });
+      }
+      tx.dealerBillingOffer.findUnique.mockResolvedValue({ id: current.id, rippleLinkCode: p.code });
+      tx.dealerBillingOffer.findUniqueOrThrow.mockResolvedValue({ ...current, acceptedAt: signup, firstDue: first, rippleSignupId: setup.signupId, status: "ARRANGED" });
+      await handleDatedRippleEvent(setup);
+      expect(tx.dealerProfile.update).toHaveBeenCalledTimes(1);
+      const renewal = event("payment.success", { link_code: p.code, merchant_reference: null, amount: p.monthlyPence / 100,
+        payment_reference: "1234567890002", subscription: undefined }, first.toISOString()).event;
+      await expect(handleDatedRippleEvent({ ...renewal, amount: p.monthlyPence + 1 })).rejects.toThrow(/monthly collection amount/);
+      await expect(handleDatedRippleEvent(renewal)).resolves.toBe(true);
+      expect(tx.dealerBillingOffer.update.mock.lastCall?.[0].data.status).toBe("ACTIVE");
+    }
   });
   it.each([
     { merchant_reference: null },

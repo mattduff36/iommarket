@@ -166,6 +166,18 @@ describe("issuing dated dealer invitations", () => {
       }),
     });
   });
+  it.each([true, false])("persists signup-relative Starter terms without choosing a fixed first date, live=%s", async isLive => {
+    live.mockReturnValue(isLive);
+    const code = "BB930FFCDBF14D05";
+    const data = form(defaults.templates[3], "fixed");
+    data.set("packageCode", code);
+    data.set("expectedGrantEnd", end.toISOString());
+    await issueOffer(data, "admin");
+    expect(tx.dealerBillingOffer.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      rippleLinkCode: isLive ? code : null, mode: "signup", fixedEnd: null,
+      terms: expect.objectContaining({ id: code, tier: "STARTER", monthlyPence: 2999, freeMonths: 1, introMonths: 0 }),
+    }) });
+  });
   it.each(["unknown", "8181FAC1359E413E", "840EE73EA403437F", "97D6EF3CCC5A4BD6"])(
     "rejects a package that cannot be issued to Motor Mall: %s", async code => {
       const data = form();

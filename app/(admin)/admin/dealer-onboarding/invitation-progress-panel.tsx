@@ -34,10 +34,14 @@ async function loadProgress({ billing, live, now, dealerIds }: ProgressQuery) {
   const claimsById = new Map(claims.map(claim => [claim.id, claim]));
   function row(claim: typeof claims[number] | undefined, offer: typeof offers[number] | undefined) {
     const item = (offer ?? claim)!;
+    const progress = invitationProgress(claim, offer, now);
+    const accountOnlyCompleted = billing && !offer && claim?.status === "COMPLETED";
     return {
       id: item.id, dealerId: item.dealerId, name: item.dealer.name, recipient: claim?.recipientEmailNorm ?? offer?.contact,
+      accountOnlyCompleted,
       expiresAt: item.expiresAt, nextDue: offer?.nextDue, error: claim?.lastError,
-      ...invitationProgress(claim, offer, now),
+      events: progress.events,
+      status: accountOnlyCompleted ? "Account ready · billing invitation needed" : progress.status,
     };
   }
   const rows = offers.flatMap(offer => {
@@ -80,6 +84,7 @@ export async function loadDealerProgress(dealerIds: string[], live: boolean, now
     id,
     {
       status: items[0].status,
+      accountOnlyCompleted: items[0].accountOnlyCompleted,
       timeline: (
         <div className="space-y-4">
           {items.map(item => (

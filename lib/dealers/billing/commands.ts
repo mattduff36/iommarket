@@ -6,6 +6,7 @@ import {
 import { bccFixedOffer, bccSignupOpen, isBccFixedOffer } from "./fixed-onboarding-terms";
 import { offerAvailability, rippleInvitationOffers } from "./ripple-offer-catalog";
 import { rippleDayStart } from "@/lib/payments/dated-onboarding-calendar";
+import { rollingPackage } from "./ripple-package-register";
 import { effectiveBillingContact } from "./contact";
 import { liveBillingCampaign, stagingBillingCampaign } from "./campaign";
 import { Prisma, type DealerBillingOffer } from "@prisma/client";
@@ -124,10 +125,10 @@ export async function issueOffer(data: FormData, adminId: string) {
   const dealerId = String(data.get("dealerId")),
     now = new Date();
   const selected = rippleInvitationOffers.find(offer => offer.code === data.get("packageCode"));
-  if (data.has("packageCode") && !selected?.firstDay)
-    reject("Choose a dated Ripple subscription for this invitation.");
+  if (data.has("packageCode") && !selected?.firstDay && !selected?.monthsFromSignup)
+    reject("Choose a Ripple onboarding subscription for this invitation.");
   const terms = selected?.terms ?? termsSchema.parse(JSON.parse(String(data.get("terms"))));
-  const requestedMode = selected ? "fixed" : z.enum(["signup", "fixed", "grant"]).parse(data.get("mode"));
+  const requestedMode = selected ? (selected.monthsFromSignup ? "signup" : "fixed") : z.enum(["signup", "fixed", "grant"]).parse(data.get("mode"));
   const contact = z
     .string()
     .trim()
@@ -160,7 +161,7 @@ export async function issueOffer(data: FormData, adminId: string) {
     const grant = await endOfGrant(tx, dealerId, now);
     const selectedFirst = selected?.firstDay ? rippleDayStart(selected.firstDay) : null;
     let mode = requestedMode;
-    if (selected && selectedFirst) {
+    if (selected) {
       if ((grant?.toISOString() ?? "") !== data.get("expectedGrantEnd"))
         reject("The free grant changed. Refresh the dealer and review the offer again.");
       const fixedAccount = dealer.slug === bccFixedOffer.dealerSlug && dealer.user.email.endsWith(".preview");
@@ -178,7 +179,7 @@ export async function issueOffer(data: FormData, adminId: string) {
         reject("The billing email changed. Refresh the dealer and review the invitation again.");
       const unavailable = offerAvailability(selected, dealer.slug, grant, fixedAccount, now);
       if (unavailable) reject(unavailable);
-      if (grant && selected.dealerSlug !== bccFixedOffer.dealerSlug &&
+      if (grant && selectedFirst && selected.dealerSlug !== bccFixedOffer.dealerSlug &&
           +firstChargeDate(terms, "grant", grant, now) === +selectedFirst) mode = "grant";
     }
     if (draft && old && (old.status !== "DRAFT" || old.claimId || old.rippleMerchantReference || old.rippleCheckoutStartedAt || old.rippleSignupId))
@@ -221,11 +222,12 @@ export async function issueOffer(data: FormData, adminId: string) {
         (old && ["INVITED", "DRAFT"].includes(old.status) && isBccFixedOffer(dealer.slug, old.fixedEnd)));
     if (draft && !agreed) reject("This dealer has no agreed fixed draft.");
     const liveLink =
-      (live || agreed || selected) && mode !== "signup"
+      (live || agreed || selected) && (mode !== "signup" || selected?.monthsFromSignup)
         ? resolveOnboardingRippleLink({
             dealerSlug: dealer.slug,
             terms,
             firstDue: first,
+            mode,
           })
         : null;
     if (selected && liveLink?.code !== selected.code)
@@ -392,6 +394,19 @@ export async function arrange(tx: Tx, o: DealerBillingOffer, now: Date) {
   });
   if (due <= now) {
     await collect(tx, arranged, true, now);
+    return;
+  }
+  const rolling = rollingPackage(terms.id);
+  if (rolling) {
+    const subscriptionId = "billing-payment-" + o.id;
+    await tx.subscription.create({ data: {
+      id: subscriptionId, dealerId: o.dealerId, paymentProvider: "DEV", source: "PAYMENT",
+      status: "ACTIVE", providerPlanId: rolling.code, currentPeriodEnd: due,
+    } });
+    await tx.subscriptionCharge.create({ data: {
+      subscriptionId, paymentReference: "sim-setup-" + o.id, amount: rolling.setupPence,
+      currency: "gbp", eventTimestamp: now,
+    } });
     return;
   }
   await tx.subscription.create({

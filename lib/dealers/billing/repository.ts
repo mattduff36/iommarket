@@ -74,6 +74,13 @@ export function currentOffer(dealerId: string) {
     orderBy: { createdAt: "desc" },
   });
 }
+/** Terminal billing states reflect the current offer only. A later cancelled or revised offer reopens onboarding. */
+export function hasConfirmedBillingSetup(offer?: Pick<DealerBillingOffer, "status" | "acceptedAt" | "paidCount" | "rippleSignupId">) {
+  if (!offer) return false;
+  if (offer.status === "ARRANGED" || offer.status === "ACTIVE") return true;
+  return offer.status === "FAILED" && Boolean(offer.acceptedAt || offer.paidCount > 0 || offer.rippleSignupId);
+}
+
 export async function loadDealers(): Promise<BillingDealer[]> {
   const now = new Date();
   const rows = await db.dealerProfile.findMany({
@@ -107,7 +114,7 @@ export async function loadDealers(): Promise<BillingDealer[]> {
       },
     },
   });
-  return rows.map((d) => {
+  return rows.filter(d => !hasConfirmedBillingSetup(d.billingOffers[0])).map((d) => {
     const grants = d.subscriptions.filter(s =>
       !s.id.startsWith("billing-bridge-") && s.source === "ADMIN_GRANT" &&
       s.grantStartsAt && s.grantStartsAt <= now && s.grantEndsAt && s.grantEndsAt > now,

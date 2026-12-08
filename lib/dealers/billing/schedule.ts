@@ -1,3 +1,4 @@
+import { rollingPackage } from "./ripple-package-register";
 import {
   addCalendarMonths,
   LAUNCH_PROMOTION_TIMEZONE as zone,
@@ -119,13 +120,23 @@ export function billingDate(first: Date, cycles: number): Date {
   );
 }
 
+/** Ripple counts whole calendar months from the signup day in Isle of Man time. */
+export function rollingFirstDue(signup: Date, months: number) {
+  const day = addCalendarMonths({ ...localParts(signup), hour: 0, minute: 0 }, months);
+  return wallTimeToUtc(day, zone);
+}
+
 export function firstChargeDate(
   terms: OfferTerms,
   mode: "signup" | "fixed" | "grant",
   end: Date | null,
   now: Date,
 ): Date {
-  if (mode === "signup") return billingDate(now, terms.freeMonths);
+  if (mode === "signup") {
+    const rolling = rollingPackage(terms.id);
+    if (rolling) return rollingFirstDue(now, rolling.monthsFromSignup);
+    return billingDate(now, terms.freeMonths);
+  }
   if (!end || !Number.isFinite(end.getTime()) || end <= now) {
     throw new Error("The free period has ended. Request an updated offer.");
   }

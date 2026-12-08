@@ -8,6 +8,7 @@ import { localBillingDay } from "@/lib/dealers/billing/schedule";
 import type { BillingDealer } from "@/lib/dealers/billing/types";
 import { rippleDayStart } from "@/lib/payments/dated-onboarding-calendar";
 import { effectiveBillingContact } from "@/lib/dealers/billing/contact";
+import { starterGrantSwitchNotice } from "@/lib/dealers/billing/grant-dates";
 import { grid, pounds, selectClass } from "./billing-offer-fields";
 import type { SubmitBilling } from "./billing-settings";
 
@@ -28,6 +29,11 @@ export function IssueOffer({ dealer, busy, submit }: { dealer: BillingDealer; bu
   const contact = effectiveBillingContact({accountEmail: dealer.email, agreedContact: dealer.agreedOffer?.contact});
   const firstDate = offer.firstDay && localBillingDay(rippleDayStart(offer.firstDay));
   const price = pounds(offer.terms.monthlyPence);
+  const switchNotice = !blocked && dealer.tier === "PRO" && offer.terms.tier === "STARTER" && grantEnd && grantEnd > now
+    ? starterGrantSwitchNotice(grantEnd) : null;
+  const paymentSummary = offer.monthsFromSignup
+    ? `£1.00 at signup. Monthly payments of ${price} start ${offer.monthsFromSignup} calendar ${offer.monthsFromSignup === 1 ? "month" : "months"} after signup.`
+    : `£0.01 card check at signup. First monthly payment of ${price} on ${firstDate}.`;
   return (
     <div className="space-y-4">
       <form className="space-y-4" onChange={() => setReview(null)} onSubmit={event => {
@@ -54,8 +60,9 @@ export function IssueOffer({ dealer, busy, submit }: { dealer: BillingDealer; bu
             helperText="For a new account, leave blank to use the billing email." />
         </div>
         <p className="text-sm text-text-secondary" aria-live="polite">
-          {blocked ?? (firstDate ? `£0.01 card check at signup. First monthly payment of ${price} on ${firstDate}.` : "")}
+          {blocked ?? paymentSummary}
         </p>
+        {switchNotice && !review && <p className="text-sm">{switchNotice}</p>}
         {!contact && <p className="text-sm">Add a billing email to review this invitation.</p>}
         <Button type="submit" disabled={busy || !contact || Boolean(blocked)}>Review invitation</Button>
       </form>
@@ -65,7 +72,8 @@ export function IssueOffer({ dealer, busy, submit }: { dealer: BillingDealer; bu
           <p>Billing email · {contact}</p>
           {review.get("ownerEmail") && review.get("ownerEmail") !== contact ? <p>Account owner email · {String(review.get("ownerEmail"))}</p> : null}
           <p>{offer.terms.name} · {price} per month</p>
-          <p>£0.01 card check at signup. First monthly payment on {firstDate}.</p>
+          <p>{paymentSummary}</p>
+          {switchNotice && <p className="text-sm">{switchNotice}</p>}
           {dealer.agreedOffer && (!dealer.offer || saved) && <Button type="button" variant="ghost" disabled={busy} onClick={() => {
             const draft = new FormData();
             review.forEach((value, key) => draft.set(key, value));

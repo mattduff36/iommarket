@@ -1,5 +1,6 @@
 import { billingDate, cancellationNotice, invitationExpiryNotice, firstChargeDate, localBillingDay, priceAt } from "@/lib/dealers/billing/schedule";
 import { termsSchema } from "@/lib/dealers/billing/types";
+import { rollingPackage } from "@/lib/dealers/billing/ripple-package-register";
 import { renderBrandedEmail } from "./layout";
 
 type Offer = {
@@ -38,8 +39,10 @@ export function dealerBillingEmail(offer: Offer, kind: Kind, now: Date, href?: s
       when = t.freeMonths + " calendar " + (t.freeMonths === 1 ? "month" : "months") + " after you complete signup";
       notice = cancellationNotice();
     }
-    paragraphs.push("If you accept this offer, your first payment of " + firstPrice + " is due " + when + ".");
-    if (future) paragraphs.push("When you set up your payment details, we’ll carry out a 1p card check.");
+    const setup = rollingPackage(t.id);
+    if (setup) paragraphs.push("You pay " + money(setup.setupPence) + " when you complete signup.");
+    paragraphs.push("If you accept this offer, your first " + (setup ? "monthly " : "") + "payment of " + firstPrice + " is due " + when + ".");
+    if (future && !setup) paragraphs.push("When you set up your payment details, we’ll carry out a 1p card check.");
     paragraphs.push(invitationExpiryNotice(offer.expiresAt));
     if (!href) paragraphs.push("To sign up, open the secure link in your most recent iTrader invitation.");
   } else {

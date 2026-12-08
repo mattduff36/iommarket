@@ -33,16 +33,18 @@ export async function reconcileDatedSetup(input: Checkout, rehearsal = false) {
         row.eventType !== "payment.received" || event.type !== "payment.received" ||
         !event.signupId || event.signupId.length > 255 || event.providerPaymentId !== input.paymentJobRef ||
         event.clientId !== getRippleClientId() || row.clientId !== event.clientId ||
-        row.amountPence !== 1 || event.amount !== 1 || row.currency !== "gbp" || event.currency !== "gbp" ||
+        row.amountPence !== link.setupPence || event.amount !== link.setupPence || row.currency !== "gbp" || event.currency !== "gbp" ||
         row.recurring !== true || event.recurring !== true || +row.eventTimestamp !== Number(event.eventTimestamp) ||
         row.merchantReference !== event.providerReference || (event.providerReference && event.providerReference !== offer.rippleMerchantReference))
       return "review";
     if (row.status === "PROCESSED") return offer.rippleSignupId === event.signupId ? "confirmed" : "review";
     if (row.status !== "FAILED" || event.providerReference || offer.status !== "INVITED" || offer.rippleSignupId) return "review";
+    // Ripple can timestamp a payment to seconds while the database keeps checkout milliseconds.
+    const afterSecond = new Date(Math.floor(+row.eventTimestamp / 1000) * 1000 + 1000);
     const candidates = await tx.dealerBillingOffer.count({ where: { status: "INVITED", rippleLinkCode: link.code,
-      contact: { equals: email, mode: "insensitive" }, rippleCheckoutStartedAt: { lte: row.eventTimestamp }, expiresAt: { gt: row.eventTimestamp } } });
+      contact: { equals: email, mode: "insensitive" }, rippleCheckoutStartedAt: { lt: afterSecond }, expiresAt: { gt: row.eventTimestamp } } });
     if (candidates !== 1) return "review";
-    await applyDatedRippleSetup(tx, offer, event, link.firstDay);
+    await applyDatedRippleSetup(tx, offer, event, link);
     const updated = await tx.dealerBillingOffer.findUniqueOrThrow({ where: { id: offer.id } });
     const now = new Date();
     await tx.dealerBillingOffer.update({ where: { id: offer.id }, data: { history: [

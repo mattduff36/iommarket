@@ -76,7 +76,8 @@ export function getDealerTierFromRippleProduct(
 export function getDealerTierFromProviderPlanId(
   planId: string | null | undefined
 ): DealerTier | null {
-  if (getOnboardingRippleLink(planId)) return "PRO";
+  const onboarding = getOnboardingRippleLink(planId);
+  if (onboarding) return onboarding.tier;
   const product =
     getRippleProductByLinkCode(planId) ?? getRippleProductByPackageName(planId);
   return getDealerTierFromRippleProduct(product);

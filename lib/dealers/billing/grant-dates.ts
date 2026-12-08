@@ -25,3 +25,8 @@ export function formatGrantEnd(expiresAt: Date) {
     return "Through " + localBillingDay(new Date(expiresAt.getTime() - 1));
   return "Ends " + formatIsleOfManDateTime(expiresAt);
 }
+
+export function starterGrantSwitchNotice(grantEnd: Date) {
+  return "When payment setup is confirmed, access switches from Dealer Pro to Dealer Starter immediately. The first monthly payment cannot be taken before the current grant ends on " +
+    formatIsleOfManDateTime(grantEnd) + ".";
+}

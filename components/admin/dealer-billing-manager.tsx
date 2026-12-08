@@ -84,7 +84,7 @@ export function DealerBillingManager({
   readOnly?: boolean;
   pilotDealerId?: string;
   children?: ReactNode;
-  progressByDealer: Record<string, { status: string; timeline: ReactNode }>;
+  progressByDealer: Record<string, { status: string; timeline: ReactNode; accountOnlyCompleted?: boolean }>;
   initialDealerId?: string;
   dealers: BillingDealer[];
   settings: BillingSettings;
@@ -164,7 +164,7 @@ export function DealerBillingManager({
           : readOnly
           ? "You can review dealer grants, offers and billing settings. Billing invitations and payment setup are paused pending the Ripple check."
           : liveBilling
-          ? "Invitations go to the dealer. Ripple collects £49.99 monthly from the approved first payment date."
+          ? "Invitations go to the dealer. Review the signup amount, monthly price and first payment date before sending."
           : "Approved staging testers receive their own emails. Other dealer emails go to the admin performing the action. Scheduled reminders and collections are simulated."}
       </p>
       <Tabs
@@ -259,6 +259,7 @@ export function DealerBillingManager({
                         usableEmail(d.offer?.contact ?? "");
                       const progress = progressByDealer[d.id];
                       const expanded = expandedDealerId === d.id;
+                      const prepareBilling = progress?.accountOnlyCompleted && (!d.offer || ["DRAFT", "WITHDRAWN", "CANCELLED"].includes(d.offer.status));
                       return (
                         <Fragment key={d.id}>
                           <TableRow
@@ -338,7 +339,7 @@ export function DealerBillingManager({
                                   setError("");
                                 }}
                               >
-                                Manage
+                                {prepareBilling ? "Prepare billing invitation" : "Manage"}
                               </Button>
                             </TableCell>
                           </TableRow>

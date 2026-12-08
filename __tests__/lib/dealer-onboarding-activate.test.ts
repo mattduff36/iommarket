@@ -5,6 +5,7 @@ import {
   OnboardingClaimError,
 } from "@/lib/dealers/onboarding/activate";
 import { ONBOARDING_PRO_ENDS_AT } from "@/lib/dealers/onboarding/grant-plan";
+import * as billingCampaign from "@/lib/dealers/billing/campaign";
 
 const userUpdate = vi.fn();
 const acceptanceUpsert = vi.fn();
@@ -115,6 +116,27 @@ describe("dealer onboarding activation", () => {
     eventCreate.mockResolvedValue({});
   });
 
+  it("retains an existing grant and tier when a dealer claims an account before paying for Starter", async () => {
+    const now = new Date("2026-10-15T10:00:00Z");
+    const allowed = vi.spyOn(billingCampaign, "billingCampaignAvailable").mockReturnValueOnce(true);
+    try {
+      const client = tx();
+      const claim = { ...invite, campaignTier: "STARTER", campaign: { key: billingCampaign.stagingBillingCampaign } };
+      client.dealerOnboardingInvite.findUnique.mockResolvedValue(claim);
+      const offer = { dealerId: dealer.id, status: "INVITED", expiresAt: invite.expiresAt, fixedEnd: null };
+      const billing = { findUnique: vi.fn().mockResolvedValue(offer) };
+      await commitOnboardingClaim({ ...client, dealerBillingOffer: billing } as never, {
+        inviteId: invite.id, tokenHash: invite.tokenHash, leaseToken: "lease", now,
+        leaseExpiresAt: new Date(+now + 60000), recipientEmailNorm: invite.recipientEmailNorm, actorUserId: dealer.userId,
+      });
+      expect(acceptanceUpsert).toHaveBeenCalledTimes(4);
+      expect(dealerUpdate).not.toHaveBeenCalled();
+      expect(subscriptionCreate).not.toHaveBeenCalled();
+      expect(subscriptionUpdateMany).not.toHaveBeenCalled();
+    } finally {
+      allowed.mockRestore();
+    }
+  });
   it("creates DW's month grant from the frozen identity and does not renew on a completed retry", async () => {
     invite.originalEmail = "dwcars@itrader.im.preview";
     dealer.subscriptions = [];

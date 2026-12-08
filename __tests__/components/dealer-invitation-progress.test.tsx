@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { hasConfirmedBillingSetup } from "@/lib/dealers/billing/repository";
 import { InvitationProgressPanel, loadDealerProgress } from "@/app/(admin)/admin/dealer-onboarding/invitation-progress-panel";
 
 const mocks = vi.hoisted(() => ({ claims: vi.fn(), offers: vi.fn() }));
@@ -40,6 +41,28 @@ describe("admin invitation progress", () => {
     expect(html).toContain("Offer withdrawn");
     expect(html).not.toContain("Invitation sent");
   });
+  it("keeps a completed account without a billing offer actionable", async () => {
+    mocks.claims.mockResolvedValue([claim]);
+    mocks.offers.mockResolvedValue([]);
+    const byDealer = await loadDealerProgress(["dealer"], true, now);
+    expect(byDealer.dealer).toMatchObject({
+      status: "Account ready · billing invitation needed", accountOnlyCompleted: true,
+    });
+  });
+
+  it("excludes confirmed current setups and restores eligibility when billing ends", () => {
+    const offer = { acceptedAt: null, paidCount: 0, rippleSignupId: null };
+    expect(hasConfirmedBillingSetup()).toBe(false);
+    for (const status of ["ARRANGED", "ACTIVE"]) {
+      expect(hasConfirmedBillingSetup({ ...offer, status })).toBe(true);
+    }
+    expect(hasConfirmedBillingSetup({ ...offer, status: "FAILED", acceptedAt: now })).toBe(true);
+    expect(hasConfirmedBillingSetup({ ...offer, status: "FAILED" })).toBe(false);
+    for (const status of ["DRAFT", "INVITED", "CANCELLED", "WITHDRAWN"]) {
+      expect(hasConfirmedBillingSetup({ ...offer, status, acceptedAt: now })).toBe(false);
+    }
+  });
+
   it("shows expiry and earlier failed sends for standalone account invitations", async () => {
     mocks.claims.mockResolvedValue([{ ...claim, status: "SENT", claimedAt: null, completedAt: null,
       expiresAt: new Date("2026-12-04"), events: [{ createdAt: claim.createdAt, toStatus: "SEND_FAILED" }] }]);

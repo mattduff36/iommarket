@@ -4,7 +4,7 @@ import { createRippleReference, parseRippleReference } from "@/lib/payments/ripp
 import { bccSignupOpen, isBccFixedOffer } from "./fixed-onboarding-terms";
 import { dealerCheckoutQuote } from "./checkout";
 import { checkPaid, endOfGrant, lockDealer, OfferError } from "./commands";
-import { isLiveDealerOnboardingEnabled, resolveOnboardingRippleLink } from "./ripple-links";
+import { getOnboardingRippleLink, isLiveDealerOnboardingEnabled, resolveOnboardingRippleLink } from "./ripple-links";
 import { firstChargeDate } from "./schedule";
 import { termsSchema } from "./types";
 
@@ -21,17 +21,25 @@ export async function startDatedCheckout(dealerId: string, userId: string, offer
       throw new DatedCheckoutPending();
     const now = new Date();
     if (isBccFixedOffer(dealer.slug, offer.fixedEnd) && !bccSignupOpen(now)) throw new OfferError("The signup deadline has passed.");
-    if (offer.status !== "INVITED" || offer.expiresAt <= now || !offer.fixedEnd || offer.fixedEnd <= now ||
-        (offer.mode !== "grant" && offer.mode !== "fixed")) throw new OfferError("Ask iTrader to update your invitation.");
+    const storedLink = getOnboardingRippleLink(offer.rippleLinkCode);
+    if (offer.status !== "INVITED" || offer.expiresAt <= now || !storedLink)
+      throw new OfferError("Ask iTrader to update your invitation.");
+    const rolling = storedLink.monthsFromSignup > 0;
+    if (rolling ? offer.mode !== "signup" || offer.fixedEnd !== null :
+      !offer.fixedEnd || offer.fixedEnd <= now || (offer.mode !== "grant" && offer.mode !== "fixed"))
+      throw new OfferError("Ask iTrader to update your invitation.");
     if (offer.claimId && !(await tx.dealerOnboardingInvite.count({where:{id:offer.claimId, userId, dealerId, status:"COMPLETED"}})))
       throw new OfferError("Finish setting up your dealer account first.");
     await checkPaid(tx, dealerId, now);
     const grant = await endOfGrant(tx, dealerId, now);
-    if ((offer.mode === "grant" && grant?.getTime() !== offer.fixedEnd.getTime()) || (grant && grant > offer.fixedEnd))
-      throw new OfferError("Your free access has changed. Request an updated offer.");
     const terms = termsSchema.parse(offer.terms);
-    const quote = dealerCheckoutQuote(terms, offer.mode, offer.fixedEnd, now);
-    const link = resolveOnboardingRippleLink({dealerSlug:dealer.slug, terms, firstDue:firstChargeDate(terms, offer.mode, offer.fixedEnd, now)});
+    const mode = rolling ? "signup" : offer.mode === "grant" ? "grant" : "fixed";
+    const firstDue = firstChargeDate(terms, mode, offer.fixedEnd, now);
+    if ((mode === "grant" && grant?.getTime() !== offer.fixedEnd?.getTime()) ||
+        (grant && grant > (offer.fixedEnd ?? firstDue)))
+      throw new OfferError("Your free access has changed. Request an updated offer.");
+    const quote = dealerCheckoutQuote(terms, mode, offer.fixedEnd, now);
+    const link = resolveOnboardingRippleLink({dealerSlug:dealer.slug, terms, firstDue, mode});
     if (!link || offer.rippleLinkCode !== link.code || quote.confirmation !== confirmation)
       throw new OfferError("Review your current payment schedule before continuing.");
     if (offer.rippleCheckoutStartedAt) {

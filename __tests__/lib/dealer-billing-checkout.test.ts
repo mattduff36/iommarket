@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { dealerCheckoutQuote } from "@/lib/dealers/billing/checkout";
 import { defaults } from "@/lib/dealers/billing/types";
+import { rippleInvitationOffers } from "@/lib/dealers/billing/ripple-offer-catalog";
 
 const now = new Date("2026-12-02T14:00:00Z");
 const standard = defaults.templates.find((t) => t.id === "month")!;
 const half = defaults.templates.find((t) => t.id === "half")!;
 
 describe("dealer checkout terms", () => {
+  it("quotes £1 at signup and clamps the first monthly charge on a delayed package to month end", () => {
+    const terms = rippleInvitationOffers.find(p => p.code === "BB930FFCDBF14D05")!.terms;
+    const quote = dealerCheckoutQuote(terms, "signup", null, new Date("2027-01-31T22:00:00Z"));
+    expect(quote).toMatchObject({ todayPence: 100, firstPence: 2999, firstDay: "28 February 2027", deferred: true });
+  });
   it("charges the introductory rate immediately and quotes the full rate from payment seven", () => {
     expect(dealerCheckoutQuote(half, "signup", null, now)).toMatchObject({
       deferred: false,

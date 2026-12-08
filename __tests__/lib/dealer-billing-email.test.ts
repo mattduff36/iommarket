@@ -7,6 +7,17 @@ const terms = { id: "pro", name: "Standard", tier: "PRO", freeMonths: 0, introMo
 const offer = { dealerName: "H&H Motorcycles", terms, mode: "grant", fixedEnd: end, expiresAt: new Date("2026-12-09T09:00:00Z") };
 
 describe("dealer billing customer mail", () => {
+  it("describes the £1 signup payment and rolling monthly schedule in invitation and reminder emails", () => {
+    const rolling = { ...offer, mode: "signup", fixedEnd: null, terms: {
+      ...terms, id: "BB930FFCDBF14D05", tier: "STARTER", monthlyPence: 2999, freeMonths: 1,
+    } };
+    for (const kind of ["invitation", "signupReminder"] as const) {
+      const { text } = dealerBillingEmail(rolling, kind, now);
+      expect(text).toContain("You pay £1.00 when you complete signup.");
+      expect(text).toContain("£29.99 is due 1 calendar month after you complete signup");
+      expect(text).not.toContain("1p card check");
+    }
+  });
   it("identifies the profile, uses the protected grant schedule and brands both versions", () => {
     const mail = dealerBillingEmail(offer, "invitation", now, "https://itrader.dev/dealer/billing-offer");
     expect(mail.subject).toContain("H&H Motorcycles");
