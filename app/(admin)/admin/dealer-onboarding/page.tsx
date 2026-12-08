@@ -34,6 +34,7 @@ import {
   displayOnboardingStatus,
 } from "@/lib/dealers/onboarding/statuses";
 import { AdminPageHeader } from "@/components/admin/admin-page-header";
+import { InvitationProgressPanel } from "./invitation-progress-panel";
 import { OnboardingManager } from "./onboarding-manager";
 
 export const metadata: Metadata = { title: "Dealer onboarding | Admin" };
@@ -199,6 +200,7 @@ export default async function AdminDealerOnboardingPage({
             : "Send one email that lets a dealer claim an existing account, set a password, and accept the account and dealer documents. The profile and listings stay on the same account."
         }
       />
+      <InvitationProgressPanel billing={Boolean(billing)} live={productionBilling} now={now} />
       {billing ? (
         <DealerBillingManager
           liveBilling={productionBilling}

@@ -28,7 +28,7 @@ it("retains normal handling of a known rejection and a subsequent success", asyn
   const button = screen.getByRole("button", { name: "Review my continuation offer" });
   fireEvent.click(button);
   expect(await screen.findByRole("alert")).toHaveTextContent("A dealer account is required.");
-  expect(button).toBeEnabled();
+  await waitFor(() => expect(button).toBeEnabled());
   fireEvent.click(button);
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
   expect(action).toHaveBeenCalledTimes(2);
