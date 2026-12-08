@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { InvitationProgressPanel } from "@/app/(admin)/admin/dealer-onboarding/invitation-progress-panel";
+import { InvitationProgressPanel, loadDealerProgress } from "@/app/(admin)/admin/dealer-onboarding/invitation-progress-panel";
 
 const mocks = vi.hoisted(() => ({ claims: vi.fn(), offers: vi.fn() }));
 vi.mock("@/lib/db", () => ({ db: {
@@ -9,12 +9,12 @@ vi.mock("@/lib/db", () => ({ db: {
 
 const now = new Date("2026-12-08T11:00:00Z");
 const claim = {
-  id: "claim", dealer: { name: "Example Motors" }, recipientEmailNorm: "owner@example.com",
+  id: "claim", dealerId: "dealer", dealer: { name: "Example Motors" }, recipientEmailNorm: "owner@example.com",
   status: "COMPLETED", createdAt: new Date("2026-12-01"), expiresAt: new Date("2026-12-31"),
   claimedAt: new Date("2026-12-02"), completedAt: new Date("2026-12-03"), events: [],
 };
 const offer = {
-  id: "offer", dealer: claim.dealer, contact: "billing@example.com", claimId: "claim", status: "INVITED",
+  id: "offer", dealerId: "dealer", dealer: claim.dealer, contact: "billing@example.com", claimId: "claim", status: "INVITED",
   createdAt: claim.createdAt, expiresAt: claim.expiresAt, history: [],
   rippleCheckoutStartedAt: new Date("2026-12-05"),
 };
@@ -26,8 +26,14 @@ describe("admin invitation progress", () => {
       status: "WITHDRAWN", rippleCheckoutStartedAt: null,
       history: [{ at: claim.createdAt.toISOString(), message: "Invitation prepared for billing@example.com." }],
     }, { ...offer, id: "draft", status: "DRAFT", claimId: null }]);
-    const html = renderToStaticMarkup(await InvitationProgressPanel({ billing: true, live: true, now }));
-    expect(html.match(/<details/g)).toHaveLength(2);
+    const byDealer = await loadDealerProgress(["dealer"], true, now);
+    expect(Object.keys(byDealer)).toEqual(["dealer"]);
+    expect(byDealer.dealer.status).toBe("Awaiting Ripple confirmation");
+    const scoped = expect.objectContaining({ where: expect.objectContaining({ dealerId: { in: ["dealer"] } }) });
+    expect(mocks.claims).toHaveBeenCalledWith(scoped);
+    expect(mocks.offers).toHaveBeenCalledWith(scoped);
+    const html = renderToStaticMarkup(byDealer.dealer.timeline);
+    expect(html.match(/<article/g)).toHaveLength(2);
     expect(html).toContain("Awaiting Ripple confirmation");
     expect(html).toContain("Account setup complete");
     expect(html).toContain("owner@example.com");

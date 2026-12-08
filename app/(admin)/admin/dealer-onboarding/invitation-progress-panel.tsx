@@ -5,20 +5,29 @@ import { liveBillingCampaign, stagingBillingCampaign } from "@/lib/dealers/billi
 import { formatIsleOfManDateTime as dateLabel } from "@/lib/dealers/onboarding/campaign-window";
 import { invitationProgress } from "@/lib/dealers/onboarding/invitation-progress";
 
-export async function InvitationProgressPanel({ billing, live, now }: { billing: boolean; live: boolean; now: Date }) {
+interface ProgressQuery {
+  billing: boolean;
+  live: boolean;
+  now: Date;
+  dealerIds?: string[];
+}
+
+async function loadProgress({ billing, live, now, dealerIds }: ProgressQuery) {
   const dealer = excludePreviewPackDealersWhere();
+  if (dealerIds?.length === 0) return [];
+  const scope = dealerIds ? { dealerId: { in: dealerIds } } : {};
   const identity = { select: { name: true } } as const;
   const excludedCampaigns = billing ? [live ? stagingBillingCampaign : liveBillingCampaign] : [liveBillingCampaign, stagingBillingCampaign];
   const [claims, offers] = await Promise.all([
     db.dealerOnboardingInvite.findMany({
-      where: { dealer, campaign: { key: { notIn: excludedCampaigns } } },
-      select: { id: true, dealer: identity, recipientEmailNorm: true, status: true, expiresAt: true,
+      where: { ...scope, dealer, campaign: { key: { notIn: excludedCampaigns } } },
+      select: { id: true, dealerId: true, dealer: identity, recipientEmailNorm: true, status: true, expiresAt: true,
         sentAt: true, createdAt: true, claimedAt: true, finalizingAt: true, completedAt: true, revokedAt: true, lastError: true,
         events: { select: { createdAt: true, toStatus: true } } },
     }),
     billing ? db.dealerBillingOffer.findMany({
-      where: { dealer, rippleLinkCode: live ? { not: null } : null },
-      select: { id: true, dealer: identity, claimId: true, contact: true, status: true, history: true,
+      where: { ...scope, dealer, rippleLinkCode: live ? { not: null } : null },
+      select: { id: true, dealerId: true, dealer: identity, claimId: true, contact: true, status: true, history: true,
         createdAt: true, expiresAt: true, rippleCheckoutStartedAt: true, acceptedAt: true, nextDue: true },
     }) : [],
   ]);
@@ -26,7 +35,7 @@ export async function InvitationProgressPanel({ billing, live, now }: { billing:
   function row(claim: typeof claims[number] | undefined, offer: typeof offers[number] | undefined) {
     const item = (offer ?? claim)!;
     return {
-      id: item.id, name: item.dealer.name, recipient: claim?.recipientEmailNorm ?? offer?.contact,
+      id: item.id, dealerId: item.dealerId, name: item.dealer.name, recipient: claim?.recipientEmailNorm ?? offer?.contact,
       expiresAt: item.expiresAt, nextDue: offer?.nextDue, error: claim?.lastError,
       ...invitationProgress(claim, offer, now),
     };
@@ -39,7 +48,54 @@ export async function InvitationProgressPanel({ billing, live, now }: { billing:
     return [row(claim, offer)];
   });
   rows.push(...Array.from(claimsById.values(), claim => row(claim, undefined)));
-  rows.sort((a, b) => b.events[0].at.getTime() - a.events[0].at.getTime());
+  return rows.sort((a, b) => b.events[0].at.getTime() - a.events[0].at.getTime());
+}
+
+type ProgressRow = Awaited<ReturnType<typeof loadProgress>>[number];
+
+function InvitationTimeline({ item }: { item: ProgressRow }) {
+  return (
+    <div className="mt-2 space-y-1 text-sm">
+      <p>Invitation recipient · {item.recipient}</p>
+      <p>Invitation expiry · {dateLabel(item.expiresAt)}</p>
+      {item.nextDue && <p>Next payment due · {dateLabel(item.nextDue)}</p>}
+      {item.error && <p className="text-text-error">{item.error}</p>}
+      <ol className="mt-3 space-y-1 border-l border-border pl-3">
+        {item.events.map((event, index) => (
+          <li key={index}><time dateTime={event.at.toISOString()}>{dateLabel(event.at)}</time> · {event.label}</li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+export async function loadDealerProgress(dealerIds: string[], live: boolean, now: Date) {
+  const grouped = new Map<string, ProgressRow[]>();
+  for (const row of await loadProgress({ billing: true, live, now, dealerIds })) {
+    const items = grouped.get(row.dealerId);
+    if (items) items.push(row);
+    else grouped.set(row.dealerId, [row]);
+  }
+  return Object.fromEntries(Array.from(grouped, ([id, items]) => [
+    id,
+    {
+      status: items[0].status,
+      timeline: (
+        <div className="space-y-4">
+          {items.map(item => (
+            <article key={item.id} className="border-l-2 border-border pl-4">
+              <h4 className="font-semibold">{item.status}</h4>
+              <InvitationTimeline item={item} />
+            </article>
+          ))}
+        </div>
+      ),
+    },
+  ] as const));
+}
+
+export async function InvitationProgressPanel(query: ProgressQuery) {
+  const rows = await loadProgress(query);
   return (
     <section aria-labelledby="invite-progress" className="my-6 rounded-lg border border-border p-4">
       <h2 id="invite-progress" className="text-lg font-semibold">Invitation progress</h2>
@@ -51,15 +107,7 @@ export async function InvitationProgressPanel({ billing, live, now }: { billing:
             <strong>{item.name}</strong> · {item.status}
             <span className="ml-2 text-text-secondary">{dateLabel(item.events[0].at)}</span>
           </summary>
-          <div className="mt-2 space-y-1 pl-4 text-sm">
-            <p>Invitation recipient · {item.recipient}</p>
-            <p>Invitation expiry · {dateLabel(item.expiresAt)}</p>
-            {item.nextDue && <p>Next payment due · {dateLabel(item.nextDue)}</p>}
-            {item.error && <p className="text-text-error">{item.error}</p>}
-            <ol className="mt-3 space-y-1">
-              {item.events.map((event, index) => <li key={index}><time dateTime={event.at.toISOString()}>{dateLabel(event.at)}</time> · {event.label}</li>)}
-            </ol>
-          </div>
+          <InvitationTimeline item={item} />
         </details>
       ))}
     </section>
