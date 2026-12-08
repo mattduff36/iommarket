@@ -5,6 +5,7 @@ import { recordAcceptance } from "../lib/policy/acceptance";
 import { isStagingOnlyFeatureEnabled } from "../lib/deployment/environment";
 import { datedRipplePackages } from "../lib/dealers/billing/ripple-offer-catalog";
 import { grantLastDay } from "../lib/dealers/billing/grant-dates";
+import { localBillingDay } from "../lib/dealers/billing/schedule";
 import { rippleDayStart } from "../lib/payments/dated-onboarding-calendar";
 import { defaults, settingsSchema } from "../lib/dealers/billing/types";
 import { isDisposableE2EEmail } from "../lib/ops/safety";
@@ -79,7 +80,8 @@ for (const kind of ["continuation", "prepared", "half", "month"] as const) {
     // A hosted preview only allows approved test identities. These fixtures use distinct generated identities.
     assertLocalStaging(baseURL);
     const dated = datedRipplePackages.find(product =>
-      !product.dealerSlug && rippleDayStart(product.firstDay).getTime() > Date.now() + 7 * 86_400_000,
+      product.tier === "PRO" && !product.dealerSlug &&
+      rippleDayStart(product.firstDay).getTime() > Date.now() + 7 * 86_400_000,
     );
     const legacy = kind === "half" || kind === "month";
     test.skip(!legacy && !dated, "A future general Ripple package is required for the invitation journey.");
@@ -212,10 +214,13 @@ for (const kind of ["continuation", "prepared", "half", "month"] as const) {
       } else {
         await selectDealer();
         if (kind === "prepared") await setContact(actor.email);
-        await selected.getByLabel("Offers", { exact: true }).selectOption(dated!.code);
+        await selected.getByRole("radio", { name: /^Dealer Pro/ }).check();
+        await selected.getByRole("radio", { name: "Set date", exact: true }).check();
+        const collectionDay = localBillingDay(rippleDayStart(dated!.firstDay));
+        await selected.getByRole("radio", { name: collectionDay, exact: true }).check();
         await selected.getByRole("button", { name: "Review invitation" }).click();
         const preview = selected.getByRole("region", { name: "Invitation preview" });
-        await expect(preview).toContainText("First monthly payment");
+        await expect(preview).toContainText(`First monthly payment on ${collectionDay}`);
         await expect(preview).toContainText("£49.99");
         await preview.getByRole("button", { name: "Send invitation" }).click();
       }
