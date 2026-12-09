@@ -2,6 +2,7 @@
 
 import { Input } from "@/components/ui/input";
 import type { OfferTerms } from "@/lib/dealers/billing/types";
+import { rollingPackage } from "@/lib/dealers/billing/ripple-package-register";
 
 export const panel =
   "space-y-4 rounded-lg border border-border bg-surface p-4 shadow-low sm:p-5";
@@ -23,6 +24,8 @@ export const dateLabel = (iso: string | null) =>
   iso ? date.format(new Date(iso)) : "—";
 
 export function termsText(t: OfferTerms) {
+  const setup = rollingPackage(t.id);
+  if (setup) return `${pounds(setup.setupPence)} at signup, then ${pounds(t.monthlyPence)} monthly after ${t.freeMonths} calendar ${t.freeMonths === 1 ? "month" : "months"}.`;
   const free = t.freeMonths
     ? `${t.freeMonths} calendar month${t.freeMonths === 1 ? "" : "s"} free. `
     : "";

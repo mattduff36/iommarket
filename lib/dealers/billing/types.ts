@@ -50,6 +50,7 @@ export interface BillingOffer {
   history: { at: string; message: string }[];
 }
 export interface BillingDealer {
+  slug?: string;
   agreedOffer?: { firstDay: string; contact: string };
   tier: "STARTER" | "PRO";
   id: string;
@@ -59,6 +60,7 @@ export interface BillingDealer {
   preview: boolean;
   paused: boolean;
   grantEnd: string | null;
+  grantDateEditable?: boolean;
   offer: BillingOffer | null;
 }
 const pro = {

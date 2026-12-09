@@ -17,11 +17,13 @@ export function DealerCardCheckout({
   dealer,
   terms,
   quote,
+  switchNotice,
 }: {
   id: string;
   dealer: string;
   terms: OfferTerms;
   quote: DealerCheckoutQuote;
+  switchNotice?: string;
 }) {
   const [card, setCard] = useState("");
   const [error, submit, busy] = useActionState(async (previous: string, data: FormData) => {
@@ -43,7 +45,7 @@ export function DealerCardCheckout({
               <strong>{dealer}</strong>
               <small>
                 Dealer {terms.tier === "PRO" ? "Pro" : "Starter"} ·{" "}
-                {quote.deferred ? "Card verification" : "First payment"}
+                {quote.deferred ? (quote.signupPayment ? "Signup payment" : "Card verification") : "First payment"}
               </small>
             </div>
             <div className="flowpay-amount">
@@ -65,12 +67,13 @@ export function DealerCardCheckout({
             />
             <p className="mb-4">
               {quote.deferred
-                ? `A £0.01 card check verifies your card today. Your first membership payment is ${formatPence(quote.firstPence)} on ${quote.firstDay}.`
+                ? `${quote.signupPayment ? "You pay £1.00 at signup." : "A £0.01 card check verifies your card today."} Your first monthly payment is ${formatPence(quote.firstPence)} on ${quote.firstDay}.`
                 : `Your first monthly payment is ${formatPence(quote.firstPence)} today.`}{" "}
               {terms.introMonths
                 ? `Your first ${terms.introMonths} payments are ${formatPence(terms.introPence)} each, then ${formatPence(terms.monthlyPence)} monthly from ${quote.regularDay}.`
                 : `Membership renews at ${formatPence(terms.monthlyPence)} monthly.`}
             </p>
+            {switchNotice && <p className="mb-4">{switchNotice}</p>}
             {quote.cancellationNotice && <p className="mb-4">{quote.cancellationNotice}</p>}
             <fieldset className="flowpay-saved" disabled={busy}>
               <legend>Select a test card</legend>
@@ -116,7 +119,7 @@ export function DealerCardCheckout({
               {busy
                 ? "Processing…"
                 : quote.deferred
-                  ? "Confirm £0.01 card check"
+                  ? quote.signupPayment ? "Pay £1.00 and subscribe" : "Confirm £0.01 card check"
                   : `Pay ${formatPence(quote.todayPence)} and subscribe`}
             </button>
             <Link

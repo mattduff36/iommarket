@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getOnboardingRippleLink, isLiveDealerOnboardingEnabled, resolveOnboardingRippleLink } from "@/lib/dealers/billing/ripple-links";
 import { defaults } from "@/lib/dealers/billing/types";
+import { rippleInvitationOffers } from "@/lib/dealers/billing/ripple-offer-catalog";
 import { PRODUCTION_PROJECT_REF as ref } from "@/scripts/wipe-preview-marketplace/target";
 
 const target = { NODE_ENV:"production", VERCEL_ENV:"production", NEXT_PUBLIC_APP_URL:"https://itrader.im",
@@ -8,6 +9,25 @@ const target = { NODE_ENV:"production", VERCEL_ENV:"production", NEXT_PUBLIC_APP
   RIPPLE_LIVE_CHECKOUT_ENABLED:"1", RIPPLE_DEALER_ONBOARDING_ENABLED:"1" };
 const terms = defaults.templates[0];
 describe("Dated dealer checkout configuration", () => {
+  it("binds each Starter and Pro package to its own price, payment schedule and tier", () => {
+    expect(rippleInvitationOffers).toHaveLength(19);
+    expect(new Set(rippleInvitationOffers.map(offer => offer.code)).size).toBe(19);
+    for (const tier of ["STARTER", "PRO"] as const) {
+      const packages = rippleInvitationOffers.filter(o => o.terms.tier === tier);
+      const rolling = packages.filter(o => o.monthsFromSignup);
+      expect(rolling.map(o => o.monthsFromSignup)).toEqual([1, 2, 3, 6, 12]);
+      for (const offer of packages.filter(o => o.firstDay || o.monthsFromSignup)) {
+        const mode = offer.firstDay ? "fixed" : "signup";
+        const firstDue = new Date(offer.firstDay || "2027-01-02");
+        const input = { mode, firstDue, terms: offer.terms, dealerSlug: offer.dealerSlug || "any" };
+        expect(resolveOnboardingRippleLink(input)).toMatchObject({
+          code: offer.code, tier, setupPence: offer.firstDay ? 1 : 100, monthlyPence: tier === "PRO" ? 4999 : 2999,
+        });
+        if (offer.monthsFromSignup) expect(resolveOnboardingRippleLink({ ...input, mode: "fixed" })).toBeNull();
+      }
+      expect(packages.filter(o => o.firstDay && !o.dealerSlug).map(o => o.firstDay)).toEqual(["2027-01-02", "2027-03-03"]);
+    }
+  });
   it("requires a verified production target and both switches", () => {
     expect(isLiveDealerOnboardingEnabled(target)).toBe(true);
     for (const override of [{VERCEL_ENV:"preview"}, {ITRADER_DEPLOYMENT_ROLE:"staging"}, {DATABASE_URL:"postgres://localhost/postgres"},

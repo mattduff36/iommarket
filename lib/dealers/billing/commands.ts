@@ -4,6 +4,10 @@ import {
   resolveOnboardingRippleLink,
 } from "./ripple-links";
 import { bccFixedOffer, bccSignupOpen, isBccFixedOffer } from "./fixed-onboarding-terms";
+import { offerAvailability, rippleInvitationOffers } from "./ripple-offer-catalog";
+import { rippleDayStart } from "@/lib/payments/dated-onboarding-calendar";
+import { rollingPackage } from "./ripple-package-register";
+import { effectiveBillingContact } from "./contact";
 import { liveBillingCampaign, stagingBillingCampaign } from "./campaign";
 import { Prisma, type DealerBillingOffer } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -120,8 +124,11 @@ export async function issueOffer(data: FormData, adminId: string) {
   const live = isLiveDealerOnboardingEnabled(process.env, String(data.get("dealerId")));
   const dealerId = String(data.get("dealerId")),
     now = new Date();
-  const terms = termsSchema.parse(JSON.parse(String(data.get("terms"))));
-  const mode = z.enum(["signup", "fixed", "grant"]).parse(data.get("mode"));
+  const selected = rippleInvitationOffers.find(offer => offer.code === data.get("packageCode"));
+  if (data.has("packageCode") && !selected?.firstDay && !selected?.monthsFromSignup)
+    reject("Choose a Ripple onboarding subscription for this invitation.");
+  const terms = selected?.terms ?? termsSchema.parse(JSON.parse(String(data.get("terms"))));
+  const requestedMode = selected ? (selected.monthsFromSignup ? "signup" : "fixed") : z.enum(["signup", "fixed", "grant"]).parse(data.get("mode"));
   const contact = z
     .string()
     .trim()
@@ -151,6 +158,30 @@ export async function issueOffer(data: FormData, adminId: string) {
       where: { dealerId },
       orderBy: { createdAt: "desc" },
     });
+    const grant = await endOfGrant(tx, dealerId, now);
+    const selectedFirst = selected?.firstDay ? rippleDayStart(selected.firstDay) : null;
+    let mode = requestedMode;
+    if (selected) {
+      if ((grant?.toISOString() ?? "") !== data.get("expectedGrantEnd"))
+        reject("The free grant changed. Refresh the dealer and review the offer again.");
+      const fixedAccount = dealer.slug === bccFixedOffer.dealerSlug && dealer.user.email.endsWith(".preview");
+      if ((old?.id ?? "") !== String(data.get("expectedOfferId") ?? ""))
+        reject("The dealer’s offer changed. Refresh the dealer and review the invitation again.");
+      const [billing, correspondence] = await Promise.all([
+        tx.dealerBillingContact.findUnique({ where: { dealerId }, select: { email: true } }),
+        tx.dealerCorrespondenceSettings.findUnique({ where: { dealerId }, select: { verifiedEmail: true } }),
+      ]);
+      const currentContact = effectiveBillingContact({
+        accountEmail: dealer.user.email, billingEmail: billing?.email, offerContact: old?.contact,
+        correspondenceEmail: correspondence?.verifiedEmail, agreedContact: fixedAccount ? bccFixedOffer.contact : null,
+      });
+      if (!currentContact || currentContact !== contact)
+        reject("The billing email changed. Refresh the dealer and review the invitation again.");
+      const unavailable = offerAvailability(selected, dealer.slug, grant, fixedAccount, now);
+      if (unavailable) reject(unavailable);
+      if (grant && selectedFirst && selected.dealerSlug !== bccFixedOffer.dealerSlug &&
+          +firstChargeDate(terms, "grant", grant, now) === +selectedFirst) mode = "grant";
+    }
     if (draft && old && (old.status !== "DRAFT" || old.claimId || old.rippleMerchantReference || old.rippleCheckoutStartedAt || old.rippleSignupId))
       reject("Only an unsent draft can be updated.");
     if (old?.status === "INVITED" && Boolean(old.rippleLinkCode) !== live)
@@ -179,12 +210,11 @@ export async function issueOffer(data: FormData, adminId: string) {
         },
       });
     }
-    const grant = await endOfGrant(tx, dealerId, now);
     const end =
       mode === "grant"
         ? grant
         : mode === "fixed"
-          ? z.coerce.date().parse(data.get("fixedEnd"))
+          ? selectedFirst ?? z.coerce.date().parse(data.get("fixedEnd"))
           : null;
     const first = firstChargeDate(terms, mode, end, now);
     const agreed = dealer.slug === bccFixedOffer.dealerSlug &&
@@ -192,13 +222,16 @@ export async function issueOffer(data: FormData, adminId: string) {
         (old && ["INVITED", "DRAFT"].includes(old.status) && isBccFixedOffer(dealer.slug, old.fixedEnd)));
     if (draft && !agreed) reject("This dealer has no agreed fixed draft.");
     const liveLink =
-      (live || agreed) && mode !== "signup"
+      (live || agreed || selected) && (mode !== "signup" || selected?.monthsFromSignup)
         ? resolveOnboardingRippleLink({
             dealerSlug: dealer.slug,
             terms,
             firstDue: first,
+            mode,
           })
         : null;
+    if (selected && liveLink?.code !== selected.code)
+      reject("Choose the registered Ripple payment link for this dealer and first payment date.");
     if (agreed && (!bccSignupOpen(now) || mode !== "fixed" ||
         !isBccFixedOffer(dealer.slug, end) ||
         contact !== bccFixedOffer.contact || ownerContact !== contact))
@@ -361,6 +394,19 @@ export async function arrange(tx: Tx, o: DealerBillingOffer, now: Date) {
   });
   if (due <= now) {
     await collect(tx, arranged, true, now);
+    return;
+  }
+  const rolling = rollingPackage(terms.id);
+  if (rolling) {
+    const subscriptionId = "billing-payment-" + o.id;
+    await tx.subscription.create({ data: {
+      id: subscriptionId, dealerId: o.dealerId, paymentProvider: "DEV", source: "PAYMENT",
+      status: "ACTIVE", providerPlanId: rolling.code, currentPeriodEnd: due,
+    } });
+    await tx.subscriptionCharge.create({ data: {
+      subscriptionId, paymentReference: "sim-setup-" + o.id, amount: rolling.setupPence,
+      currency: "gbp", eventTimestamp: now,
+    } });
     return;
   }
   await tx.subscription.create({

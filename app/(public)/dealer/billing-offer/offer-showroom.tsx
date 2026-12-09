@@ -23,6 +23,7 @@ export async function OfferShowroom({
   avatar,
   terms,
   quote,
+  switchNotice,
   fixedEnd,
   expires,
 }: {
@@ -34,6 +35,7 @@ export async function OfferShowroom({
   avatar: string | null;
   terms: OfferTerms;
   quote: DealerCheckoutQuote;
+  switchNotice?: string;
   fixedEnd: Date | null;
   expires: Date;
 }) {
@@ -131,6 +133,8 @@ export async function OfferShowroom({
             <p className="mt-1 text-sm text-text-secondary">
               {fixedEnd
                 ? `Free access ends ${formatIsleOfManDateTime(fixedEnd)}.`
+                : quote.signupPayment
+                  ? `You pay £1.00 at signup. Monthly payments start ${terms.freeMonths} calendar ${terms.freeMonths === 1 ? "month" : "months"} after signup.`
                 : terms.freeMonths
                   ? `Your ${terms.freeMonths === 1 ? "first calendar month is" : "first " + terms.freeMonths + " calendar months are"} free from completed signup.`
                   : "Your membership starts when you complete checkout."}
@@ -139,7 +143,7 @@ export async function OfferShowroom({
           <dl className="grid grid-cols-2 gap-2">
             <div className="rounded-md border border-border bg-surface-subtle p-3">
               <dt className="text-xs text-text-secondary">
-                {quote.deferred ? "Card check today" : "First payment today"}
+                {quote.deferred ? (quote.signupPayment ? "Signup payment today" : "Card check today") : "First payment today"}
               </dt>
               <dd className="mt-1 text-2xl font-bold tabular-nums">
                 {formatPence(quote.todayPence)}
@@ -148,7 +152,7 @@ export async function OfferShowroom({
             <div className="rounded-md border border-border bg-surface-subtle p-3">
               <dt className="text-xs text-text-secondary">
                 {quote.deferred
-                  ? `From ${quote.firstDay}`
+                  ? `${quote.signupPayment ? "If you sign up today, from" : "From"} ${quote.firstDay}`
                   : terms.introMonths
                     ? `From ${quote.regularDay}`
                     : "Ongoing rate"}
@@ -168,6 +172,7 @@ export async function OfferShowroom({
               {formatPence(terms.monthlyPence)} monthly from {quote.regularDay}.
             </p>
           )}
+          {switchNotice && <p className="text-sm">{switchNotice}</p>}
           <ContinueToPayment offerId={offerId} live={live} started={started} confirmation={quote.confirmation} />
           <p className="text-xs text-text-secondary">
             {quote.cancellationNotice && quote.cancellationNotice + " "}

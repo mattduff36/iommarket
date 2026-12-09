@@ -5,6 +5,7 @@ import Link from "@/components/navigation/link";
 import { db } from "@/lib/db";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { formatPence } from "@/lib/dealers/billing/checkout";
+import { rollingPackage } from "@/lib/dealers/billing/ripple-package-register";
 import { Button } from "@/components/ui/button";
 import { readOnboardingClaimCookie } from "@/lib/dealers/onboarding/claim-cookie";
 import { ONBOARDING_PRO_END_LABEL } from "@/lib/dealers/onboarding/grant-plan";
@@ -41,7 +42,10 @@ export default async function DealerOnboardingAcceptPage() {
   const billing = isBillingCampaign(invite.campaign?.key) ? await db.dealerBillingOffer.findUnique({where:{claimId:invite.id}}) : null;
   if (isBillingCampaign(invite.campaign?.key) && !billing) return <OnboardingMessage title="This invitation is unavailable" body="Contact iTrader for help with your offer." />;
   const offer = billing ? offerView(billing) : null;
-  const membershipPrice = offer && (offer.terms.introMonths
+  const rolling = offer && rollingPackage(offer.terms.id);
+  const membershipPrice = offer && (rolling
+    ? `You pay ${formatPence(rolling.setupPence)} at signup. Monthly payments of ${formatPence(rolling.monthlyPence)} start ${rolling.monthsFromSignup} calendar ${rolling.monthsFromSignup === 1 ? "month" : "months"} after signup.`
+    : offer.terms.introMonths
     ? `Your first ${offer.terms.introMonths} payments are ${formatPence(offer.terms.introPence)} each, then ${formatPence(offer.terms.monthlyPence)} monthly.`
     : `Membership costs ${formatPence(offer.terms.monthlyPence)} monthly.`);
   if (invite.status === "COMPLETED") {

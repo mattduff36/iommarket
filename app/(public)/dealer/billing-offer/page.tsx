@@ -19,6 +19,8 @@ import {
 import { formatIsleOfManDateTime as date } from "@/lib/dealers/onboarding/campaign-window";
 import { continuationGrant } from "@/lib/dealers/billing/self-service";
 import { BillingButtons } from "./billing-buttons";
+import { rollingPackage } from "@/lib/dealers/billing/ripple-package-register";
+import { starterGrantSwitchNotice } from "@/lib/dealers/billing/grant-dates";
 import { DealerCardCheckout } from "./dealer-card-checkout";
 export const dynamic = "force-dynamic";
 const labels: Record<string, string> = {
@@ -75,7 +77,7 @@ export default async function BillingOfferPage({
       : null;
   const params = await searchParams;
   const checkout = !live && params.checkout === "1";
-  if (live && quote && (view.mode === "signup" || resolveOnboardingRippleLink({dealerSlug:dealer.slug, terms, firstDue:firstChargeDate(terms, view.mode, o.fixedEnd, now)})?.code !== o.rippleLinkCode))
+  if (live && quote && resolveOnboardingRippleLink({dealerSlug:dealer.slug, terms, mode:view.mode, firstDue:firstChargeDate(terms, view.mode, o.fixedEnd, now)})?.code !== o.rippleLinkCode)
     return <main className={panel}>Please contact iTrader for an updated payment invitation.</main>;
   if (
     (checkout || params.resume === o.id) &&
@@ -89,6 +91,8 @@ export default async function BillingOfferPage({
       <ContinueToPayment offerId={o.id} pendingOnly />
     </main></ActiveOfferNavigation>;
   }
+  const proGrant = quote && dealer.tier === "PRO" && terms.tier === "STARTER" ? await continuationGrant(dealer.id) : null;
+  const switchNotice = proGrant?.grantEndsAt ? starterGrantSwitchNotice(proGrant.grantEndsAt) : undefined;
   if (quote && checkout) {
     return (
       <ActiveOfferNavigation>
@@ -97,6 +101,7 @@ export default async function BillingOfferPage({
           dealer={dealer.name}
           terms={terms}
           quote={quote}
+          switchNotice={switchNotice}
         />
       </ActiveOfferNavigation>
     );
@@ -113,6 +118,7 @@ export default async function BillingOfferPage({
           terms={terms}
           quote={quote}
           fixedEnd={o.fixedEnd}
+          switchNotice={switchNotice}
           expires={o.expiresAt}
         />
       </ActiveOfferNavigation>
@@ -147,6 +153,8 @@ export default async function BillingOfferPage({
         <>
           {o.fixedEnd ? (
             <p>Free access ends {date(o.fixedEnd)}.</p>
+          ) : rollingPackage(terms.id) ? (
+            <p>£1.00 at signup. Monthly payments start {terms.freeMonths} calendar {terms.freeMonths === 1 ? "month" : "months"} after signup.</p>
           ) : (
             terms.freeMonths > 0 && (
               <p>
@@ -190,7 +198,7 @@ export default async function BillingOfferPage({
         <p>Ask iTrader to send an updated invitation.</p>
       ) : (
         !invited && (live ? (["ACTIVE","ARRANGED","FAILED"].includes(o.status) &&
-          <a href="mailto:hello@itrader.im?subject=Dealer%20Pro%20cancellation%20request" className="underline">Request cancellation</a>) : <BillingButtons offer={view} />)
+          <a href="mailto:hello@itrader.im?subject=Dealer%20subscription%20cancellation%20request" className="underline">Request cancellation</a>) : <BillingButtons offer={view} />)
       )}
       {o.status === "CANCELLED" && (
         <p>Your future membership payments have been cancelled.</p>

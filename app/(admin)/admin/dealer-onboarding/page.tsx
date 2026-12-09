@@ -4,7 +4,6 @@ import { Badge } from "@/components/ui/badge";
 import {
   isProductionDealerBillingTarget,
   isLiveDealerOnboardingEnabled,
-  onboardingRippleFirstDays,
 } from "@/lib/dealers/billing/ripple-links";
 import {
   liveBillingCampaign,
@@ -34,6 +33,7 @@ import {
   displayOnboardingStatus,
 } from "@/lib/dealers/onboarding/statuses";
 import { AdminPageHeader } from "@/components/admin/admin-page-header";
+import { InvitationProgressPanel, loadDealerProgress } from "./invitation-progress-panel";
 import { OnboardingManager } from "./onboarding-manager";
 
 export const metadata: Metadata = { title: "Dealer onboarding | Admin" };
@@ -184,6 +184,10 @@ export default async function AdminDealerOnboardingPage({
       })}
     />
   );
+  const eligibleDealers = billing?.[0].filter(dealer => !dealer.paid && !dealer.paused) ?? [];
+  const progressByDealer = billing
+    ? await loadDealerProgress(eligibleDealers.map(dealer => dealer.id), productionBilling, now)
+    : {};
   return (
     <>
       <AdminPageHeader
@@ -204,15 +208,18 @@ export default async function AdminDealerOnboardingPage({
           liveBilling={productionBilling}
           readOnly={productionBilling && !liveBilling}
           pilotDealerId={isLiveDealerOnboardingEnabled(process.env, process.env.RIPPLE_DEALER_ONBOARDING_PILOT_ID) ? process.env.RIPPLE_DEALER_ONBOARDING_PILOT_ID : undefined}
-          firstDays={productionBilling ? onboardingRippleFirstDays : []}
-          dealers={billing[0]}
+          progressByDealer={progressByDealer}
+          dealers={eligibleDealers}
           settings={billing[1]}
           initialDealerId={params.dealer}
         >
           {accountInvitations}
         </DealerBillingManager>
       ) : (
-        accountInvitations
+        <>
+          <InvitationProgressPanel billing={false} live={false} now={now} />
+          {accountInvitations}
+        </>
       )}
     </>
   );

@@ -7,6 +7,7 @@ import { bccFixedOffer, bccSignupOpen } from "@/lib/dealers/billing/fixed-onboar
 import { history } from "@/lib/dealers/billing/repository";
 import { termsSchema } from "@/lib/dealers/billing/types";
 import { firstChargeDate } from "@/lib/dealers/billing/schedule";
+import { formatPence } from "@/lib/dealers/billing/checkout";
 import { db } from "@/lib/db";
 import type { NormalizedProviderWebhookEvent as Event } from "./provider-types";
 import { parseRippleReference } from "./ripple-reference";
@@ -15,21 +16,23 @@ import { lockProviderPayment, recordCharge } from "./webhook-subscriptions";
 import { datedChargeEnd, rippleDayStart } from "./dated-onboarding-calendar";
 
 type Tx = Prisma.TransactionClient;
+type OnboardingLink = NonNullable<ReturnType<typeof getOnboardingRippleLink>>;
 
-function verifySetup(o: DealerBillingOffer, e: Event, expectedDay: string) {
+function verifySetup(o: DealerBillingOffer, e: Event, link: OnboardingLink) {
   const terms = termsSchema.parse(o.terms);
+  const rolling = link.monthsFromSignup > 0;
   if (
     e.type !== "payment.received" ||
     e.recurring !== true ||
-    e.amount !== 1 ||
-    e.subscriptionAmount !== 4999 ||
-    terms.monthlyPence !== 4999 ||
-    terms.tier !== "PRO" ||
+    e.amount !== link.setupPence ||
+    e.subscriptionAmount !== link.monthlyPence ||
+    terms.monthlyPence !== link.monthlyPence ||
+    terms.tier !== link.tier ||
     terms.introMonths ||
-    terms.freeMonths ||
-    !["grant", "fixed"].includes(o.mode) ||
+    terms.freeMonths !== link.monthsFromSignup ||
+    (rolling ? (o.mode !== "signup" || terms.id !== link.code || o.fixedEnd !== null) :
+      (!["grant", "fixed"].includes(o.mode) || !o.fixedEnd || !link.firstDay)) ||
     !o.rippleCheckoutStartedAt ||
-    !o.fixedEnd ||
     !e.providerPaymentId ||
     !e.eventTimestamp ||
     Math.floor(+e.eventTimestamp / 1000) < Math.floor(+o.rippleCheckoutStartedAt / 1000) ||
@@ -37,23 +40,24 @@ function verifySetup(o: DealerBillingOffer, e: Event, expectedDay: string) {
   ) {
     throw new Error("Invalid dated Ripple setup");
   }
-  const first = rippleDayStart(expectedDay);
+  const first = rolling ? firstChargeDate(terms, "signup", null, e.eventTimestamp) : rippleDayStart(link.firstDay);
   if (
     +rippleDayStart(e.nextBillingDate) !== +first ||
-    +firstChargeDate(terms, "fixed", o.fixedEnd, o.rippleCheckoutStartedAt) !== +first ||
+    (!rolling && +firstChargeDate(terms, "fixed", o.fixedEnd, o.rippleCheckoutStartedAt) !== +first) ||
     e.eventTimestamp >= first
   )
     throw new Error("Ripple first payment day mismatch");
   return first;
 }
 
-export async function applyDatedRippleSetup(tx: Tx, o: DealerBillingOffer, e: Event, day: string) {
-  const first = verifySetup(o, e, day);
-  const product = getOnboardingRippleLink(o.rippleLinkCode);
-  if (product?.dealerSlug === bccFixedOffer.dealerSlug) {
+export async function applyDatedRippleSetup(tx: Tx, o: DealerBillingOffer, e: Event, product: OnboardingLink) {
+  if (product.code !== o.rippleLinkCode) throw new Error("Unrecognised dated Ripple link");
+  const first = verifySetup(o, e, product);
+  if (product.dealerSlug) {
     const dealer = await tx.dealerProfile.findUnique({ where: { id: o.dealerId }, select: { slug: true } });
-    if (dealer?.slug !== product.dealerSlug || o.mode !== "fixed" ||
-        !bccSignupOpen(e.eventTimestamp!) || !bccSignupOpen(o.rippleCheckoutStartedAt!))
+    if (dealer?.slug !== product.dealerSlug ||
+      (product.dealerSlug === bccFixedOffer.dealerSlug && (o.mode !== "fixed" ||
+        !bccSignupOpen(e.eventTimestamp!) || !bccSignupOpen(o.rippleCheckoutStartedAt!))))
       throw new Error("Invalid dated Ripple setup");
   }
   const reference = e.providerPaymentId!;
@@ -65,6 +69,11 @@ export async function applyDatedRippleSetup(tx: Tx, o: DealerBillingOffer, e: Ev
   });
   if (o.rippleSignupId) {
     if (o.rippleSignupId === e.signupId && existing?.onboardingSetupOfferId === o.id) return;
+    if (product.monthsFromSignup > 0 && o.rippleSignupId === e.signupId && existing?.subscriptionChargeId) {
+      const charge = await tx.subscriptionCharge.findUnique({ where: { paymentReference: reference } });
+      if (charge?.id === existing.subscriptionChargeId && charge.subscriptionId === "ripple-onboarding-" + o.id &&
+          charge.amount === product.setupPence && charge.eventTimestamp.getTime() === o.acceptedAt?.getTime()) return;
+    }
     throw new Error("Dated Ripple setup collision");
   }
   if (existing || o.status !== "INVITED") throw new Error("Dated Ripple offer is unavailable");
@@ -100,19 +109,29 @@ export async function applyDatedRippleSetup(tx: Tx, o: DealerBillingOffer, e: Ev
     select: { id: true },
   });
   if (laterGrant) throw new Error("Dealer grant changed before Ripple setup");
-  await tx.dealerProfile.update({ where: { id: o.dealerId }, data: { tier: "PRO" } });
-  await tx.providerPaymentClaim.create({
-    data: {
-      paymentProvider: "RIPPLE",
-      providerPaymentId: reference,
-      onboardingSetupOfferId: o.id,
-      source: "VERIFIED_WEBHOOK",
-    },
-  });
-  // Cover any gap between the independent manual grant and the first collection.
-  const bridgeStart = o.mode === "grant" ? o.fixedEnd! : e.eventTimestamp!;
-  if (bridgeStart < first)
-    await tx.subscription.create({
+  await tx.dealerProfile.update({ where: { id: o.dealerId }, data: { tier: product.tier } });
+  if (product.monthsFromSignup > 0) {
+    // The £1 signup purchases the introductory period; record it as paid coverage and revenue once.
+    const id = "ripple-onboarding-" + o.id;
+    await tx.subscription.create({ data: {
+      id, dealerId: o.dealerId, providerSubscriptionId: e.signupId!, providerPlanId: product.code,
+      source: "PAYMENT", paymentProvider: "RIPPLE", status: "ACTIVE", providerLifecycle: "ACTIVE",
+      currentPeriodEnd: first,
+    } });
+    if (!await recordCharge(id, e, null, tx)) throw new Error("Dated Ripple setup collision");
+  } else {
+    await tx.providerPaymentClaim.create({ data: {
+      paymentProvider: "RIPPLE", providerPaymentId: reference, onboardingSetupOfferId: o.id, source: "VERIFIED_WEBHOOK",
+    } });
+    // If the independent grant changed while checkout was open, honour the
+    // confirmed package immediately through the first full collection.
+    const coveringGrant = o.mode === "grant" && await tx.subscription.findFirst({
+      where: { dealerId: o.dealerId, source: "ADMIN_GRANT", paymentProvider: "ADMIN", status: "ACTIVE",
+        revokedAt: null, grantStartsAt: { lte: e.eventTimestamp! }, grantEndsAt: { gte: o.fixedEnd! } },
+      select: { id: true },
+    });
+    const bridgeStart = coveringGrant ? o.fixedEnd! : e.eventTimestamp!;
+    if (bridgeStart < first) await tx.subscription.create({
       data: {
         id: "billing-bridge-ripple-" + o.id,
         dealerId: o.dealerId,
@@ -124,6 +143,7 @@ export async function applyDatedRippleSetup(tx: Tx, o: DealerBillingOffer, e: Ev
         currentPeriodEnd: first,
       },
     });
+  }
   await tx.dealerBillingOffer.update({
     where: { id: o.id },
     data: {
@@ -138,14 +158,16 @@ export async function applyDatedRippleSetup(tx: Tx, o: DealerBillingOffer, e: Ev
         ...history(o.history),
         {
           at: e.eventTimestamp!.toISOString(),
-          message: "Ripple confirmed the 1p card check and first collection date.",
+          message: product.monthsFromSignup
+            ? "Ripple confirmed the £1 signup payment and first monthly collection date."
+            : "Ripple confirmed the 1p card check and first collection date.",
         },
       ],
     },
   });
 }
 
-async function recurring(tx: Tx, o: DealerBillingOffer, e: Event) {
+async function recurring(tx: Tx, o: DealerBillingOffer, e: Event, product: OnboardingLink) {
   const at = e.eventTimestamp!;
   if (!o.rippleSignupId || !o.firstDue || !o.rippleLinkCode)
     throw new Error("Awaiting verified Ripple setup");
@@ -165,11 +187,11 @@ async function recurring(tx: Tx, o: DealerBillingOffer, e: Event) {
   const cancelled = o.status === "CANCELLED";
   if (e.type === "payment.succeeded") {
     if (
-      e.amount !== 4999 ||
+      e.amount !== product.monthlyPence ||
       !e.providerPaymentId ||
-      (e.subscriptionAmount != null && e.subscriptionAmount !== 4999)
+      (e.subscriptionAmount != null && e.subscriptionAmount !== product.monthlyPence)
     ) {
-      throw new Error("Dated Ripple amount must be £49.99");
+      throw new Error("Unexpected Ripple monthly collection amount");
     }
     const end = datedChargeEnd(o.firstDue, at, e.nextBillingDate);
     if (cancelled && current && at >= current)
@@ -223,7 +245,7 @@ async function recurring(tx: Tx, o: DealerBillingOffer, e: Event) {
         }),
         history: [
           ...history(o.history),
-          { at: at.toISOString(), message: "Ripple confirmed a £49.99 monthly payment." },
+          { at: at.toISOString(), message: `Ripple confirmed a ${formatPence(product.monthlyPence)} monthly payment.` },
         ],
       },
     });
@@ -235,7 +257,7 @@ async function recurring(tx: Tx, o: DealerBillingOffer, e: Event) {
   if (o.acceptedAt && at < o.acceptedAt) throw new Error("Dated Ripple event predates setup");
   // A signup cancellation is terminal, even if a later receipt arrived first.
   if (cancelled || (e.type === "payment.failed" && current && at < current)) return;
-  if (e.type === "payment.failed" && (e.amount !== 4999 || at < o.firstDue))
+  if (e.type === "payment.failed" && (e.amount !== product.monthlyPence || at < o.firstDue))
     throw new Error("Unexpected dated Ripple decline");
   if (current && +current === +at && e.type === o.rippleLastEventType) return;
   const cancel = e.type === "subscription.cancelled";
@@ -337,8 +359,8 @@ export async function handleDatedRippleEvent(e: Event): Promise<boolean> {
       throw new Error("Invalid Ripple reference");
     if (e.type === "payment.received") {
       if (!claims || !link) throw new Error("Invalid Ripple reference for dated setup");
-      await applyDatedRippleSetup(tx, offer, e, configured.firstDay);
-    } else if (e.type === "payment.refunded" && e.amount === 1 && e.providerPaymentId) {
+      await applyDatedRippleSetup(tx, offer, e, configured);
+    } else if (e.type === "payment.refunded" && !configured.monthsFromSignup && e.amount === 1 && e.providerPaymentId) {
       // The setup penny has its own claim. Its refund neither grants nor removes access.
       const claim = await tx.providerPaymentClaim.findUnique({
         where: { paymentProvider_providerPaymentId: { paymentProvider: "RIPPLE", providerPaymentId: e.providerPaymentId } },
@@ -346,7 +368,7 @@ export async function handleDatedRippleEvent(e: Event): Promise<boolean> {
       if (offer.rippleSignupId !== e.signupId || claim?.onboardingSetupOfferId !== offer.id)
         throw new Error("Unmatched dated Ripple card-check refund");
     } else {
-      await recurring(tx, offer, e);
+      await recurring(tx, offer, e, configured);
     }
   });
   return true;

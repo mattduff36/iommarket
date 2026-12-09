@@ -3,6 +3,10 @@ import { randomUUID } from "node:crypto";
 import { db } from "../lib/db";
 import { recordAcceptance } from "../lib/policy/acceptance";
 import { isStagingOnlyFeatureEnabled } from "../lib/deployment/environment";
+import { datedRipplePackages } from "../lib/dealers/billing/ripple-offer-catalog";
+import { grantLastDay } from "../lib/dealers/billing/grant-dates";
+import { localBillingDay } from "../lib/dealers/billing/schedule";
+import { rippleDayStart } from "../lib/payments/dated-onboarding-calendar";
 import { defaults, settingsSchema } from "../lib/dealers/billing/types";
 import { isDisposableE2EEmail } from "../lib/ops/safety";
 import { updateAuthUserEmail } from "../lib/dealers/onboarding/auth-admin";
@@ -62,7 +66,7 @@ async function login(
   });
 }
 
-for (const kind of ["continuation", "half", "month"] as const) {
+for (const kind of ["continuation", "prepared", "half", "month"] as const) {
   test(`dealer billing via the admin and dealer portals: ${kind}`, async ({
     browser,
     page,
@@ -75,6 +79,12 @@ for (const kind of ["continuation", "half", "month"] as const) {
     test.setTimeout(300_000);
     // A hosted preview only allows approved test identities. These fixtures use distinct generated identities.
     assertLocalStaging(baseURL);
+    const dated = datedRipplePackages.find(product =>
+      product.tier === "PRO" && !product.dealerSlug &&
+      rippleDayStart(product.firstDay).getTime() > Date.now() + 7 * 86_400_000,
+    );
+    const legacy = kind === "half" || kind === "month";
+    test.skip(!legacy && !dated, "A future general Ripple package is required for the invitation journey.");
     const admin = await loginAdmin(page);
     const buyer = await browser.newContext({
       baseURL,
@@ -94,7 +104,7 @@ for (const kind of ["continuation", "half", "month"] as const) {
         where: { id: dealerId },
         data: { name },
       });
-      if (kind === "month") {
+      if (kind === "prepared") {
         preparedAccount = actor;
         const preparedEmail = actor.email.replace(
           "@example.com",
@@ -133,53 +143,31 @@ for (const kind of ["continuation", "half", "month"] as const) {
       if (kind !== "continuation") {
         await db.subscription.delete({ where: { id: grant.id, dealerId } });
       }
-      if (kind === "continuation") {
-        const review = await buyer.newPage();
-        await login(review, actor.email, actor.password, dealerRoute);
-        await review
-          .getByRole("button", { name: "Review my continuation offer" })
-          .click();
-        await expect(
-          review.getByRole("heading", { name: "Review your offer" }),
-        ).toBeVisible({ timeout: 30_000 });
-        await review.close();
-        // Start the invitation review below from the dealer's signed-out state.
-        await buyer.clearCookies({ name: /^sb-/ });
-      }
+      const directory = admin.getByRole("region", { name: "Dealer directory" });
+      const row = directory.getByRole("row").filter({ has: page.getByRole("link", { name: new RegExp(name) }) });
       const selectDealer = async () => {
         await page.reload();
         await admin.getByLabel("Search dealers").fill(name);
-        const row = admin
-          .getByRole("region", { name: "Dealer directory" })
-          .getByRole("row", { name: new RegExp(name) });
         await row.getByRole("button", { name: "Manage", exact: true }).click();
         return admin.getByRole("region", { name: "Selected dealer" });
       };
       const selected = await selectDealer();
-      if (kind === "half") {
-        const contact = `billing-${dealerId}@example.com`;
-        await selected.getByLabel("Billing contact email").fill(contact);
-        await selected
-          .getByRole("button", { name: "Save billing contact" })
-          .click();
-        await expect
-          .poll(
-            async () =>
-              (
-                await db.dealerBillingContact.findUnique({
-                  where: { dealerId },
-                })
-              )?.email,
-          )
-          .toBe(contact);
-        await selectDealer();
-        await expect(selected.getByLabel("Billing contact email")).toHaveValue(
-          contact,
-        );
-        await expect(selected.getByLabel("Billing email")).toHaveValue(contact);
-        const row = admin
-          .getByRole("region", { name: "Dealer directory" })
-          .getByRole("row", { name: new RegExp(name) });
+      const setContact = async (email: string) => {
+        await selected.getByRole("button", { name: "Edit billing email" }).click();
+        await selected.getByRole("textbox", { name: "Billing email", exact: true }).fill(email);
+        await selected.getByRole("button", { name: "Save", exact: true }).click();
+        await expect(row).toContainText(email);
+        await expect(selected.getByRole("button", { name: "Edit billing email" })).toBeVisible();
+      };
+      if (kind === "continuation") {
+        const nextGrantEnd = rippleDayStart(dated!.firstDay);
+        await selected.getByRole("button", { name: "Edit current free grant" }).click();
+        await selected.getByLabel("Last day of free access").fill(grantLastDay(nextGrantEnd));
+        await selected.getByRole("button", { name: "Save", exact: true }).click();
+        await expect.poll(async () => (await db.subscription.findUniqueOrThrow({
+          where: { id: grant.id },
+        })).grantEndsAt?.toISOString()).toBe(nextGrantEnd.toISOString());
+        await setContact(`billing-${dealerId}@example.com`);
         const [record] = await Promise.all([
           page.waitForEvent("popup"),
           row.getByRole("link", { name: new RegExp(name) }).click(),
@@ -199,32 +187,51 @@ for (const kind of ["continuation", "half", "month"] as const) {
         }
         await selectDealer();
       }
-      await selected.getByLabel("Billing email").fill(actor.email);
-      await selected.getByLabel("Offer template").selectOption(kind);
-      await expect(selected.getByLabel("Offer timing")).toHaveValue(
-        kind === "continuation" ? "grant" : "signup",
-      );
-      await selected
-        .getByRole("button", { name: "Review invitation" })
-        .click();
-      const preview = selected.getByRole("region", {
-        name: "Invitation preview",
-      });
-      await expect(preview).toContainText(
-        {
-          half: "6 monthly payments of £24.99",
-          month: "1 calendar month free",
-          continuation: "Free access ends",
-        }[kind],
-      );
-      await preview
-        .getByRole("button", { name: "Send invitation" })
-        .click();
+      if (kind === "continuation") {
+        const review = await buyer.newPage();
+        await login(review, actor.email, actor.password, dealerRoute);
+        await review
+          .getByRole("button", { name: "Review my continuation offer" })
+          .click();
+        await expect(
+          review.getByRole("heading", { name: "Review your offer" }),
+        ).toBeVisible({ timeout: 30_000 });
+        await review.close();
+        // Start the invitation review below from the dealer's signed-out state.
+        await buyer.clearCookies({ name: /^sb-/ });
+      }
+      if (legacy) {
+        // These contracts predate the Ripple picker. Resend a persisted offer through the admin UI.
+        const terms = defaults.templates.find(item => item.id === kind)!;
+        const createdAt = new Date();
+        await db.dealerBillingOffer.create({ data: {
+          dealerId, createdBy: actor.userId, mode: "signup", terms, contact: actor.email, status: "INVITED",
+          expiresAt: new Date(createdAt.getTime() + 7 * 86_400_000),
+          history: [{ at: createdAt.toISOString(), message: "Invitation prepared for " + actor.email + " (simulated)." }],
+        } });
+        await selectDealer();
+        await selected.getByRole("button", { name: "Resend invitation" }).click();
+      } else {
+        await selectDealer();
+        if (kind === "prepared") await setContact(actor.email);
+        await selected.getByRole("radio", { name: /^Dealer Pro/ }).check();
+        await selected.getByRole("radio", { name: "Set date", exact: true }).check();
+        const collectionDay = localBillingDay(rippleDayStart(dated!.firstDay));
+        await selected.getByRole("radio", { name: collectionDay, exact: true }).check();
+        await selected.getByRole("button", { name: "Review invitation" }).click();
+        const preview = selected.getByRole("region", { name: "Invitation preview" });
+        await expect(preview).toContainText(`First monthly payment on ${collectionDay}`);
+        await expect(preview).toContainText("£49.99");
+        await preview.getByRole("button", { name: "Send invitation" }).click();
+      }
       const invitation = admin.getByRole("link", {
         name: "Open invitation",
       });
+      await expect(invitation).toBeVisible({ timeout: 30_000 });
+      await row.getByRole("button", { name: /^Invitation progress for / }).click();
+      await expect(directory.getByRole("region", { name: `Invitation history for ${name}` })).toContainText("Invitation prepared for");
       const offerTab = await buyer.newPage();
-      if (kind === "month") {
+      if (kind === "prepared") {
         await expect(invitation).toHaveAttribute(
           "href",
           /^\/dealer\/onboarding\/claim\?token=/,
@@ -361,9 +368,9 @@ for (const kind of ["continuation", "half", "month"] as const) {
         const preserved = await db.subscription.findUniqueOrThrow({
           where: { id: grant.id },
         });
-        expect(preserved.grantEndsAt).toEqual(grant.grantEndsAt);
+        expect(preserved.grantEndsAt).toEqual(rippleDayStart(dated!.firstDay));
         expect(preserved.revokedAt).toBeNull();
-      } else if (kind === "month") {
+      } else if (kind === "prepared") {
         await expect(
           dealer.getByRole("heading", { name: "Billing arranged" }),
         ).toBeVisible({ timeout: 30_000 });
@@ -376,9 +383,7 @@ for (const kind of ["continuation", "half", "month"] as const) {
         expect(claim.status).toBe("COMPLETED");
         expect(claim.targetAuthUserId).toBe(actor.authUserId);
         expect(offer.paidCount).toBe(0);
-        const period = offer.firstDue!.getTime() - offer.acceptedAt!.getTime();
-        expect(period).toBeGreaterThan(27 * 86_400_000);
-        expect(period).toBeLessThan(32 * 86_400_000);
+        expect(offer.firstDue).toEqual(rippleDayStart(dated!.firstDay));
         const stock = await db.listing.findUniqueOrThrow({
           where: { id: stockId! },
         });
@@ -386,43 +391,25 @@ for (const kind of ["continuation", "half", "month"] as const) {
           dealerId,
           actor.userId,
         ]);
+      } else if (kind === "month") {
+        await expect(dealer.getByRole("heading", { name: "Billing arranged" })).toBeVisible();
+        const offer = await db.dealerBillingOffer.findFirstOrThrow({ where: { dealerId } });
+        const days = (offer.firstDue!.getTime() - offer.acceptedAt!.getTime()) / 86_400_000;
+        expect(days).toBeGreaterThan(27);
+        expect(days).toBeLessThan(32);
       } else {
-        await expect(
-          dealer.getByRole("heading", { name: "Payments active" }),
-        ).toBeVisible({ timeout: 30_000 });
-        await selectDealer();
-        await expect(selected).toContainText("Successful collections 1", {
-          timeout: 30_000,
-        });
-        await selected
-          .getByRole("button", { name: "Simulate failed collection" })
-          .click();
-        await expect(
-          selected.getByText("Payment needs attention", { exact: true }),
-        ).toBeVisible({ timeout: 30_000 });
-        await expect(selected).toContainText("Successful collections 1", {
-          timeout: 30_000,
-        });
-        for (let count = 2; count <= 7; count++) {
-          await selected
-            .getByRole("button", { name: "Simulate successful collection" })
-            .click();
-          await expect(selected).toContainText(
-            `Successful collections ${count}`,
-            { timeout: 30_000 },
-          );
-        }
-        const offer = await db.dealerBillingOffer.findFirstOrThrow({
-          where: { dealerId },
-        });
+        await expect(dealer.getByRole("heading", { name: "Payments active" })).toBeVisible();
+        await page.reload();
+        await admin.getByLabel("Search dealers").fill(name);
+        await expect(directory.getByText("No matching dealers.")).toBeVisible();
+        await expect(row).toHaveCount(0);
+        const offer = await db.dealerBillingOffer.findFirstOrThrow({ where: { dealerId } });
         const charges = await db.subscriptionCharge.findMany({
           where: { subscriptionId: `billing-payment-${offer.id}` },
           orderBy: { eventTimestamp: "asc" },
           select: { amount: true },
         });
-        expect(charges.map((charge) => charge.amount)).toEqual([
-          2499, 2499, 2499, 2499, 2499, 2499, 4999,
-        ]);
+        expect(charges.map((charge) => charge.amount)).toEqual([2499]);
       }
     } catch (error) {
       for (const tab of buyer.pages())

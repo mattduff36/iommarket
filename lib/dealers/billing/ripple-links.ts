@@ -2,15 +2,9 @@ import { isStagingOnlyFeatureEnabled } from "@/lib/deployment/environment";
 import { PRODUCTION_PROJECT_REF } from "@/scripts/wipe-preview-marketplace/target";
 import type { OfferTerms } from "./types";
 
-import { bccFixedOffer } from "./fixed-onboarding-terms";
+import { fixedRippleLinks, rollingRippleLinks } from "./ripple-package-register";
 
-const products = [
-  { code: "97D6EF3CCC5A4BD6", firstDay: "2027-01-02", dealerSlug: null },
-  { code: "C0B42DA1FA3D4125", firstDay: "2027-01-02", dealerSlug: "van-mossel-motor-mall" },
-  { code: "840EE73EA403437F", firstDay: "2027-01-02", dealerSlug: "isle-of-man-motorcycles" },
-  { code: "F29B7525A9874FD9", firstDay: "2027-03-03", dealerSlug: null },
-  { code: "F20257BD4EF04EF0", firstDay: bccFixedOffer.firstDay, dealerSlug: bccFixedOffer.dealerSlug },
-].map(product => ({
+const products = [...fixedRippleLinks, ...rollingRippleLinks].map(product => ({
   ...product,
   url: "https://portal.startyourripple.co.uk/card/codelabplatfdcf3a8/pay/" + product.code,
 }));
@@ -44,10 +38,18 @@ export function getOnboardingRippleLink(code: string | null | undefined) {
   return products.find(product => product.code === code?.toUpperCase()) ?? null;
 }
 
-export function resolveOnboardingRippleLink({dealerSlug, terms, firstDue}: {dealerSlug: string; terms: OfferTerms; firstDue: Date}) {
-  if (terms.tier !== "PRO" || terms.monthlyPence !== 4999 || terms.introMonths || terms.freeMonths || !Number.isFinite(firstDue.getTime())) return null;
+export function resolveOnboardingRippleLink({dealerSlug, terms, firstDue, mode}: {
+  dealerSlug: string; terms: OfferTerms; firstDue: Date; mode?: string;
+}) {
+  if (terms.introMonths || !Number.isFinite(firstDue.getTime())) return null;
+  const matches = products.filter(product => product.tier === terms.tier && product.monthlyPence === terms.monthlyPence);
+  if (terms.freeMonths) {
+    return mode && mode !== "signup" ? null :
+      matches.find(product => product.code === terms.id && product.monthsFromSignup === terms.freeMonths) ?? null;
+  }
+  if (mode === "signup") return null;
   const day = new Intl.DateTimeFormat("en-CA", {timeZone: "Europe/Isle_of_Man", year:"numeric", month:"2-digit", day:"2-digit"}).format(firstDue);
-  const candidates = products.filter(product => product.firstDay === day);
+  const candidates = matches.filter(product => product.firstDay === day);
   return candidates.find(product => product.dealerSlug === dealerSlug) ?? candidates.find(product => !product.dealerSlug) ?? null;
 }
-export const onboardingRippleFirstDays = [...new Set(products.filter(product => !product.dealerSlug).map(product => product.firstDay))];
+export const onboardingRippleFirstDays = [...new Set(fixedRippleLinks.filter(product => !product.dealerSlug).map(product => product.firstDay))];

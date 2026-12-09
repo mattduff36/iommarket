@@ -38,9 +38,7 @@ export async function sendLiveBillingReminder(
       if (!waiting && !offer.rippleSignupId) return false;
       const view = offerView(offer);
       if (
-        !offer.fixedEnd ||
-        view.mode === "signup" ||
-        (waiting && offer.fixedEnd <= now)
+        view.mode !== "signup" && (!offer.fixedEnd || (waiting && offer.fixedEnd <= now))
       )
         return false;
       const firstDue = waiting
@@ -52,6 +50,7 @@ export async function sendLiveBillingReminder(
           dealerSlug: dealer.slug,
           terms: view.terms,
           firstDue,
+          mode: view.mode,
         })?.code !== offer.rippleLinkCode
       )
         return false;

@@ -1,3 +1,4 @@
+import { effectiveBillingContact } from "./contact";
 import { bccFixedOffer } from "./fixed-onboarding-terms";
 import { excludePreviewPackDealersWhere } from "@/lib/preview-packs/frontend-visibility";
 import { db } from "@/lib/db";
@@ -73,6 +74,13 @@ export function currentOffer(dealerId: string) {
     orderBy: { createdAt: "desc" },
   });
 }
+/** Terminal billing states reflect the current offer only. A later cancelled or revised offer reopens onboarding. */
+export function hasConfirmedBillingSetup(offer?: Pick<DealerBillingOffer, "status" | "acceptedAt" | "paidCount" | "rippleSignupId">) {
+  if (!offer) return false;
+  if (offer.status === "ARRANGED" || offer.status === "ACTIVE") return true;
+  return offer.status === "FAILED" && Boolean(offer.acceptedAt || offer.paidCount > 0 || offer.rippleSignupId);
+}
+
 export async function loadDealers(): Promise<BillingDealer[]> {
   const now = new Date();
   const rows = await db.dealerProfile.findMany({
@@ -97,6 +105,7 @@ export async function loadDealers(): Promise<BillingDealer[]> {
         where: { status: "ACTIVE", revokedAt: null },
         select: {
           source: true,
+          paymentProvider: true,
           currentPeriodEnd: true,
           grantStartsAt: true,
           grantEndsAt: true,
@@ -105,39 +114,38 @@ export async function loadDealers(): Promise<BillingDealer[]> {
       },
     },
   });
-  return rows.map((d) => ({
-    id: d.id,
-    name: d.name,
-    ...(d.slug === bccFixedOffer.dealerSlug && d.user.email.endsWith(".preview")
-      ? { agreedOffer: { firstDay: bccFixedOffer.firstDay, contact: bccFixedOffer.contact } } : {}),
-    tier: d.tier,
-    email:
-      d.billingContact?.email ||
-      d.billingOffers[0]?.contact ||
-      d.correspondenceSettings?.verifiedEmail ||
-      (d.user.email.endsWith(".preview") ? "" : d.user.email),
-    preview: d.isAdminPreview,
-    paused: Boolean(d.user.disabledAt),
-    paid: d.subscriptions.some(
-      (s) =>
-        s.source === "PAYMENT" &&
-        !!s.currentPeriodEnd &&
-        s.currentPeriodEnd > now,
-    ),
-    grantEnd:
-      d.subscriptions
-        .filter(
-          (s) =>
-            !s.id.startsWith("billing-bridge-") &&
-            s.source === "ADMIN_GRANT" &&
-            s.grantStartsAt &&
-            s.grantStartsAt <= now &&
-            s.grantEndsAt &&
-            s.grantEndsAt > now,
-        )
-        .map((s) => s.grantEndsAt!.toISOString())
-        .sort()
-        .at(-1) ?? null,
-    offer: d.billingOffers[0] ? offerView(d.billingOffers[0]) : null,
-  }));
+  return rows.filter(d => !hasConfirmedBillingSetup(d.billingOffers[0])).map((d) => {
+    const grants = d.subscriptions.filter(s =>
+      !s.id.startsWith("billing-bridge-") && s.source === "ADMIN_GRANT" &&
+      s.grantStartsAt && s.grantStartsAt <= now && s.grantEndsAt && s.grantEndsAt > now,
+    );
+    const agreedOffer = d.slug === bccFixedOffer.dealerSlug && d.user.email.endsWith(".preview")
+      ? { firstDay: bccFixedOffer.firstDay, contact: bccFixedOffer.contact }
+      : undefined;
+    return {
+      id: d.id,
+      slug: d.slug,
+      name: d.name,
+      agreedOffer,
+      tier: d.tier,
+      email: effectiveBillingContact({
+        agreedContact: agreedOffer?.contact,
+        billingEmail: d.billingContact?.email,
+        offerContact: d.billingOffers[0]?.contact,
+        correspondenceEmail: d.correspondenceSettings?.verifiedEmail,
+        accountEmail: d.user.email,
+      }),
+      preview: d.isAdminPreview,
+      paused: Boolean(d.user.disabledAt),
+      paid: d.subscriptions.some(
+        (s) =>
+          s.source === "PAYMENT" &&
+          !!s.currentPeriodEnd &&
+          s.currentPeriodEnd > now,
+      ),
+      grantEnd: grants.map(s => s.grantEndsAt!.toISOString()).sort().at(-1) ?? null,
+      grantDateEditable: grants.length === 1 && grants[0].paymentProvider === "ADMIN",
+      offer: d.billingOffers[0] ? offerView(d.billingOffers[0]) : null,
+    };
+  });
 }

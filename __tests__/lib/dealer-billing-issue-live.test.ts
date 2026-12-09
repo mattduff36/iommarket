@@ -8,6 +8,8 @@ const { live, available, tx, profile } = vi.hoisted(() => ({
   tx: {
     $queryRaw: vi.fn(),
     dealerProfile: { findUnique: vi.fn() },
+    dealerBillingContact: { findUnique: vi.fn() },
+    dealerCorrespondenceSettings: { findUnique: vi.fn() },
     user: { count: vi.fn() },
     dealerOnboardingInvite: { count: vi.fn(), create: vi.fn() },
     dealerPromotionCampaign: { upsert: vi.fn() },
@@ -58,6 +60,8 @@ describe("issuing dated dealer invitations", () => {
     available.mockReturnValue(true);
     profile.mockResolvedValue(dealer);
     tx.dealerProfile.findUnique.mockResolvedValue(dealer);
+    tx.dealerBillingContact.findUnique.mockResolvedValue({ email: "billing@example.org" });
+    tx.dealerCorrespondenceSettings.findUnique.mockResolvedValue(null);
     tx.subscription.count.mockResolvedValue(0);
     tx.subscription.findFirst.mockResolvedValue({ grantEndsAt: end });
     tx.dealerBillingOffer.findFirst.mockResolvedValue(null);
@@ -147,6 +151,57 @@ describe("issuing dated dealer invitations", () => {
         mode: "grant",
       }),
     });
+  });
+  it.each([true, false])("uses registered package terms, live=%s", async isLive => {
+    live.mockReturnValue(isLive);
+    const data = form(defaults.templates[3], "signup");
+    data.set("packageCode", "C0B42DA1FA3D4125");
+    data.set("expectedGrantEnd", end.toISOString());
+    await issueOffer(data, "admin");
+    expect(tx.dealerBillingOffer.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        rippleLinkCode: isLive ? "C0B42DA1FA3D4125" : null,
+        fixedEnd: end, mode: "grant",
+        terms: expect.objectContaining({ tier: "PRO", monthlyPence: 4999, introMonths: 0 }),
+      }),
+    });
+  });
+  it.each([true, false])("persists signup-relative Starter terms without choosing a fixed first date, live=%s", async isLive => {
+    live.mockReturnValue(isLive);
+    const code = "BB930FFCDBF14D05";
+    const data = form(defaults.templates[3], "fixed");
+    data.set("packageCode", code);
+    data.set("expectedGrantEnd", end.toISOString());
+    await issueOffer(data, "admin");
+    expect(tx.dealerBillingOffer.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      rippleLinkCode: isLive ? code : null, mode: "signup", fixedEnd: null,
+      terms: expect.objectContaining({ id: code, tier: "STARTER", monthlyPence: 2999, freeMonths: 1, introMonths: 0 }),
+    }) });
+  });
+  it.each(["unknown", "8181FAC1359E413E", "840EE73EA403437F", "97D6EF3CCC5A4BD6"])(
+    "rejects a package that cannot be issued to Motor Mall: %s", async code => {
+      const data = form();
+      data.set("packageCode", code);
+      data.set("expectedGrantEnd", end.toISOString());
+      await expect(issueOffer(data, "admin")).rejects.toThrow();
+      expect(tx.dealerBillingOffer.create).not.toHaveBeenCalled();
+    },
+  );
+  it("detects a grant change between reviewing and sending", async () => {
+    const data = form();
+    data.set("packageCode", "C0B42DA1FA3D4125");
+    data.set("expectedGrantEnd", "");
+    await expect(issueOffer(data, "admin")).rejects.toThrow(/free grant changed/);
+    expect(tx.dealerBillingOffer.create).not.toHaveBeenCalled();
+  });
+  it("checks the recipient under the lock before replacing an offer or sending", async () => {
+    const data = form();
+    data.set("packageCode", "C0B42DA1FA3D4125");
+    data.set("expectedGrantEnd", end.toISOString());
+    tx.dealerBillingContact.findUnique.mockResolvedValue({ email: "changed@example.org" });
+    await expect(issueOffer(data, "admin")).rejects.toThrow(/billing email changed/);
+    expect(tx.dealerBillingOffer.update).not.toHaveBeenCalled();
+    expect(tx.dealerBillingOffer.create).not.toHaveBeenCalled();
   });
   it.each(["discount", "date", "signup", "disabled", "cloned"])(
     "rejects %s before creating or sending the invitation",

@@ -78,7 +78,7 @@ export function ContinueToPayment({ offerId, live = false, started = false, conf
         </a>
       </Button>}
       {waiting && <div className="space-y-2 text-sm text-text-secondary">
-        <p role="status">Complete payment setup in the checkout tab. {live ? "If you closed it before completing the card check, reopen it above. If Ripple confirmed your card check, wait here for your dashboard." : "If you closed it, you can reopen it using Continue to payment."}</p>
+        <p role="status">Complete payment setup in the checkout tab. {live ? "If you closed it before completing payment setup, reopen it above. Once Ripple confirms setup, your dashboard will open here." : "If you closed it, you can reopen it using Continue to payment."}</p>
         {!live && <a href={checkoutUrl} className="underline">Open payment in this tab</a>}
       </div>}
       {offline && <p role="status" className="text-sm text-text-secondary">We couldn’t check your billing status. Reconnect and refresh this page before trying again.</p>}

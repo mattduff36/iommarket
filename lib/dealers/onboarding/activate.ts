@@ -203,9 +203,10 @@ export async function commitOnboardingClaim(
     source: "ONBOARDING",
   });
 
-  await tx.dealerProfile.update({
+  // A billing claim only establishes the owner. Apply its package after payment setup.
+  if (!billing) await tx.dealerProfile.update({
     where: { id: dealer.id },
-    data: { tier: billing ? invite.campaignTier : "PRO" },
+    data: { tier: "PRO" },
   });
 
   if (grant.kind === "create") {
