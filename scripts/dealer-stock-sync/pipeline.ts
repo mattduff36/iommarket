@@ -106,6 +106,12 @@ export async function runDealerPipeline(
         await sleep(1_000 * (retry + 1));
         listed = await withSourceTimeout(connector.fetchList(context));
       }
+      // Manx stock can change between page reads. Retry the entire listing
+      // once, without combining pages from different snapshots or accepting a partial scan.
+      if (dealer.key === "manx-car-warehouse" && listed.status === "ok" && listed.paginationUncertain) {
+        await sleep(1_000);
+        listed = await withSourceTimeout(connector.fetchList(context));
+      }
       if (listed.status === "ok") {
         const needsDetails = listed.vehicles.filter((vehicle) => !soldListCardWithSourceId(vehicle));
         const enriched = needsDetails.length === 0
