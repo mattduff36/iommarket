@@ -136,9 +136,13 @@ export function extractAutowebListings(html: string, origin: string) {
       chunk.match(/data-title="([^"]+)"/i)?.[1] ??
       chunk.match(/>(\d{4}\s+\(\d{2}\)\s+[^<]+)</)?.[1];
     const yearMatch = title?.match(/^(\d{4})\s+\(\d{2}\)\s+([\p{L}\p{M}\p{N}-]+)\s+(.+)$/u);
-    const priceText = chunk.match(/class="Price"><strong>\s*£([\d,]+)/i)?.[1];
+    const priceMarkup = chunk.match(/class="Price"><strong>([\s\S]*?)<\/strong>/i)?.[1] ?? "";
+    const priceLabel = priceMarkup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const sold = /^(?:£[\d,]+\s+)?(?:sorry\s+)?(?:now\s+)?sold[.!]?$/i.test(priceLabel);
+    const priceText = priceMarkup.match(/^\s*£([\d,]+)/i)?.[1];
     const href = chunk.match(/href="(\/used\/[^"]+)"/i)?.[1];
-    if (!yearMatch || !priceText) continue;
+    if (!yearMatch || (!priceText && !sold)) continue;
+    const price = priceText ? Number(priceText.replace(/,/g, "")) : null;
     const bodyType = specValue(chunk, "Bodystyle");
     cards.push({
       id,
@@ -146,7 +150,8 @@ export function extractAutowebListings(html: string, origin: string) {
       year: Number(yearMatch[1]),
       make: yearMatch[2],
       model: yearMatch[3].trim(),
-      price: Number(priceText.replace(/,/g, "")),
+      price: sold ? null : price,
+      ...(sold ? { availability: "sold" } : {}),
       url: resolveMaybeUrl(href ?? null, origin),
       transmission: specValue(chunk, "Gearbox"),
       bodyType,

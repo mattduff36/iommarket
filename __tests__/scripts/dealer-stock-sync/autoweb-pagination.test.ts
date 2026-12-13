@@ -9,11 +9,11 @@ const dealer = getDealer("bcc-cars");
 const source = dealer.sources[0];
 const start = source.startUrl!;
 const second = new URL("/used-cars/page/2", start).href;
-function stockPage(page: number, total: number, ids: number[]) {
+function stockPage(page: number, total: number, ids: number[], price = "£7,695") {
   const next = page < total ? `<link href="/used-cars/page/${page + 1}" rel="next">` : "";
   const cards = ids.map(id => `<div class="us-result-grid" data-vehicle-id="${id}">
     <a href="/used/fiat/500/edition/kirk-michael/isle-of-man/${id}" data-title="2019 (19) Fiat 500"></a>
-    <div class="Price"><strong>£7,695</strong></div></div>`).join("");
+    <div class="Price"><strong>${price}</strong></div></div>`).join("");
   return `<html><head>${next}</head><body><div class="page-count">Page <strong>${page}</strong> of
     <strong>${total}</strong></div>${cards}</body></html>`;
 }
@@ -42,6 +42,15 @@ describe("Autoweb pagination through the desktop submission decision", () => {
     expect(result.reconciled).toHaveLength(3);
     expect(result.canArchive).toBe(true);
   });
+  it("counts an explicitly sold card for coverage without treating its struck-out price as live", async () => {
+    const sold = stockPage(2, 2, [203], "<del>£7,695</del> sorry now sold");
+    const { result, fetchImpl } = await submit([one, sold, one, sold]);
+    expect(fetchImpl.mock.calls.map(call => call[0])).toEqual([start, second, start, second]);
+    expect(result.canArchive).toBe(true);
+    expect(result.reconciled.map(row => row.vehicle).find(row => row.sourceVehicleId === "203")).toMatchObject({
+      availability: "sold", pricePence: null,
+    });
+  });
   it("accepts a complete single page", async () => {
     expect((await submit([stockPage(1, 1, [201])])).result.canArchive).toBe(true);
   });
@@ -53,6 +62,7 @@ describe("Autoweb pagination through the desktop submission decision", () => {
     ["page cap exceeded", [stockPage(1, 21, [201])]],
     ["repeated page", [one, one]],
     ["overlapping identities", [one, stockPage(2, 2, [202, 203])]],
+    ["a struck-out price without a confirmed sold label", [one, stockPage(2, 2, [203], "<del>£7,695</del> not sold")]],
     ["a card the parser skipped", [one, two.replace('class="Price"', 'class="unknown"')]],
     ["changed page count", [one, stockPage(2, 3, [203])]],
     ["changed stock on second read", [one, two, stockPage(1, 2, [204, 202])]],
