@@ -18,7 +18,7 @@ describe("bounded recovery observations", () => {
     document.body.innerHTML = "<div><picture><img></picture></div><div><picture><img></picture></div>";
     const [image, other] = Array.from(document.images);
     for (const img of [image, other]) {
-      img.src = "/api/media/listing-photo?imageId=private";
+      img.src = "/api/media/listing-photo?imageId=private&w=1600";
       Object.defineProperty(img, "naturalWidth", { value: 640 });
       img.getClientRects = vi.fn().mockReturnValue([{}]);
     }
@@ -29,7 +29,7 @@ describe("bounded recovery observations", () => {
     observer.load(image);
     expect(send).not.toHaveBeenCalled();
     image.removeAttribute("aria-hidden");
-    image.src += "&retry=1";
+    image.src = image.src.replace("1600", "640") + "&retry=2";
     vi.advanceTimersByTime(16_000);
     expect(send.mock.calls).toEqual([["visible-retry-loaded"]]);
     expect(safeResourceDiagnostic({ elementKind: "img", target: "/api/media/listing-photo",

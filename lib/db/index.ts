@@ -24,7 +24,8 @@ function createPrismaClient(): PrismaClient {
   const onVercel = process.env.VERCEL === "1";
   const pool = new pg.Pool({
     ...buildDatabasePoolOptions(raw),
-    ...(onVercel ? { application_name: "iommarket-web", idleTimeoutMillis: 5_000 } : {}),
+    // Limit fan-out across concurrent serverless instances sharing the pooler.
+    ...(onVercel ? { max: 3, application_name: "iommarket-web", idleTimeoutMillis: 5_000 } : {}),
   });
   if (onVercel) attachDatabasePool(pool);
   const adapter = new PrismaPg(pool);

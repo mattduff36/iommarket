@@ -14,7 +14,7 @@ export function SiteFooter() {
       <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,17fr)_minmax(0,47fr)_minmax(0,37fr)] md:items-center">
           <div className="flex items-center gap-3 md:flex-col md:items-center md:justify-center md:gap-2">
-            <Link href="/" className="inline-flex shrink-0 items-center">
+            <Link prefetch={false} href="/" className="inline-flex shrink-0 items-center">
               <Image
                 src="/images/logo-itrader-hq.png"
                 alt="iTrader.im – Buy · Sell · Upgrade"

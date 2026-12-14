@@ -25,9 +25,9 @@ function DealerLogoImage({
 }: DealerLogoProps) {
   const [status, setStatus] = useState<"initial" | "waiting" | "retrying" | "recovered" | "failed">("initial");
   const displayUrl = logoUrl && logoUrl.includes("://res.cloudinary.com/")
-    ? `/api/media/cloudinary-ref?url=${encodeURIComponent(logoUrl)}`
+    ? `/api/media/dealer-logo?url=${encodeURIComponent(logoUrl)}`
     : logoUrl;
-  const managed = displayUrl?.startsWith("/api/media/cloudinary-ref?") === true;
+  const managed = displayUrl?.startsWith("/api/media/dealer-logo?") === true;
   const showImage = status !== "failed" && status !== "waiting";
   const retry = status === "retrying" || status === "recovered";
 

@@ -17,6 +17,7 @@ describe("bounded server media diagnostics", () => {
   it("hashes the full validated logo reference used by the database lookup", () => {
     const raw = "https://res.cloudinary.com/example/image/upload/logo.png?signature=private#sync";
     const facts = mediaRequestFacts(`/api/media/cloudinary-ref?url=${encodeURIComponent(raw)}`)!;
+    expect(mediaRequestFacts(`/api/media/dealer-logo?url=${encodeURIComponent(raw)}`)?.assetFingerprint).toBe(facts.assetFingerprint);
     expect(facts.assetFingerprint).toBe(createHash("sha256").update(JSON.stringify(["media-v1", "cloudinary-ref", raw])).digest("hex"));
     expect(JSON.stringify(facts)).not.toMatch(/private|logo.png|signature|res.cloudinary/);
     expect(mediaRequestFacts(`/api/media/cloudinary-ref?url=${encodeURIComponent(raw + "-different")}`)?.assetFingerprint).not.toBe(facts.assetFingerprint);

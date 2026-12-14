@@ -17,12 +17,14 @@ vi.mock("@/lib/media/authorize-listing-photo", () => ({ loadListingPhotoAccess: 
 vi.mock("@/lib/media/authorize-upload-photo", () => ({ loadAuthorizedUploadPhoto: mocks.authorize }));
 vi.mock("@/lib/media/serve-photo", () => ({ signedDeliveryForPhoto: vi.fn() }));
 import { GET as listing } from "@/app/api/media/listing-photo/route";
+import { GET as dealerLogo } from "@/app/api/media/dealer-logo/route";
 import { GET as logo } from "@/app/api/media/cloudinary-ref/route";
 
 beforeEach(() => vi.resetAllMocks());
 describe("media denial route telemetry", () => {
   it.each([
     { handler: listing, path: "/api/media/listing-photo?imageId=img-1&mode=fit&frame=gallery&w=1600" },
+    { handler: dealerLogo, path: "/api/media/dealer-logo?url=https%3A%2F%2Fres.cloudinary.com%2Fexample%2Flogo.png" },
     { handler: logo, path: "/api/media/cloudinary-ref?url=https%3A%2F%2Fres.cloudinary.com%2Fexample%2Flogo.png" },
   ])("preserves 429, Retry-After and authorization boundary for $path", async ({ handler, path }) => {
     mocks.limit.mockResolvedValue({ allowed: false, remaining: 0, resetAt: Date.now() + 30_000, unavailable: false, denialSource: "shared-window" });

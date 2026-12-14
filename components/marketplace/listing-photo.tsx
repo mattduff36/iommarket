@@ -105,6 +105,10 @@ function ProviderListingPhoto({
   if (attempt.failedSource) {
     const url = new URL(attempt.failedSource);
     url.searchParams.set("retry", String(attempt.retries));
+    // Keep the original rendition on the first retry. Bound the last download.
+    if (attempt.retries === 2 && Number(url.searchParams.get("w")) > 640) {
+      url.searchParams.set("w", "640");
+    }
     retrySrc = url.pathname + url.search;
   }
   // Picture prevents React SSR from hoisting a separate image preload.
