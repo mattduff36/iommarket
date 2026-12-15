@@ -21,7 +21,7 @@ describe("DealerLogo delivery", () => {
     const html = renderToStaticMarkup(<DealerLogo dealerName="Northshore Motors" logoUrl={logoUrl} />);
     const document = new DOMParser().parseFromString(html, "text/html");
     expect(document.querySelector('img[alt="Northshore Motors logo"]')?.getAttribute("src"))
-      .toBe(`/api/media/cloudinary-ref?url=${encodeURIComponent(logoUrl)}`);
+      .toBe(`/api/media/dealer-logo?url=${encodeURIComponent(logoUrl)}`);
     expect(document.querySelector('link[rel="preload"][as="image"]')).toBeNull();
   });
 

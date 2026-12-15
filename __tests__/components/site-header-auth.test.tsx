@@ -36,8 +36,8 @@ vi.mock("@/components/admin/listing-edit-dialog", () => ({
 }));
 
 vi.mock("next/link", () => ({
-  default: ({ children, href }: { children: React.ReactNode; href: string }) => (
-    <a href={href}>{children}</a>
+  default: ({ children, href, prefetch }: { children: React.ReactNode; href: string; prefetch?: boolean }) => (
+    <a href={href} data-prefetch={String(prefetch)}>{children}</a>
   ),
 }));
 
@@ -118,6 +118,9 @@ describe("SiteHeader auth initialization", () => {
     authMocks.pathname = "/";
     const { container } = render(<SiteHeader />);
     expect(container.querySelector("#admin-mobile-menu-trigger")).toBeNull();
+    const links = container.querySelectorAll('nav[aria-label="Main"] a');
+    expect(links.length).toBeGreaterThan(0);
+    links.forEach(link => expect(link.getAttribute("data-prefetch")).toBe("false"));
   });
 
   it("conceals content before awaiting sign-out and restores access with an error when auth fails", async () => {

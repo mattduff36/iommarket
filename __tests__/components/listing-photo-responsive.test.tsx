@@ -201,6 +201,7 @@ describe("listing photo responsive delivery", () => {
       act(() => vi.advanceTimersByTime(1));
       const secondRetry = screen.getByRole("img", { name: "Car" });
       expect(secondRetry.getAttribute("src")).toContain("retry=2");
+      expect(widthParam(secondRetry.getAttribute("src")!)).toBe(640);
       fireEvent.error(secondRetry);
       expect(screen.queryByRole("img", { name: "Car" })).toBeNull();
       expect(screen.getByText("Photo temporarily unavailable")).toBeTruthy();

@@ -70,7 +70,7 @@ export function CookieBanner() {
         We use essential cookies to keep the marketplace secure and functional.
         Analytics and marketing cookies are separate, optional, and off until you choose.
         An older analytics choice does not allow marketing. Read our{" "}
-        <Link href="/cookies" className="text-text-trust hover:underline">
+        <Link prefetch={false} href="/cookies" className="text-text-trust hover:underline">
           cookie policy
         </Link>
         .

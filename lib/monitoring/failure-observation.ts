@@ -16,6 +16,8 @@ function photoKey(image: HTMLImageElement) {
     const url = new URL(image.currentSrc || image.src, location.href);
     if (url.origin !== location.origin || url.pathname !== "/api/media/listing-photo"
       || !url.searchParams.has("imageId")) return;
+    // A final retry can recover at a smaller width in the same photo slot.
+    url.searchParams.delete("w");
     url.searchParams.delete("retry");
     return url.href;
   } catch { return; }

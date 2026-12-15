@@ -48,7 +48,8 @@ export async function reportRequestError(
   const requestError = asRequestError(error);
 
   const mediaPath = request.path.split("?")[0];
-  const isMediaRoute = mediaPath === "/api/media/listing-photo" || mediaPath === "/api/media/cloudinary-ref";
+  const isMediaRoute = mediaPath === "/api/media/listing-photo" || mediaPath === "/api/media/cloudinary-ref"
+    || mediaPath === "/api/media/dealer-logo";
   const path = sanitizeRequestPath(isMediaRoute ? mediaPath : request.path);
   if (isMonitoringIngestPath(path)) return;
   const requestContext = monitoringRequestContext(request.headers);

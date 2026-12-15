@@ -53,7 +53,6 @@ export async function GET(request: NextRequest) {
       user: { select: { authUserId: true, email: true, disabledAt: true, deletedAt: true } },
     },
   });
-  const viewer = await getCurrentUser();
   const sampleVisibility = await getSampleVisibility();
   const publiclyVisible = dealer
     ? Boolean(await db.dealerProfile.findFirst({
@@ -71,7 +70,7 @@ export async function GET(request: NextRequest) {
       sampleVisibility,
       ownerDisabled: Boolean(dealer.user.disabledAt || dealer.user.deletedAt),
       publiclyVisible,
-      viewerIsAdmin: viewer?.role === "ADMIN",
+      viewerIsAdmin: !publiclyVisible && (await getCurrentUser())?.role === "ADMIN",
     })
   ) {
     return NextResponse.json({ error: "Image not available." }, { status: 404 });

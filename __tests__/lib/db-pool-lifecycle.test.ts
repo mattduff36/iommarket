@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 describe("database pool lifecycle", () => {
-  it("attaches the shared Vercel pool once and keeps its existing capacity", async () => {
+  it("attaches the shared Vercel pool once and bounds per-instance connections", async () => {
     vi.stubEnv("VERCEL", "1");
     const { db } = await import("@/lib/db");
 
@@ -42,7 +42,7 @@ describe("database pool lifecycle", () => {
     expect(mocks.createPool).toHaveBeenCalledExactlyOnceWith({
       connectionString: "postgresql://test@localhost/test",
       ssl: false,
-      max: 5,
+      max: 3,
       idleTimeoutMillis: 5_000,
       application_name: "iommarket-web",
     });

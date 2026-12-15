@@ -6,7 +6,7 @@ import { MEDIA_DENIAL_SOURCES } from "./denial-sources";
 
 export { MEDIA_DENIAL_SOURCES, type MediaDenialSource } from "./denial-sources";
 const mediaFactsSchema = z.object({
-  route: z.enum(["/api/media/listing-photo", "/api/media/cloudinary-ref"]),
+  route: z.enum(["/api/media/listing-photo", "/api/media/cloudinary-ref", "/api/media/dealer-logo"]),
   assetFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   source: z.enum(["listing", "revision", "upload"]).optional(),
   mode: z.enum(["fill", "fit", "blur", "social"]).optional(),
@@ -38,7 +38,7 @@ export function mediaRequestFacts(path: string): MediaRequestFacts | undefined {
       const { imageId, source, mode, frame, w } = parsed.data;
       return { route: url.pathname, assetFingerprint: fingerprint(["listing-photo", source, imageId]), source, mode, frame, width: w };
     }
-    if (url.pathname !== "/api/media/cloudinary-ref") return;
+    if (url.pathname !== "/api/media/cloudinary-ref" && url.pathname !== "/api/media/dealer-logo") return;
     const raw = url.searchParams.get("url");
     if (!raw || raw.length > 2000) return;
     const logo = new URL(raw);

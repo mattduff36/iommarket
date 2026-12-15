@@ -29,7 +29,7 @@ const STATIC_SEGMENTS = new Set("api admin account listings listing search sell 
 const EXACT_STATIC_PATHS = new Set([
   "/api/listing-images/intent", "/api/listing-images/finalize",
   "/api/listing-images/imagekit-upload", "/api/listing-images/imagekit-finalize",
-  "/api/account-updates", "/api/advertising/events", "/api/media/cloudinary-ref", "/api/vehicle-check",
+  "/api/account-updates", "/api/advertising/events", "/api/media/cloudinary-ref", "/api/media/dealer-logo", "/api/vehicle-check",
   "/acceptable-use", "/categories", "/contact", "/cookies", "/dealer-advertising", "/dealer-terms",
   "/faq", "/forgot-password", "/pricing", "/privacy", "/private-seller-terms", "/refunds",
   "/safety", "/sell-on-the-isle-of-man", "/terms", "/vehicle-check", "/vehicle-check-terms",

@@ -5,6 +5,7 @@ import Link from "@/components/navigation/link";
 import { notFound } from "next/navigation";
 import { ListingContactControls } from "@/components/listings/listing-contact-controls";
 import { recordPublicVisit } from "@/lib/analytics/listing-contact-cohort";
+import { canUseSellerControls } from "@/lib/listings/seller-access";
 import { contactPhone } from "@/lib/listings/contact-phone";
 import { db } from "@/lib/db";
 import { hasPublicListingSellerAccess } from "@/lib/listings/dealer-visibility";
@@ -356,10 +357,10 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     },
   });
 
-  const isOwner = currentUser && (listing.userId === currentUser.id || isAdminUser);
+  const isOwner = canUseSellerControls(currentUser, listing.userId);
   const canUpgradeToFeatured =
     !listing.stockReviewHeld &&
-    currentUser?.id === listing.userId &&
+    isOwner &&
     (listing.status === "PENDING" || listing.status === "LIVE") &&
     !listing.featured &&
     !Boolean(

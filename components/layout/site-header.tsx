@@ -241,7 +241,7 @@ export function SiteHeader({ previewSite = false }: { previewSite?: boolean }) {
         <div className="mx-auto flex h-full max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           {/* Logo */}
           {isAdminArea ? <div id="admin-mobile-menu-trigger" className="peer flex shrink-0 items-center empty:hidden xl:hidden" /> : null}
-          <Link href="/" className={cn("flex shrink-0 items-center", isAdminArea && "max-xl:peer-[:not(:empty)]:hidden")}>
+          <Link prefetch={false} href="/" className={cn("flex shrink-0 items-center", isAdminArea && "max-xl:peer-[:not(:empty)]:hidden")}>
             <Image
               src="/images/logo-itrader-hq.png"
               alt="iTrader.im – Buy · Sell · Upgrade"
@@ -257,6 +257,7 @@ export function SiteHeader({ previewSite = false }: { previewSite?: boolean }) {
             {PUBLIC_NAV_ITEMS.map((item) => (
               <Link
                 key={item.href}
+                prefetch={false}
                 href={item.href}
                 className={cn(
                   "text-sm font-medium transition-colors",
@@ -300,6 +301,7 @@ export function SiteHeader({ previewSite = false }: { previewSite?: boolean }) {
               {PUBLIC_NAV_ITEMS.map((item) => (
                 <Link
                   key={item.href}
+                  prefetch={false}
                   href={item.href}
                   onClick={() => setMobileOpen(false)}
                   className={cn(
@@ -364,7 +366,7 @@ export function SiteHeader({ previewSite = false }: { previewSite?: boolean }) {
             ) : (
               <div>
                 <Link
-                  href="/sign-up"
+                  prefetch={false} href="/sign-up"
                   onClick={() => setMobileOpen(false)}
                   className="block rounded-sm border border-neon-blue-500 bg-neon-blue-500/10 px-3 py-3 text-center text-sm font-bold uppercase italic tracking-wide text-neon-blue-400 transition-colors hover:bg-neon-blue-500/20 hover:text-neon-blue-300"
                 >
