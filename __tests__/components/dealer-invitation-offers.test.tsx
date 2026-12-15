@@ -28,7 +28,7 @@ describe("dealer invitation offers", () => {
     const data: FormData = submit.mock.calls[0][0];
     expect(data.get("packageCode")).toBe("F29B7525A9874FD9");
     expect(data.get("expectedGrantEnd")).toBe(dealer.grantEnd);
-    expect(data.get("contact")).toBe(dealer.email);
+    expect(data.get("contact")).toBe("owner@example.org");
     expect(data.get("ownerEmail")).toBe("owner@example.org");
   });
 

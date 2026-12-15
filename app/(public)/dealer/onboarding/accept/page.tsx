@@ -8,7 +8,7 @@ import { formatPence } from "@/lib/dealers/billing/checkout";
 import { rollingPackage } from "@/lib/dealers/billing/ripple-package-register";
 import { Button } from "@/components/ui/button";
 import { readOnboardingClaimCookie } from "@/lib/dealers/onboarding/claim-cookie";
-import { ONBOARDING_PRO_END_LABEL } from "@/lib/dealers/onboarding/grant-plan";
+import { ONBOARDING_PRO_END_LABEL, ONBOARDING_PRO_ENDS_AT } from "@/lib/dealers/onboarding/grant-plan";
 import { resolveOnboardingOfferTerms } from "@/lib/dealers/onboarding/offer-terms";
 import { hashOnboardingToken, onboardingTokenMatches } from "@/lib/dealers/onboarding/tokens";
 import { OnboardingAcceptForm } from "./onboarding-accept-form";
@@ -43,7 +43,7 @@ export default async function DealerOnboardingAcceptPage() {
   if (isBillingCampaign(invite.campaign?.key) && !billing) return <OnboardingMessage title="This invitation is unavailable" body="Contact iTrader for help with your offer." />;
   const offer = billing ? offerView(billing) : null;
   const rolling = offer && rollingPackage(offer.terms.id);
-  const membershipPrice = offer && (rolling
+  const membershipPrice = billing?.fixedEnd && billing.fixedEnd <= new Date() ? "The free period has ended. Current plans will be shown before payment." : offer && (rolling
     ? `You pay ${formatPence(rolling.setupPence)} at signup. Monthly payments of ${formatPence(rolling.monthlyPence)} start ${rolling.monthsFromSignup} calendar ${rolling.monthsFromSignup === 1 ? "month" : "months"} after signup.`
     : offer.terms.introMonths
     ? `Your first ${offer.terms.introMonths} payments are ${formatPence(offer.terms.introPence)} each, then ${formatPence(offer.terms.monthlyPence)} monthly.`
@@ -79,7 +79,7 @@ export default async function DealerOnboardingAcceptPage() {
     <div className="mx-auto max-w-xl px-4 py-12">
       <h1 className="text-2xl font-bold text-text-primary">Activate {invite.dealer.name}</h1>
       <p className="mt-3 text-sm text-text-secondary">
-        {offer ? `After you activate your account, sign in to review your offer and set up billing. ${membershipPrice}` : resolveOnboardingOfferTerms(invite.originalEmail) === "calendar-month"
+        {offer ? `After you activate your account, sign in to review your offer and set up billing. ${membershipPrice}` : new Date()>=ONBOARDING_PRO_ENDS_AT ? "You can activate your account and review current monthly plans. The original promotion has ended." : resolveOnboardingOfferTerms(invite.originalEmail) === "calendar-month"
           ? "Complimentary Dealer Pro starts when you accept and lasts for one calendar month. After that month, Dealer Pro requires paid checkout."
           : `Complimentary Dealer Pro starts when you accept and ends at ${ONBOARDING_PRO_END_LABEL}.`} Your existing dealer profile and listings stay on this account.
       </p>

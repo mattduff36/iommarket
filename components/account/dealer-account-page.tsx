@@ -21,6 +21,7 @@ import { DEALER_TIER_LABELS, getDealerListingCap } from "@/lib/config/dealer-tie
 import { getMarketplacePricing } from "@/lib/config/marketplace-pricing";
 import { db } from "@/lib/db";
 import { hasDealerDashboardAccess } from "@/lib/dealers/access";
+import { graceFor } from "@/lib/dealers/billing/grace";
 import { getCurrentDealerEntitlement, hasOperationalDealerAccess } from "@/lib/dealers/entitlement";
 import { expireStaleLiveListings } from "@/lib/listings/expiry";
 import { isRipplePreviewRuntime } from "@/lib/payments/ripple-config";
@@ -166,7 +167,7 @@ async function requireDealerAccount(route: string) {
   const acceptedUser = await requireAcceptedUser(route);
   if (acceptedUser.role === "ADMIN") redirect("/admin");
   if (!hasDealerDashboardAccess(acceptedUser)) redirect("/dealer/subscribe");
-  if (!(await hasOperationalDealerAccess(acceptedUser))) redirect("/dealer/subscribe");
+  if (!(await hasOperationalDealerAccess(acceptedUser)) && !await graceFor(acceptedUser.dealerProfile.id)) redirect("/dealer/subscribe");
   return acceptedUser;
 }
 

@@ -48,19 +48,19 @@ export function IssueOffer({ dealer, busy, submit }: { dealer: BillingDealer; bu
       }} />
       <form className="space-y-4" onChange={() => setReview(null)} onSubmit={event => {
         event.preventDefault();
-        if (!contact || busy || !offer) return;
+        if (busy || !offer) return;
         const data = new FormData(event.currentTarget);
         data.set("op", "issue");
         data.set("packageCode", offer.code);
         data.set("dealerId", dealer.id);
-        data.set("contact", contact);
+        data.set("contact", String(data.get("ownerEmail")).trim().toLowerCase());
         data.set("expectedGrantEnd", dealer.grantEnd ?? "");
         data.set("expectedOfferId", dealer.offer?.id ?? "");
         setReview(data);
       }}>
         <div className={grid}>
-          <Input label="Account owner email (optional)" type="email" name="ownerEmail" defaultValue={dealer.agreedOffer?.contact}
-            helperText="For a new account, leave blank to use the billing email." />
+          <Input label="Account owner email" type="email" name="ownerEmail" required readOnly={dealer.ownerLocked} defaultValue={contact}
+            helperText="Used for activation, subscription invitations and reminders." />
         </div>
         <div className={`space-y-1 rounded-md border p-3 text-sm ${offer ? "border-border bg-surface-elevated text-text-primary" : "border-premium-gold-500/40 bg-premium-gold-500/5 text-premium-gold-400"}`} aria-live="polite">
           {offer ? (
@@ -72,7 +72,7 @@ export function IssueOffer({ dealer, busy, submit }: { dealer: BillingDealer; bu
           ) : blocked || (eligible.length ? "Choose an available dealer plan." : "No registered invitation offer is available for this dealer’s current grant and signup window.")}
         </div>
         {switchNotice && !review && <p className="text-sm">{switchNotice}</p>}
-        <Button type="submit" disabled={busy || !contact || !offer}>Review invitation</Button>
+        <Button type="submit" disabled={busy || !offer}>Review invitation</Button>
       </form>
       {review && offer && (
         <section aria-label="Invitation preview" className="space-y-3 rounded-md border border-border bg-surface-elevated p-3 sm:p-4">
@@ -84,15 +84,9 @@ export function IssueOffer({ dealer, busy, submit }: { dealer: BillingDealer; bu
           </div>
           <dl className={`${grid} border-t border-border pt-3 text-sm`}>
             <div className="min-w-0">
-              <dt className="text-xs text-text-secondary">Billing email</dt>
-              <dd className="break-words">{contact}</dd>
+              <dt className="text-xs text-text-secondary">Account owner email</dt>
+              <dd className="break-words">{String(review.get("contact"))}</dd>
             </div>
-            {review.get("ownerEmail") && review.get("ownerEmail") !== contact ? (
-              <div className="min-w-0">
-                <dt className="text-xs text-text-secondary">Account owner email</dt>
-                <dd className="break-words">{String(review.get("ownerEmail"))}</dd>
-              </div>
-            ) : null}
           </dl>
           {switchNotice && <p className="text-sm text-text-secondary">{switchNotice}</p>}
           <div className="flex flex-wrap gap-2">

@@ -26,7 +26,7 @@ describe("dealer billing customer mail", () => {
     for (const body of [mail.html, mail.text]) {
       expect(body).toContain("Your dealer invitation");
       expect(body).toContain("request cancellation by 30 December 2026");
-      expect(body).toContain("expires partway through 9 December 2026");
+      expect(body).toContain("Your invitation stays open");
       expect(body.indexOf("request cancellation")).toBeGreaterThan(body.indexOf("Review your offer"));
     }
     expect(mail.html).toContain("logo-itrader");

@@ -217,7 +217,28 @@ async function recurring(tx: Tx, o: DealerBillingOffer, e: Event, product: Onboa
   }
   const current = o.rippleLastEventAt;
   const cancelled = o.status === "CANCELLED";
+  if (e.type === "subscription.paused" || e.type === "subscription.resumed") {
+    if (cancelled || existing?.providerLifecycle === "CANCELLED" || (current && at < current)) return;
+    if ((o.acceptedAt && at < o.acceptedAt) || !["ACTIVE","ARRANGED"].includes(o.status)
+      || (e.subscriptionAmount != null && e.subscriptionAmount !== product.monthlyPence))
+      throw new Error("Review conflicting Ripple subscription state");
+    if (current && +at === +current) {
+      if (o.rippleLastEventType === e.type) return;
+      throw new Error("Review simultaneous Ripple events");
+    }
+    const paused = e.type === "subscription.paused";
+    if (existing) await tx.subscription.update({where:{id:subscriptionId},data:{
+      providerLifecycle:paused ? "PAUSED":"ACTIVE", lastProviderEventAt:at,lastProviderEventType:e.type
+    }});
+    await tx.dealerBillingOffer.update({where:{id:o.id},data:{
+      rippleLastEventAt:at,rippleLastEventType:e.type,
+      history:[...history(o.history),{at:at.toISOString(),message:paused ? "Ripple confirmed pause. Verify next collection." : "Ripple confirmed resume. Verify next collection."}]
+    }});
+    return;
+  }
   if (e.type === "payment.succeeded") {
+    if (o.rippleLastEventType === "subscription.paused" && (!current || at >= current))
+      throw new Error("Collection during a pause requires review");
     if (
       e.amount !== product.monthlyPence ||
       !e.providerPaymentId ||
@@ -262,7 +283,7 @@ async function recurring(tx: Tx, o: DealerBillingOffer, e: Event, product: Onboa
         currentPeriodEnd: paidThrough,
         status: "ACTIVE",
         cancelAtPeriodEnd: cancelled,
-        providerLifecycle: cancelled ? "CANCELLED" : "ACTIVE",
+        providerLifecycle: cancelled ? "CANCELLED" : !advance && existing?.providerLifecycle === "PAUSED" ? "PAUSED" : "ACTIVE",
       },
     });
     await tx.dealerBillingOffer.update({
@@ -332,7 +353,7 @@ async function recurring(tx: Tx, o: DealerBillingOffer, e: Event, product: Onboa
 
 export async function handleDatedRippleEvent(e: Event): Promise<boolean> {
   const link = getOnboardingRippleLink(e.linkCode);
-  const cancellationWithoutCurrency = e.type === "subscription.cancelled" && e.currency === null;
+  const cancellationWithoutCurrency = ["subscription.cancelled","subscription.paused","subscription.resumed"].includes(e.type) && e.currency === null;
   // Explicit ordinary links never enter the onboarding payment flow.
   if (!link && !e.signupId) return false;
   if (!isProductionDealerBillingTarget()) {

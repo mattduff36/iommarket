@@ -128,13 +128,8 @@ export async function loadDealers(): Promise<BillingDealer[]> {
       name: d.name,
       agreedOffer,
       tier: d.tier,
-      email: effectiveBillingContact({
-        agreedContact: agreedOffer?.contact,
-        billingEmail: d.billingContact?.email,
-        offerContact: d.billingOffers[0]?.contact,
-        correspondenceEmail: d.correspondenceSettings?.verifiedEmail,
-        accountEmail: d.user.email,
-      }),
+      ownerLocked: !d.user.email.endsWith(".preview") || Boolean(agreedOffer),
+      email: effectiveBillingContact({accountEmail:d.user.email, agreedContact: d.user.email.endsWith(".preview") ? agreedOffer?.contact : undefined}),
       preview: d.isAdminPreview,
       paused: Boolean(d.user.disabledAt),
       paid: d.subscriptions.some(

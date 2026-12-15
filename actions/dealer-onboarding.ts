@@ -1,5 +1,6 @@
 "use server";
 
+import { requestVerification, redeemVerification } from "@/lib/dealers/onboarding/reverify";
 import { billingCampaignAvailable, isBillingCampaign } from "@/lib/dealers/billing/campaign";
 import { hasFreshOnboardingSession } from "@/lib/dealers/onboarding/session-cutoff";
 import { redirect } from "next/navigation";
@@ -44,7 +45,7 @@ import {
 
 const CLAIM_RATE = { windowMs: 10 * 60_000, maxRequests: 8 };
 
-export async function beginDealerOnboardingClaim(input: { token: string }) {
+export async function beginDealerOnboardingClaim(input: { token: string }):Promise<{error?:string;resumeBilling?:boolean;data?:{actionLink:string}}> {
   const parsed = onboardingClaimSchema.safeParse(input);
   if (!parsed.success) return { error: "This invitation link is not valid." };
   const tokenHash = hashOnboardingToken(parsed.data.token);
@@ -58,15 +59,16 @@ export async function beginDealerOnboardingClaim(input: { token: string }) {
   if (bootstrapRateError) return { error: bootstrapRateError };
 
   try {
-    const invite = await db.dealerOnboardingInvite.findUnique({ where: { tokenHash }, include: { campaign: { select: {key:true} } } });
+    let invite = await db.dealerOnboardingInvite.findUnique({ where: { tokenHash }, include: { campaign: { select: {key:true} } } });
     const now = new Date();
+    if (!invite && parsed.data.token.startsWith("verify_")) invite = await redeemVerification(tokenHash,now);
     if (!invite || !onboardingTokenMatches(parsed.data.token, invite.tokenHash)) {
       return { error: "This invitation link is not valid." };
     }
     if (!billingCampaignAvailable(invite.campaign?.key, invite.dealerId)) return {error:"This billing invitation is currently unavailable."};
     const billing = isBillingCampaign(invite.campaign?.key);
     if (billing && !await db.dealerBillingOffer.count({
-      where:{claimId:invite.id,dealerId:invite.dealerId,...(invite.status === "COMPLETED" ? {} : {status:"INVITED",expiresAt:{gt:now}})},
+      where:{claimId:invite.id,dealerId:invite.dealerId,...(invite.status === "COMPLETED" ? {} : {status:"INVITED"})},
     })) return {error:"This billing invitation is unavailable."};
     if (invite.status === "COMPLETED" && billing) {
       // A used invitation may resume normal sign-in, never grant another recovery session.
@@ -74,11 +76,8 @@ export async function beginDealerOnboardingClaim(input: { token: string }) {
     }
     const displayed = displayOnboardingStatus(invite.status, invite.expiresAt, now);
     if (displayed === "EXPIRED") {
-      await db.dealerOnboardingInvite.updateMany({
-        where: { id: invite.id, tokenHash, status: invite.status, expiresAt: { lte: now } },
-        data: { status: "EXPIRED" },
-      });
-      return { error: "This invitation has expired. Ask iTrader to send a new one." };
+      if ((invite.status==="SENT" || invite.status==="EXPIRED" || (invite.status==="CLAIMING" && (!invite.leaseExpiresAt || invite.leaseExpiresAt<=now)))) return await requestVerification(invite);
+      return {error:"Please contact iTrader to verify your account owner email."};
     }
     if (
       invite.status !== "SENT" &&

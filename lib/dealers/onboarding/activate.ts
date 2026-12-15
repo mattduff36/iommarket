@@ -1,7 +1,7 @@
 import { billingCampaignAvailable, isBillingCampaign } from "@/lib/dealers/billing/campaign";
 import type { Prisma } from "@prisma/client";
 import { recordAcceptance } from "@/lib/policy/acceptance";
-import { planPromotionGrant, type PromotionGrantSnapshot } from "@/lib/dealers/onboarding/grant-plan";
+import { ONBOARDING_PRO_ENDS_AT, planPromotionGrant, type PromotionGrantSnapshot } from "@/lib/dealers/onboarding/grant-plan";
 import { buildOnboardingPolicySnapshot } from "@/lib/dealers/onboarding/policy-snapshot";
 
 type ClaimClient = Prisma.TransactionClient;
@@ -146,11 +146,11 @@ export async function commitOnboardingClaim(
 
   const billing = isBillingCampaign(invite.campaign?.key) ? await tx.dealerBillingOffer.findUnique({where:{claimId:invite.id}}) : null;
   if (isBillingCampaign(invite.campaign?.key) && !billing) throw new OnboardingClaimError("This billing invitation is unavailable.");
-  if(billing && (billing.status !== "INVITED" || billing.expiresAt <= input.now)) throw new OnboardingClaimError("This billing invitation has expired or was withdrawn.");
+  if(billing && (billing.status !== "INVITED")) throw new OnboardingClaimError("This billing invitation is no longer available.");
   if (billing && (billing.dealerId !== dealer.id || dealer.subscriptions.some(s =>
     s.source === "PAYMENT" && s.status === "ACTIVE" && s.currentPeriodEnd && s.currentPeriodEnd > input.now
   ))) throw new OnboardingClaimError("This dealer account no longer qualifies for the offer.");
-  const grant = billing ? {kind:"billing" as const,subscriptionId:null,startsAt:input.now,endsAt:billing.fixedEnd} : planPromotionGrant({
+  const grant = billing || input.now>=ONBOARDING_PRO_ENDS_AT ? {kind:"billing" as const,subscriptionId:null,startsAt:input.now,endsAt:billing?.fixedEnd??null} : planPromotionGrant({
     subscriptions: dealer.subscriptions as PromotionGrantSnapshot[],
     now: input.now,
     campaignId: invite.campaignId,

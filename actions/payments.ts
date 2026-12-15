@@ -511,9 +511,12 @@ async function createDealerSubscriptionBody(input: {
   }
 
   const { isProductionDealerBillingTarget, getOnboardingRippleLink } = await import("@/lib/dealers/billing/ripple-links");
+  if (isProductionDealerBillingTarget() && await db.subscription.count({where:{
+    dealerId:user.dealerProfile.id,source:"PAYMENT",paymentProvider:"RIPPLE",providerLifecycle:"PAUSED"
+  }})) return {error:"Your subscription is paused. Contact iTrader to resume it before starting another checkout."};
   if (isProductionDealerBillingTarget() && (await db.dealerBillingOffer.findMany({
     where: { dealerId: user.dealerProfile.id, rippleLinkCode: { not: null }, OR: [
-      {status: {in:["ARRANGED","ACTIVE","FAILED"]}}, {status:"INVITED", expiresAt:{gt:new Date()}}, {status:"INVITED", rippleCheckoutStartedAt:{not:null}}
+      {status: {in:["ARRANGED","ACTIVE","FAILED"]}}, {status:"INVITED", OR:[{mode:"signup"},{fixedEnd:{gt:new Date()}}]}, {status:"INVITED", rippleCheckoutStartedAt:{not:null}}
     ] }, select: {rippleLinkCode:true},
   })).some(offer => getOnboardingRippleLink(offer.rippleLinkCode))) {
     return {error:"You have a Dealer Pro billing arrangement. Review your existing offer from your dealer dashboard."};

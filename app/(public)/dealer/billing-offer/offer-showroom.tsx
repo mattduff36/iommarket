@@ -7,7 +7,7 @@ import {
   formatPence,
   type DealerCheckoutQuote,
 } from "@/lib/dealers/billing/checkout";
-import { invitationExpiryNotice } from "@/lib/dealers/billing/schedule";
+
 import type { OfferTerms } from "@/lib/dealers/billing/types";
 import { formatIsleOfManDateTime } from "@/lib/dealers/onboarding/campaign-window";
 import { listingPhotoSelect, toListingPhotoSource } from "@/lib/images/photo";
@@ -25,7 +25,6 @@ export async function OfferShowroom({
   quote,
   switchNotice,
   fixedEnd,
-  expires,
 }: {
   offerId: string;
   live?: boolean;
@@ -176,7 +175,7 @@ export async function OfferShowroom({
           <ContinueToPayment offerId={offerId} live={live} started={started} confirmation={quote.confirmation} />
           <p className="text-xs text-text-secondary">
             {quote.cancellationNotice && quote.cancellationNotice + " "}
-            {invitationExpiryNotice(expires)}
+            {"Your invitation stays open. After the free period, current plans apply. Older links require email verification."}
           </p>
         </section>
       </div>

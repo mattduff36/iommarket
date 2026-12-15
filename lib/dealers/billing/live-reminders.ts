@@ -35,7 +35,7 @@ export async function sendLiveBillingReminder(
       const waiting = offer.status === "INVITED";
       if (waiting && (offer.rippleCheckoutStartedAt || offer.rippleSignupId))
         return false;
-      if (!waiting && !offer.rippleSignupId) return false;
+      if (!waiting && (!offer.rippleSignupId || offer.rippleLastEventType==="subscription.paused")) return false;
       const view = offerView(offer);
       if (
         view.mode !== "signup" && (!offer.fixedEnd || (waiting && offer.fixedEnd <= now))
@@ -44,6 +44,7 @@ export async function sendLiveBillingReminder(
       const firstDue = waiting
         ? firstChargeDate(view.terms, view.mode, offer.fixedEnd, now)
         : offer.firstDue;
+      if (!waiting && offer.nextDue && +offer.nextDue!==+(offer.firstDue??0)) return false;
       if (
         !firstDue ||
         resolveOnboardingRippleLink({
@@ -68,7 +69,8 @@ export async function sendLiveBillingReminder(
         )
       )
         return false;
-      const recipient = claim?.recipientEmailNorm ?? offer.contact;
+      const recipient = dealer.user.email.endsWith(".preview") ? claim?.recipientEmailNorm : dealer.user.email;
+      if (!recipient || (claim && recipient.toLowerCase() !== claim.recipientEmailNorm)) return false;
       const notice = reminderFor(offer, settings, now, true, recipient);
       if (!notice) return false;
       const href = !waiting
@@ -99,6 +101,12 @@ export async function sendLiveBillingReminder(
 }
 
 export async function processLiveBillingReminders() {
+  let additional={sent:0,failed:0};
+  const membershipMail=process.env.DEALER_MEMBERSHIP_MAIL === "1";
+  if (membershipMail && isLiveDealerOnboardingEnabled()) {
+    const {processMembershipNotices}=await import("./membership-notices");
+    additional=await processMembershipNotices();
+  }
   if (!isLiveDealerOnboardingEnabled()) return { sent: 0, failed: 0 };
   const settings = await loadSettings();
   const now = new Date();
@@ -114,7 +122,7 @@ export async function processLiveBillingReminders() {
       },
       rippleLinkCode: { not: null },
       OR: [
-        ...(settings.signupEmails
+        ...(!membershipMail && settings.signupEmails
           ? [
               {
                 status: "INVITED" as const,
@@ -147,5 +155,5 @@ export async function processLiveBillingReminders() {
       if (!(error instanceof OfferError)) failed++;
     }
   }
-  return { sent, failed };
+  return {sent:sent+additional.sent,failed:failed+additional.failed};
 }

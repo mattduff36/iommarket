@@ -46,7 +46,8 @@ const end = new Date("2027-01-01T18:00:00Z");
 function form(terms = defaults.templates[0], mode = "grant") {
   const f = new FormData();
   f.set("dealerId", "dealer");
-  f.set("contact", "billing@example.org");
+  f.set("contact", dealer.user.email);
+  f.set("ownerEmail", dealer.user.email);
   f.set("mode", mode);
   f.set("terms", JSON.stringify(terms));
   return f;
@@ -70,9 +71,10 @@ describe("issuing dated dealer invitations", () => {
     const formData = form(defaults.templates[0], "fixed");
     formData.set("fixedEnd", "2027-12-07T00:00:00.000Z");
     formData.set("contact", "sales@bcccars.im");
+    formData.set("ownerEmail", "sales@bcccars.im");
     formData.set("op", "save-draft");
     vi.setSystemTime(new Date("2026-12-07T12:00:00Z"));
-    tx.dealerProfile.findUnique.mockResolvedValue({ ...dealer, slug: "bcc-cars" });
+    tx.dealerProfile.findUnique.mockResolvedValue({ ...dealer, slug: "bcc-cars",user:{...dealer.user,email:"sales@bcccars.im"} });
     tx.subscription.findFirst.mockResolvedValue(null);
     return formData;
   }
@@ -198,8 +200,8 @@ describe("issuing dated dealer invitations", () => {
     const data = form();
     data.set("packageCode", "C0B42DA1FA3D4125");
     data.set("expectedGrantEnd", end.toISOString());
-    tx.dealerBillingContact.findUnique.mockResolvedValue({ email: "changed@example.org" });
-    await expect(issueOffer(data, "admin")).rejects.toThrow(/billing email changed/);
+    tx.dealerProfile.findUnique.mockResolvedValue({...dealer,user:{...dealer.user,email:"changed@example.org"}});
+    await expect(issueOffer(data, "admin")).rejects.toThrow(/account owner email/);
     expect(tx.dealerBillingOffer.update).not.toHaveBeenCalled();
     expect(tx.dealerBillingOffer.create).not.toHaveBeenCalled();
   });

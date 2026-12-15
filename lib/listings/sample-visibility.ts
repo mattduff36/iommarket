@@ -12,6 +12,7 @@ import {
 export const PLACEHOLDER_AUTH_PREFIX = "00000000-0000-0000-0000-";
 
 export interface SampleVisibility extends Partial<DatabaseSyncVisibility> {
+  dealerGrace?: unknown;
   excludePreviewPacks?: boolean;
   privateListings: boolean;
   dealerListings: boolean;
@@ -174,6 +175,7 @@ export function isHiddenSampleUser(input: {
 
 export async function getSampleVisibility(): Promise<SampleVisibility> {
   const settings = await getSettings([
+    "dealer.membership.grace",
     SETTING_KEYS.SAMPLE_PRIVATE_LISTINGS_VISIBLE,
     SETTING_KEYS.SAMPLE_DEALER_LISTINGS_VISIBLE,
     ...(isStagingOnlyFeatureEnabled() ? [DATABASE_SYNC_VISIBILITY_KEY] : []),
@@ -181,6 +183,7 @@ export async function getSampleVisibility(): Promise<SampleVisibility> {
   const privateListings = settings.get(SETTING_KEYS.SAMPLE_PRIVATE_LISTINGS_VISIBLE);
   const dealerListings = settings.get(SETTING_KEYS.SAMPLE_DEALER_LISTINGS_VISIBLE);
   return {
+    dealerGrace: settings.get("dealer.membership.grace") ?? {},
     privateListings: typeof privateListings === "boolean" ? privateListings : true,
     dealerListings: typeof dealerListings === "boolean" ? dealerListings : true,
     ...await getDatabaseSyncVisibility(settings),

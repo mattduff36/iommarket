@@ -81,6 +81,7 @@ export async function adminBilling(
       const result = await issueOffer(form, admin.id);
       refresh();
       if (result.draft) return {};
+      if (!live) return {claimPath:result.claimPath};
       {
         try {
           await deliverBillingEmail(result.recipient, dealerBillingEmail(result, "invitation", new Date(), billingEmailUrl(result.claimPath)), undefined, scope);
@@ -258,11 +259,12 @@ export async function adminBilling(
           { ...o, dealerName: dealer.name, expiresAt }, kind, now,
           path ? billingEmailUrl(path) : undefined,
         ) : undefined;
-        return { claimPath, email, recipient: claim?.recipientEmailNorm ?? o.contact };
+        return { claimPath, email, recipient: dealer.user.email.endsWith(".preview") ? claim?.recipientEmailNorm : dealer.user.email };
       });
       refresh();
-      if (result.email) {
+      if (live && result.email) {
         try {
+          if (!result.recipient) throw new OfferError("Check account owner email.");
           await deliverBillingEmail(result.recipient, result.email, undefined, dealerId);
         } catch {
           return {
@@ -311,8 +313,8 @@ export async function dealerBilling(
           throw new OfferError("Finish claiming your dealer account first.");
         if (o.status !== "INVITED") throw new OfferError("This invitation is no longer available. Review your billing status.");
         const now = new Date();
-        if (o.expiresAt <= now || (o.mode !== "signup" && (!o.fixedEnd || o.fixedEnd <= now)))
-          throw new OfferError("This invitation has expired. Ask iTrader for an updated offer.");
+        if ((o.mode !== "signup" && (!o.fixedEnd || o.fixedEnd <= now)))
+          throw new OfferError("The free period has ended. Review current plans before payment.");
         const { dealerCheckoutQuote } = await import("@/lib/dealers/billing/checkout");
         const { offerView } = await import("@/lib/dealers/billing/repository");
         const offer = offerView(o);
@@ -382,7 +384,7 @@ export async function readDealerCheckoutStatus(offerId: string) {
   if (offer?.id !== offerId || Boolean(offer.rippleLinkCode) !== isLiveDealerOnboardingEnabled(process.env, user.dealerProfile.id)) return "changed";
   if (offer.status === "ARRANGED" || offer.status === "ACTIVE") return (!offer.rippleLinkCode || offer.rippleSignupId) ? "complete" : "changed";
   const now = new Date();
-  if (offer.status !== "INVITED" || offer.expiresAt <= now ||
+  if (offer.status !== "INVITED" ||
       (offer.mode !== "signup" && (!offer.fixedEnd || offer.fixedEnd <= now))) return "changed";
   return "pending";
 }

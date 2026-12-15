@@ -23,7 +23,7 @@ export async function startDatedCheckout(dealerId: string, userId: string, offer
     const now = new Date();
     if (isBccFixedOffer(dealer.slug, offer.fixedEnd) && !bccSignupOpen(now)) throw new OfferError("The signup deadline has passed.");
     const storedLink = getOnboardingRippleLink(offer.rippleLinkCode);
-    if (offer.status !== "INVITED" || offer.expiresAt <= now || !storedLink)
+    if (offer.status !== "INVITED" || !storedLink)
       throw new OfferError("Ask iTrader to update your invitation.");
     const rolling = storedLink.monthsFromSignup > 0;
     if (rolling ? offer.mode !== "signup" || offer.fixedEnd !== null :
@@ -52,7 +52,7 @@ export async function startDatedCheckout(dealerId: string, userId: string, offer
     const reference = createRippleReference({purpose:"dealer_onboarding", targetId:offer.id, linkCode:link.code});
     const claims = parseRippleReference(reference, link.code);
     if (claims?.purpose !== "dealer_onboarding" || claims.targetId !== offer.id) throw new OfferError("Contact iTrader to review this checkout.");
-    await tx.dealerBillingOffer.update({where:{id:offer.id}, data:{rippleMerchantReference:reference, rippleCheckoutStartedAt:now,
+    await tx.dealerBillingOffer.update({where:{id:offer.id}, data:{expiresAt:new Date(Math.max(+offer.expiresAt,+now + 30 * 60_000)), rippleMerchantReference:reference, rippleCheckoutStartedAt:now,
       history: [...history(offer.history), { at: now.toISOString(),
         message: "Ripple checkout started. Quoted first collection " + firstDue.toISOString() + ".",
       }]}});
@@ -60,7 +60,7 @@ export async function startDatedCheckout(dealerId: string, userId: string, offer
       kind: "DEALER_SUBSCRIPTION", dealerId, userId, merchantReference: reference,
       productCode: link.code, amountPence: link.setupPence, currency: "gbp", tier: link.tier,
       environment: "production", createdAt: now,
-      expiresAt: new Date(Math.min(+offer.expiresAt, +now + 30 * 60_000)),
+      expiresAt: new Date(+now + 30 * 60_000),
     } });
     const url = new URL(link.url);
     url.searchParams.set("reference", reference);
