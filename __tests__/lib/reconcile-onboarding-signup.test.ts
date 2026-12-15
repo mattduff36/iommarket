@@ -6,6 +6,8 @@ import { installRippleTestEnv, rippleEnvelope } from "./ripple-test-env";
 const { apply, tx } = vi.hoisted(() => ({
   apply: vi.fn(),
   tx: {
+    paymentCheckoutAttempt:{count:vi.fn()},
+    paymentCheckoutObservation: { findMany:vi.fn() },
     $queryRaw: vi.fn(),
     paymentWebhookInbox: { findMany: vi.fn(), update: vi.fn() },
     dealerBillingOffer: {
@@ -46,12 +48,18 @@ const offer = {
   rippleCheckoutStartedAt: new Date("2027-03-31T22:59:59.251Z"), rippleMerchantReference: "reference", status: "INVITED",
 };
 const input = {
-  source: "hosted return" as const, offerId: offer.id, email, paymentJobRef: job,
+  source: "hosted return" as const, attemptId:"a", offerId: offer.id, email, paymentJobRef: job,
   productCode: rolling, merchantReference: "reference", userId: "user", dealerId: "dealer",
 };
 beforeEach(() => {
   vi.resetAllMocks();
   installRippleTestEnv();
+  vi.spyOn(Date,"now").mockReturnValue(Date.parse(signup)+1000);
+  tx.paymentCheckoutObservation.findMany.mockResolvedValue([{observedAt:offer.rippleCheckoutStartedAt,
+    attempt:{id:"a",kind:"DEALER_SUBSCRIPTION",dealerId:"dealer",userId:"user",user:{email},
+      merchantReference:"reference", productCode:rolling, tier:"STARTER",amountPence:100,
+      createdAt:offer.rippleCheckoutStartedAt, expiresAt:new Date(Date.parse(signup)+5000),
+      currency:"gbp",environment:"production",status:"RETURNED",observations:[{}]}}]);
   tx.dealerBillingOffer.findUnique.mockResolvedValue(offer);
   tx.dealerBillingOffer.findUniqueOrThrow.mockResolvedValue({ history: [] });
   tx.dealerBillingOffer.count.mockResolvedValue(1);

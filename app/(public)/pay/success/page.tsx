@@ -1,3 +1,4 @@
+import { hostedJobReference } from "@/lib/payments/hosted-job-reference";
 import type { Metadata } from "next";
 import { HostedPaymentReturn } from "@/components/payments/hosted-payment-return";
 import { HostedPaymentConfirmation } from "@/components/payments/hosted-payment-confirmation";
@@ -9,10 +10,10 @@ export const metadata: Metadata = {
 };
 
 export default async function PaymentSuccessPage({ searchParams }: {
-  searchParams: Promise<{ paymentjobref?: string | string[] }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { paymentjobref } = await searchParams;
-  const valid = typeof paymentjobref === "string" && /^\d{10,30}$/.test(paymentjobref);
+  const paymentjobref = hostedJobReference(await searchParams);
+  const valid = paymentjobref !== undefined;
   return <HostedPaymentReturn outcome="success" paymentJobRef={valid ? paymentjobref : undefined}>
     {valid ? <HostedPaymentConfirmation paymentJobRef={paymentjobref} /> : null}
   </HostedPaymentReturn>;

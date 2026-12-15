@@ -155,6 +155,7 @@ export const reconcileRipplePaymentSchema = z
       .trim()
       .regex(/^\d{1,64}$/, "Enter the numeric Ripple payment job reference"),
     providerEventAt: z.coerce.date(),
+    manualFeatureDelivered: z.literal(true).optional(),
     confirmedAmountCurrencyProduct: z.literal(true),
     confirmedCurrentlyPaidAndNotRefunded: z.literal(true),
     verifiedEmailCorrection: z.object({

@@ -77,6 +77,34 @@ export async function applyDatedRippleSetup(tx: Tx, o: DealerBillingOffer, e: Ev
     throw new Error("Dated Ripple setup collision");
   }
   if (existing || o.status !== "INVITED") throw new Error("Dated Ripple offer is unavailable");
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${"ripple-signup:" + e.signupId}))::text`;
+  if (!o.rippleMerchantReference) throw new Error("Invalid Ripple reference");
+  const attempt = await tx.paymentCheckoutAttempt.findUnique({
+    where: { merchantReference: o.rippleMerchantReference },
+    include: { dealer: { select: { userId: true } }, user: { select: { email: true, disabledAt: true, deletedAt: true } } },
+  });
+  if (attempt && (attempt.kind !== "DEALER_SUBSCRIPTION" || attempt.environment !== "production" ||
+      attempt.dealerId !== o.dealerId || attempt.userId !== attempt.dealer?.userId ||
+      attempt.user.disabledAt || attempt.user.deletedAt || attempt.currency !== "gbp" ||
+      attempt.productCode !== product.code || attempt.tier !== product.tier || attempt.amountPence !== product.setupPence ||
+      !["OPEN","RETURNED","REVIEW"].includes(attempt.status) ||
+      +attempt.createdAt !== +o.rippleCheckoutStartedAt! || e.eventTimestamp! > attempt.expiresAt ||
+      +e.eventTimestamp! > Date.now() + 5000 || !e.customerEmail ||
+      e.customerEmail.trim().toLowerCase() !== o.contact.trim().toLowerCase() ||
+      attempt.user.email.trim().toLowerCase() !== o.contact.trim().toLowerCase()))
+    throw new Error("Conflicting Ripple setup evidence");
+  const conflict = await tx.paymentWebhookInbox.findFirst({
+    where: { OR: [
+      { minimizedPayload: { path: ["signup_id"], equals: e.signupId! },
+        eventType: { in: ["subscription.cancelled", "payment.refunded", "payment.failed", "subscription.paused"] } },
+      { paymentReference: reference, eventType: { not: "payment.received" } },
+      { merchantReference: null, eventType: "payment.received", linkCode: product.code, recurring: true,
+        customerEmailNorm: o.contact?.trim().toLowerCase(), paymentReference: { not: reference },
+        eventTimestamp: { gte: new Date(Math.floor(+o.rippleCheckoutStartedAt! / 1000)*1000), lt: o.expiresAt } },
+      { merchantReference: o.rippleMerchantReference, eventType: "payment.received", paymentReference: { not: reference } },
+    ] }, select: { id: true },
+  });
+  if (conflict) throw new Error("Conflicting Ripple setup evidence");
   const [usedSignup, listingPayment, priorCharge] = await Promise.all([
     tx.subscription.findUnique({ where: { providerSubscriptionId: e.signupId! }, select: { id: true } }),
     tx.payment.findUnique({ where: { providerPaymentId: reference }, select: { id: true } }),
@@ -109,6 +137,10 @@ export async function applyDatedRippleSetup(tx: Tx, o: DealerBillingOffer, e: Ev
     select: { id: true },
   });
   if (laterGrant) throw new Error("Dealer grant changed before Ripple setup");
+  await tx.paymentCheckoutAttempt.updateMany({
+    where: { merchantReference: o.rippleMerchantReference, dealerId: o.dealerId, kind: "DEALER_SUBSCRIPTION" },
+    data: { status: "CONFIRMED", confirmedAt: new Date() },
+  });
   await tx.dealerProfile.update({ where: { id: o.dealerId }, data: { tier: product.tier } });
   if (product.monthsFromSignup > 0) {
     // The £1 signup purchases the introductory period; record it as paid coverage and revenue once.

@@ -84,10 +84,10 @@ export default async function BillingOfferPage({
     (o.status === "ARRANGED" || o.status === "ACTIVE")
   )
     redirect("/dealer/dashboard");
-  if (live && invited && o.rippleCheckoutStartedAt && params.issue === "pending") {
+  if (live && invited && o.rippleCheckoutStartedAt) {
     return <ActiveOfferNavigation><main className={panel}>
       <h1 className="text-2xl font-bold">Confirming your billing setup</h1>
-      <p>We are checking the result with Ripple. Please leave this page open. Your dashboard will open when billing is confirmed.</p>
+      <p>We are checking the result with Ripple. Do not pay again. You can close this page. If you stopped before paying or confirmation is delayed, contact iTrader to check your setup.</p>
       <ContinueToPayment offerId={o.id} pendingOnly />
     </main></ActiveOfferNavigation>;
   }

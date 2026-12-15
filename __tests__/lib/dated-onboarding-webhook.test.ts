@@ -13,6 +13,7 @@ const { tx, verified, record } = vi.hoisted(() => ({
   verified: vi.fn(),
   record: vi.fn(),
   tx: {
+    paymentWebhookInbox: {findFirst:vi.fn()}, paymentCheckoutAttempt:{findUnique:vi.fn(),updateMany:vi.fn()},
     $queryRaw: vi.fn(),
     dealerProfile: { update: vi.fn(), findUnique: vi.fn() },
     dealerBillingOffer: {

@@ -436,6 +436,8 @@ async function payForListingBody(input: PayForListingInput) {
     }
     return { data: { checkoutUrl: presentHostedCheckoutUrl(boundSession.url) } };
   } catch (err) {
+    if (err instanceof Error && err.message === "CHECKOUT_CONFIRMATION_PENDING")
+      return { error: "A checkout is already open or awaiting confirmation. Do not pay again. Check your account or contact iTrader." };
     const known = toUserPaymentError(err instanceof Error ? err.message : "");
     if (known) {
       if (!isMissingListingPaymentUrlError(err)) {
@@ -586,6 +588,8 @@ async function createDealerSubscriptionBody(input: {
     });
     return { data: { checkoutUrl: presentHostedCheckoutUrl(boundSession.url) } };
   } catch (err) {
+    if (err instanceof Error && err.message === "CHECKOUT_CONFIRMATION_PENDING")
+      return { error: "A checkout is already open or awaiting confirmation. Do not pay again. Check your account or contact iTrader." };
     const known = toUserPaymentError(err instanceof Error ? err.message : "");
     if (known) {
       await captureWithoutMasking(() => captureException({
@@ -728,6 +732,8 @@ async function upgradeFeaturedBody(listingId: string) {
     });
     return { data: { checkoutUrl: presentHostedCheckoutUrl(boundSession.url), accountEmail: user.email } };
   } catch (err) {
+    if (err instanceof Error && err.message === "CHECKOUT_CONFIRMATION_PENDING")
+      return { error: "A checkout is already open or awaiting confirmation. Do not pay again. Check your account or contact iTrader." };
     const known = toUserPaymentError(err instanceof Error ? err.message : "");
     if (known) {
       await captureWithoutMasking(() => captureException({

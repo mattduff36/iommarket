@@ -27,6 +27,8 @@ function replayablePayload(value: unknown): RippleMinimizedPayload {
 
 function inboxErrorCode(error: unknown): string {
   const message = error instanceof Error ? error.message : "WEBHOOK_PROCESS";
+  if (message === "Conflicting Ripple setup evidence") return "SETUP_CONFLICT";
+  if (message === "Dated Ripple setup collision") return "CHARGE_COLLISION";
   if (message.startsWith("STAGING_RELAY_")) return "STAGING_RELAY_FAILED";
   if (message.includes("Unknown Ripple product")) return "UNKNOWN_PRODUCT";
   if (message.includes("Invalid Ripple reference")) return "INVALID_REFERENCE";
@@ -251,7 +253,9 @@ export async function processRippleInboxRecord(inboxId: string) {
     }
     return { status: "processed" as const };
   } catch (error) {
-    const code = inboxErrorCode(error);
+    const code = error instanceof Error && error.message === "Awaiting verified Ripple setup" &&
+      inbox.eventType === "payment.received" && !inbox.merchantReference && inbox.recurring
+      ? "SETUP_REFERENCE_REQUIRED" : inboxErrorCode(error);
     const quarantined =
       code === "UNKNOWN_PRODUCT" || code === "CHARGE_COLLISION";
     const failed = await db.paymentWebhookInbox.updateMany({
@@ -276,6 +280,12 @@ export async function processRippleInboxRecord(inboxId: string) {
       }))
     ) {
       return { status: "quarantined" as const };
+    }
+    if (inbox.paymentReference && ["MISSING_REFERENCE", "SETUP_REFERENCE_REQUIRED"].includes(code)) {
+      try {
+        const { recoverObservedReceipt } = await import("./ripple-confirmation");
+        if (await recoverObservedReceipt(inbox.paymentReference) === "confirmed") return { status: "processed" as const };
+      } catch { /* Scheduled recovery can retry after transient database faults. */ }
     }
     await captureBusinessEvent({
       source: "WEBHOOK",
@@ -322,7 +332,10 @@ export async function retryFailedRippleWebhooks(limit = 25) {
     where: {
       attemptCount: { lt: RIPPLE_INBOX_MAX_ATTEMPTS },
       OR: [
-        { status: "FAILED" },
+        { status: "FAILED", OR: [
+          { lastErrorCode: null },
+          { lastErrorCode: { notIn: ["MISSING_REFERENCE", "SETUP_REFERENCE_REQUIRED", "INVALID_REFERENCE", "AMOUNT_MISMATCH", "SETUP_CONFLICT"] } },
+        ] },
         { status: "PENDING", updatedAt: { lte: staleBefore } },
         { status: "PROCESSING", updatedAt: { lte: staleBefore } },
       ],

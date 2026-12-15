@@ -309,7 +309,7 @@ describe("RIP-TXN-001 webhook inbox recovery", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           OR: expect.arrayContaining([
-            { status: "FAILED" },
+            expect.objectContaining({ status: "FAILED", OR: expect.arrayContaining([expect.objectContaining({lastErrorCode:{notIn:expect.arrayContaining(["SETUP_REFERENCE_REQUIRED","MISSING_REFERENCE"])}})]) }),
             expect.objectContaining({ status: "PENDING" }),
             expect.objectContaining({ status: "PROCESSING" }),
           ]),

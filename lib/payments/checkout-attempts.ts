@@ -96,11 +96,31 @@ export async function persistCheckoutAttempt(
   const expiresAt = new Date(now.getTime() + ATTEMPT_LIFETIME_MS);
 
   return runPaymentSerializable(async (tx) => {
+    // Guard concurrent attempts with an indistinguishable payer and product.
+    if (runtimeEnvironment() === "production") {
+      const conflict = await tx.paymentCheckoutAttempt.findFirst({
+        where: { userId: input.userId, environment: "production",
+          ...(input.dealerId ? { dealerId: input.dealerId } : { productCode: input.productCode }),
+          OR: [{status:{in:["RETURNED","REVIEW"]}}, {status:"OPEN", expiresAt:{gt:now}}] },
+        select: { id: true },
+      });
+      const payer = await tx.user.findUniqueOrThrow({ where:{ id:input.userId }, select:{ email:true } });
+      const unmatched = await tx.paymentWebhookInbox.findFirst({
+        where: { customerEmailNorm:payer.email.trim().toLowerCase(), linkCode: input.productCode,
+          eventType:"payment.received", status:{in:["FAILED","PENDING","PROCESSING"]} },
+        select:{id:true},
+      });
+      if (conflict || unmatched) throw new Error("CHECKOUT_CONFIRMATION_PENDING");
+    }
     const existing = await findReusableAttempt(tx, input, now);
     if (existing) {
       if (!sameContract(existing, input)) {
         throw new Error("Existing checkout attempt does not match the payment contract");
       }
+      if (runtimeEnvironment() === "production" && (existing.returnedAt ||
+          !["OPEN","EXPIRED"].includes(existing.status) || await tx.paymentWebhookInbox.findFirst({
+            where: { merchantReference: existing.merchantReference }, select: { id:true },
+          }))) throw new Error("CHECKOUT_CONFIRMATION_PENDING");
       if (existing.status !== "EXPIRED" &&
         (existing.status !== "OPEN" || existing.expiresAt > now)) {
         return existing;
