@@ -166,7 +166,7 @@ export function parseRippleWebhookEnvelope(payload: unknown): {
   const customerEmail = asString(data.customer_email);
   const amount = parsePoundsToPence(data.amount);
   const currency = asString(data.currency)?.toLowerCase() ?? null;
-  const cancellationWithoutCurrency = rawType === "subscription.cancelled" && data.currency == null &&
+  const cancellationWithoutCurrency = ["subscription.cancelled","subscription.paused","subscription.resumed"].includes(rawType) && data.currency == null &&
     Boolean(signupId && signupId.length <= 255) && data.currency_code == null && data.ccy == null;
   if (currency !== "gbp" && !cancellationWithoutCurrency) {
     throw new Error("Ripple webhook currency must be GBP");

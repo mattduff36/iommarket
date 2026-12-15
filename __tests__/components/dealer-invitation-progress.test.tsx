@@ -67,7 +67,7 @@ describe("admin invitation progress", () => {
     mocks.claims.mockResolvedValue([{ ...claim, status: "SENT", claimedAt: null, completedAt: null,
       expiresAt: new Date("2026-12-04"), events: [{ createdAt: claim.createdAt, toStatus: "SEND_FAILED" }] }]);
     const html = renderToStaticMarkup(await InvitationProgressPanel({ billing: false, live: false, now }));
-    expect(html).toContain("Invitation expired");
+    expect(html).toContain("Open - verify owner email");
     expect(html).toContain("Email send failed");
   });
 });

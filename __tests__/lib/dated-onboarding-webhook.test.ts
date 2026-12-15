@@ -360,6 +360,22 @@ describe("verified dated Ripple billing", () => {
     expect(tx.dealerBillingOffer.update).not.toHaveBeenCalled();
     expect(record).not.toHaveBeenCalled();
   });
+ it.each(["subscription.paused","subscription.resumed"] as const)("binds %s and ignores stale or cancelled state",async type=>{
+  const parsed=event(type,{currency:undefined,amount:undefined,link_code:null,merchant_reference:null});
+  const replay=eventFromMinimizedPayload({minimized:parsed.minimized,customerEmailNorm:null});
+  await expect(handleDatedRippleEvent(replay)).rejects.toThrow(/bound Ripple signup/);
+  tx.dealerBillingOffer.findUnique.mockResolvedValue({id:"dealer-offer",rippleLinkCode:code});
+  const bound={...offer(),firstDue:due,rippleSignupId:"signup-42",status:"ARRANGED"};
+  tx.dealerBillingOffer.findUniqueOrThrow.mockResolvedValue(bound);
+  await handleDatedRippleEvent(replay);
+  expect(tx.dealerBillingOffer.update.mock.calls[0][0].data.rippleLastEventType).toBe(type);
+  tx.dealerBillingOffer.findUniqueOrThrow.mockResolvedValue({...bound,rippleLastEventAt:new Date("2026-12-09")});
+  await handleDatedRippleEvent(replay);
+  tx.dealerBillingOffer.findUniqueOrThrow.mockResolvedValue({...bound,status:"CANCELLED"});
+  await handleDatedRippleEvent(replay);
+  expect(tx.dealerBillingOffer.update).toHaveBeenCalledTimes(1);
+  expect(record).not.toHaveBeenCalled();
+ });
   it("replays a currency-less cancellation only for its already bound signup", async () => {
     const parsed = event("subscription.cancelled", { currency: undefined, amount: undefined, link_code: null, merchant_reference: null });
     const replay = eventFromMinimizedPayload({ minimized: parsed.minimized, customerEmailNorm: null });

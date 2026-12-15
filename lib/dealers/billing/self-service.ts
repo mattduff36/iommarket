@@ -63,14 +63,11 @@ export async function prepareContinuation(dealerId: string, userId: string) {
       throw new OfferError(
         "Ask iTrader for an approved payment link for your grant end date.",
       );
-    const billingContact = await tx.dealerBillingContact.findUnique({
-      where: { dealerId },
-    });
     await tx.dealerBillingOffer.create({
       data: {
         dealerId,
         createdBy: userId,
-        contact: billingContact?.email ?? d.user.email,
+        contact: d.user.email,
         status: "INVITED",
         rippleLinkCode: link?.code ?? null,
         terms,

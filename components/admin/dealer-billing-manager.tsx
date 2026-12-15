@@ -11,7 +11,7 @@ import {
 import { useRouter } from "next/navigation";
 import { formatGrantEnd } from "@/lib/dealers/billing/grant-dates";
 import { IssueOffer } from "./dealer-invitation-offers";
-import { BillingEmailEditor, FreeGrantEditor } from "./dealer-invitation-editors";
+import { FreeGrantEditor } from "./dealer-invitation-editors";
 import { DealerCurrentOffer } from "./dealer-current-offer";
 import { invitationStatusClass, offerStatusVariant } from "./dealer-onboarding-status";
 import { adminBilling } from "@/actions/dealer-billing";
@@ -59,7 +59,7 @@ function usableEmail(value: string) {
 }
 function matchesFilter(d: BillingDealer, filter: string) {
   if (filter === "missing") {
-    return !(usableEmail(d.email) || usableEmail(d.offer?.contact ?? ""));
+    return !(usableEmail(d.email));
   }
   if (filter === "expiring") {
     const remaining = d.grantEnd ? Date.parse(d.grantEnd) - Date.now() : -1;
@@ -166,7 +166,7 @@ export function DealerBillingManager({
           ? "You can review dealer grants, offers and billing settings. Billing invitations and payment setup are paused pending the Ripple check."
           : liveBilling
           ? "Invitations go to the dealer. Review the signup amount, monthly price and first payment date before sending."
-          : "Approved staging testers receive their own emails. Other dealer emails go to the admin performing the action. Scheduled reminders and collections are simulated."}
+          : "Staging only. Invitations can be previewed here. No billing emails are sent. Reminders and collections are simulated."}
       </p>
       <Tabs
         value={view}
@@ -231,7 +231,7 @@ export function DealerBillingManager({
                       <option value="expiring">
                         Grant ends within 14 days
                       </option>
-                      <option value="missing">Missing billing contact</option>
+                      <option value="missing">Missing account owner email</option>
                       {Object.entries(labels).map(([value, label]) => (
                         <option key={value} value={value}>
                           {label}
@@ -243,7 +243,7 @@ export function DealerBillingManager({
                 <AdminTable>
                   <TableHeader>
                     <TableRow>
-                      {["Dealer", "Access", "Billing contact", "Offer", "Invitation progress"].map(
+                      {["Dealer", "Access", "Account owner email", "Offer", "Invitation progress"].map(
                         (heading) => (
                           <TableHead key={heading}>{heading}</TableHead>
                         ),
@@ -256,8 +256,7 @@ export function DealerBillingManager({
                   <TableBody>
                     {matches.map((d) => {
                       const contact =
-                        usableEmail(d.email) ||
-                        usableEmail(d.offer?.contact ?? "");
+                        usableEmail(d.email);
                       const progress = progressByDealer[d.id];
                       const progressStatus = progress?.status ?? "No invitation";
                       const expanded = expandedDealerId === d.id;
@@ -336,7 +335,7 @@ export function DealerBillingManager({
                                   setError("");
                                 }}
                               >
-                                {prepareBilling ? "Prepare billing invitation" : "Manage"}
+                                {d.offer?.status === "DRAFT" ? "Edit draft" : prepareBilling ? "Prepare billing invitation" : "Manage"}
                               </Button>
                             </TableCell>
                           </TableRow>
@@ -402,7 +401,16 @@ export function DealerBillingManager({
                       />
                     </AdminRecordLink>
                   </div>
-                  {offer && (
+                  {offer?.status === "DRAFT" ? (
+                    <details className={panel}>
+                      <summary className="cursor-pointer text-sm font-medium">Saved draft and history</summary>
+                      <DealerCurrentOffer offer={offer} grantEnd={selected.grantEnd} statusLabel="Draft offer">
+                        <ul className="space-y-1 text-sm text-text-secondary">
+                          {offer.history.map((h, i) => <li key={i}>{dateLabel(h.at)} · {h.message}</li>)}
+                        </ul>
+                      </DealerCurrentOffer>
+                    </details>
+                  ) : offer && (
                     <DealerCurrentOffer offer={offer} grantEnd={selected.grantEnd} statusLabel={labels[offer.status] ?? offer.status}>
                       <div className="flex flex-wrap items-center gap-2 empty:hidden">
                         {offer.ripplePending && (
@@ -490,9 +498,9 @@ export function DealerBillingManager({
                     </DealerCurrentOffer>
                   )}
                   <section aria-labelledby={`invitation-review-${selected.id}`} className="space-y-4 rounded-lg border border-border p-3 sm:p-5">
-                    <h4 id={`invitation-review-${selected.id}`} className="font-semibold">Invitation review</h4>
+                    <h4 id={`invitation-review-${selected.id}`} className="font-semibold">{offer?.status === "DRAFT" ? "Edit draft offer" : "Invitation review"}</h4>
                     <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-                      <BillingEmailEditor key={selected.email} dealer={selected} busy={busy} submit={submit} />
+
                       <FreeGrantEditor key={selected.grantEnd ?? "none"} dealer={selected} busy={busy} submit={submit} />
                     </div>
                     {offer?.status === "ON_HOLD" ? (
@@ -501,8 +509,9 @@ export function DealerBillingManager({
                       </Button>
                     ) : (!offer || (!offer.ripplePending && ["DRAFT", "CANCELLED", "WITHDRAWN", "INVITED"].includes(offer.status))) && (
                       <IssueOffer
-                        key={JSON.stringify([selected.id, offer?.id, offer?.status, selected.email, selected.grantEnd])}
+                        key={JSON.stringify([selected.id, offer?.id, offer?.status, offer?.updatedAt, selected.email, selected.grantEnd])}
                         dealer={selected}
+                        live={liveBilling}
                         busy={busy}
                         submit={submit}
                       />

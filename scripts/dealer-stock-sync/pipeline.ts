@@ -49,6 +49,9 @@ export function pipelineResultFromSources(input: {
     sourceResults: guarded.sourceResults,
     reconciled: reconcileDealerVehicles(sourceResults),
     canArchive: !guarded.blocked &&
+      (input.dealer.key !== "manx-car-warehouse" || sourceResults.every(source =>
+        source.paginationUncertain === false && source.detailMissing === 0 && source.vehicles.length > 0 &&
+        source.vehicles.length === source.advertisedCount)) &&
       (input.dealer.key !== "bcc-cars" || sourceResults.every(source => source.paginationUncertain === false &&
         source.detailMissing === 0 && source.status === "ok" && source.vehicles.length > 0)) &&
       sourceResults.some((result) => result.status === "ok"),

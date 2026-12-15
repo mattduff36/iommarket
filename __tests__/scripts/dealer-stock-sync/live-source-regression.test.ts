@@ -5,6 +5,9 @@ import { extractDetailSpecs } from "@/scripts/dealer-stock-sync/connectors/named
 import { discoverStockPageUrls } from "@/scripts/dealer-stock-sync/connectors/html-extract";
 import { fetchWebsiteList } from "@/scripts/dealer-stock-sync/connectors/website-source";
 import { extractWebsiteDetailImages } from "@/scripts/dealer-stock-sync/html-media";
+import { runDealerPipeline } from "@/scripts/dealer-stock-sync/pipeline";
+import { desktopScrapeSubmission } from "@/scripts/dealer-stock-sync/desktop-job-runner";
+import { parseDesktopScrapeSubmission } from "@/lib/dealer-stock-sync/desktop-inventory";
 import { getDealer } from "@/scripts/dealer-stock-sync/registry";
 
 const browse = vi.hoisted(() => ({ withPublicPage: vi.fn() }));
@@ -120,11 +123,50 @@ describe("live stock source regressions", () => {
     const first = `<h2>2 vehicles in stock</h2>${card(firstId)}<a href="${next}">2</a>`;
     const second = `${card(secondId)}<a href="#offcanvasSearch">Search</a><a href="${next}">2</a>`;
     const list = (pageTwo: string) => fetchWebsiteList({ dealer, source,
-      fetchImpl: async url => new Response(String(url) === source.startUrl ? first : pageTwo) });
+      fetchImpl: async url => new Response(String(url).split("?")[0] === source.startUrl ? first : pageTwo) });
     const complete = await list(second);
+    expect(await list("<h2>3 vehicles in stock</h2>" + second)).toMatchObject({ paginationUncertain: true });
+    expect(await list(card(firstId) + second)).toMatchObject({ paginationUncertain: true });
+    const extra = card("aabbccdd-0000-4444-8888-aaaaaaaaaaaa");
+    const over = await list(extra + second);
+    expect(over.paginationUncertain).toBe(true);
+    expect(over.vehicles.length).toBeLessThanOrEqual(2);
+    const urls: URL[] = [];
+    await fetchWebsiteList({ dealer, source, fetchImpl: async url => {
+      urls.push(new URL(String(url)));
+      return new Response(urls.length === 1 ? first : second);
+    } });
+    expect(urls[0].searchParams.get("_stock")).toBeTruthy();
+    expect(urls[1].searchParams.get("_stock")).toBe(urls[0].searchParams.get("_stock"));
+    expect(urls[1].searchParams.get("order")).toBe("valuedesc");
+    expect(complete.startUrl).toBe(source.startUrl);
     expect(complete).toMatchObject({ status: "ok", pagesFetched: 2, advertisedCount: 2, paginationUncertain: false });
     expect(complete.vehicles.map(vehicle => vehicle.sourceVehicleId)).toEqual([firstId, secondId]);
     expect(await list("<html></html>")).toMatchObject({ pagesFetched: 2, advertisedCount: 2, paginationUncertain: true });
+  });
+
+  it.each([true, false])("submits only a coherent Manx retry or a protected incomplete result (recovers %s)", async recovers => {
+    const dealer = getDealer("manx-car-warehouse");
+    const vehicle = (n: number) => {
+      const id = `3ca02521-757e-47f1-bbf9-b4e800f9c70${n}`;
+      return `<div class="vehicle" data-finance="{&quot;Id&quot;:&quot;${id}&quot;,&quot;Price&quot;:18495}">
+        <a href="/nissan-qashqai-in-ballasalla-isle-of-man-${id}"><div id="makemodel"><h3>Nissan Qashqai</h3></div></a>
+        <div class="price">Sold</div></div>`;
+    };
+    const first = `<h2>2 vehicles in stock</h2>${vehicle(1)}<a href="/stock/used-vehicles-in-ballasalla-isle-of-man/2?order=valuedesc">2</a>`;
+    const pages = [first, vehicle(2) + vehicle(3), first, recovers ? vehicle(2) : vehicle(2) + vehicle(3)];
+    const requests: string[] = [];
+    const result = await runDealerPipeline(dealer, { delayMs: 0, fetchImpl: async url => {
+      requests.push(String(url));
+      return new Response(pages.shift());
+    } });
+    expect(requests).toHaveLength(4);
+    expect(requests[0]).not.toEqual(requests[2]);
+    const parsed = parseDesktopScrapeSubmission(dealer.key, JSON.parse(JSON.stringify(desktopScrapeSubmission(result))));
+    expect(result.canArchive).toBe(recovers);
+    expect(parsed.canArchive).toBe(recovers);
+    expect(parsed.sourceResults[0].paginationUncertain).toBe(!recovers);
+    expect(parsed.reconciled).toHaveLength(recovers ? 2 : 0);
   });
 
   it("uses the browser for Manx Car Warehouse only after plain HTTP fails", async () => {

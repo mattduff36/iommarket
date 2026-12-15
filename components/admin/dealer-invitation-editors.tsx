@@ -74,14 +74,14 @@ export function FreeGrantEditor({ dealer, busy, submit }: Props) {
   const value = end ? grantLastDay(end) : "";
   const partialDay = Boolean(end && grantEndAfterDay(value).getTime() !== end.getTime());
   const display = end ? formatGrantEnd(end) : "No current free grant";
-  const lockedByOffer = dealer.offer && !["DRAFT", "WITHDRAWN", "CANCELLED", "ON_HOLD"].includes(dealer.offer.status);
-  const editable = Boolean(end && !lockedByOffer && dealer.grantDateEditable !== false);
+  const lockedByOffer = dealer.offer && !["INVITED","DRAFT", "WITHDRAWN", "CANCELLED", "ON_HOLD"].includes(dealer.offer.status);
+  const editable = Boolean(!dealer.paid && !lockedByOffer && (!end || dealer.grantDateEditable !== false));
   return <div><InlineEditor key={dealer.id + dealer.grantEnd} label="Current free grant" type="date" value={value}
     display={display} editable={editable} busy={busy} allowSameDay={partialDay} onSave={next => {
       const form = new FormData();
       form.set("op", "edit-grant");
       form.set("dealerId", dealer.id);
-      form.set("expectedEnd", dealer.grantEnd!);
+      form.set("expectedEnd", dealer.grantEnd ?? "");
       form.set("lastDay", next);
       submit(form, "Free grant end date saved.");
     }} />

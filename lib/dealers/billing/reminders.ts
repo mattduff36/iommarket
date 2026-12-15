@@ -19,7 +19,7 @@ export function reminderFor(
     },
     {
       enabled: o.status === "ARRANGED" && s.paymentEmails,
-      due: o.firstDue,
+      due: o.nextDue ?? o.firstDue,
       days: s.paymentReminderDays,
       label: "First collection on",
     },

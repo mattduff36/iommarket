@@ -294,7 +294,11 @@ describe("dealer onboarding activation", () => {
         recipientEmailNorm: invite.recipientEmailNorm,
         actorUserId: "user-1",
       }),
-    ).rejects.toThrow("Complimentary Pro access has ended.");
+    ).resolves.toMatchObject({kind:"finalizing"});
+    expect(subscriptionCreate).not.toHaveBeenCalled();
+    expect(subscriptionUpdateMany).not.toHaveBeenCalled();
+    expect(userUpdate).toHaveBeenCalledTimes(1);
+    userUpdate.mockClear();
     invite.expiresAt = originalExpiry;
     dealer.listings = [{ id: "listing-1", userId: "other-user", dealerId: "dealer-1" }];
     await expect(

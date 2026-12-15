@@ -9,6 +9,7 @@ import {
   liveBillingCampaign,
   stagingBillingCampaign,
 } from "@/lib/dealers/billing/campaign";
+import { DealerMemberships } from "@/components/admin/dealer-memberships";
 import { DealerBillingManager } from "@/components/admin/dealer-billing-manager";
 import { processBillingSchedule } from "@/lib/dealers/billing/run-due";
 import { loadDealers, loadSettings } from "@/lib/dealers/billing/repository";
@@ -45,7 +46,7 @@ const STATUS_LABELS = {
   FINALIZING_AUTH: "Finalising",
   COMPLETED: "Completed",
   REVOKED: "Revoked",
-  EXPIRED: "Expired",
+  EXPIRED: "Verify email",
 } as const;
 
 interface Props {
@@ -203,6 +204,7 @@ export default async function AdminDealerOnboardingPage({
             : "Send one email that lets a dealer claim an existing account, set a password, and accept the account and dealer documents. The profile and listings stay on the same account."
         }
       />
+      {(stagingBilling || liveBilling) && <DealerMemberships/>}
       {billing ? (
         <DealerBillingManager
           liveBilling={productionBilling}

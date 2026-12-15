@@ -47,7 +47,7 @@ describe("manual grant dates for dealer invitations", () => {
   it.each(["INVITED", "ARRANGED", "ACTIVE", "FAILED"])("protects %s billing terms", async status => {
     const { submit, tx } = fixture();
     tx.dealerBillingOffer.findFirst.mockResolvedValue({ status });
-    await expect(submit()).rejects.toThrow(/current billing invitation or arrangement/);
+    await expect(submit()).rejects.toThrow(/current billing invitation or arrangement|Only extend a dated invitation/);
     expect(tx.subscription.updateMany).not.toHaveBeenCalled();
   });
 

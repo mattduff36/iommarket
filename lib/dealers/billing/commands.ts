@@ -4,10 +4,10 @@ import {
   resolveOnboardingRippleLink,
 } from "./ripple-links";
 import { bccFixedOffer, bccSignupOpen, isBccFixedOffer } from "./fixed-onboarding-terms";
-import { offerAvailability, rippleInvitationOffers } from "./ripple-offer-catalog";
+import { invitationSchedule, offerAvailability, rippleInvitationOffers } from "./ripple-offer-catalog";
 import { rippleDayStart } from "@/lib/payments/dated-onboarding-calendar";
 import { rollingPackage } from "./ripple-package-register";
-import { effectiveBillingContact } from "./contact";
+
 import { liveBillingCampaign, stagingBillingCampaign } from "./campaign";
 import { Prisma, type DealerBillingOffer } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -82,8 +82,7 @@ export async function checkPaid(tx: Tx, dealerId: string, now: Date) {
       where: {
         dealerId,
         source: "PAYMENT",
-        status: "ACTIVE",
-        currentPeriodEnd: { gt: now },
+        OR:[{status:"ACTIVE",currentPeriodEnd:{gt:now}},{providerLifecycle:"PAUSED"}],
       },
     })
   )
@@ -129,23 +128,21 @@ export async function issueOffer(data: FormData, adminId: string) {
     reject("Choose a Ripple onboarding subscription for this invitation.");
   const terms = selected?.terms ?? termsSchema.parse(JSON.parse(String(data.get("terms"))));
   const requestedMode = selected ? (selected.monthsFromSignup ? "signup" : "fixed") : z.enum(["signup", "fixed", "grant"]).parse(data.get("mode"));
-  const contact = z
+  const draft = data.get("op") === "save-draft";
+  const ownerContact = draft && data.get("ownerEmail") === "" ? "" : z
     .string()
     .trim()
     .email()
-    .parse(data.get("contact"))
+    .parse(data.get("ownerEmail"))
     .toLowerCase();
-  const ownerContact = z
-    .string()
-    .trim()
-    .email()
-    .parse(data.get("ownerEmail") || contact)
-    .toLowerCase();
+  const contact = ownerContact;
+  if (data.has("contact") && String(data.get("contact")).trim().toLowerCase()!==contact)
+    reject("Check the account owner email.");
   const prepared = await db.dealerProfile.findUnique({
     where: { id: dealerId },
     select: { user: { select: { email: true, authUserId: true } } },
   });
-  if (prepared?.user.email.endsWith(".preview")) {
+  if (ownerContact && prepared?.user.email.endsWith(".preview")) {
     const ownerAuth = await findAuthUserByEmail(ownerContact);
     if (ownerAuth && ownerAuth.id !== prepared.user.authUserId)
       reject("Choose a unique owner email for account activation.");
@@ -153,7 +150,8 @@ export async function issueOffer(data: FormData, adminId: string) {
   return db.$transaction(async (tx) => {
     const dealer = await lockDealer(tx, dealerId);
     await checkPaid(tx, dealerId, now);
-    const draft = data.get("op") === "save-draft";
+    if (!dealer.user.email.endsWith(".preview") && dealer.user.email.trim().toLowerCase() !== contact)
+      reject("Use the existing account owner email.");
     const old = await tx.dealerBillingOffer.findFirst({
       where: { dealerId },
       orderBy: { createdAt: "desc" },
@@ -167,22 +165,19 @@ export async function issueOffer(data: FormData, adminId: string) {
       const fixedAccount = dealer.slug === bccFixedOffer.dealerSlug && dealer.user.email.endsWith(".preview");
       if ((old?.id ?? "") !== String(data.get("expectedOfferId") ?? ""))
         reject("The dealer’s offer changed. Refresh the dealer and review the invitation again.");
-      const [billing, correspondence] = await Promise.all([
-        tx.dealerBillingContact.findUnique({ where: { dealerId }, select: { email: true } }),
-        tx.dealerCorrespondenceSettings.findUnique({ where: { dealerId }, select: { verifiedEmail: true } }),
-      ]);
-      const currentContact = effectiveBillingContact({
-        accountEmail: dealer.user.email, billingEmail: billing?.email, offerContact: old?.contact,
-        correspondenceEmail: correspondence?.verifiedEmail, agreedContact: fixedAccount ? bccFixedOffer.contact : null,
-      });
-      if (!currentContact || currentContact !== contact)
-        reject("The billing email changed. Refresh the dealer and review the invitation again.");
       const unavailable = offerAvailability(selected, dealer.slug, grant, fixedAccount, now);
       if (unavailable) reject(unavailable);
-      if (grant && selectedFirst && selected.dealerSlug !== bccFixedOffer.dealerSlug &&
-          +firstChargeDate(terms, "grant", grant, now) === +selectedFirst) mode = "grant";
+      mode = invitationSchedule(selected, grant, now).mode;
     }
-    if (draft && old && (old.status !== "DRAFT" || old.claimId || old.rippleMerchantReference || old.rippleCheckoutStartedAt || old.rippleSignupId))
+    if (old?.status === "DRAFT" && old.updatedAt &&
+        old.updatedAt.toISOString() !== data.get("expectedUpdatedAt"))
+      reject("Another admin updated this draft. Refresh and review the latest version.");
+    const editing = old?.status === "DRAFT";
+    if (editing && (old.claimId || old.rippleMerchantReference || old.rippleCheckoutStartedAt || old.rippleSignupId ||
+        old.acceptedAt || old.paidCount || (!live && old.rippleLinkCode))) {
+      reject("Check the existing draft and billing environment before making changes.");
+    }
+    if (draft && old && !editing && !["CANCELLED", "WITHDRAWN"].includes(old.status))
       reject("Only an unsent draft can be updated.");
     if (old?.status === "INVITED" && Boolean(old.rippleLinkCode) !== live)
       reject("This invitation belongs to a different billing environment.");
@@ -220,7 +215,7 @@ export async function issueOffer(data: FormData, adminId: string) {
     const agreed = dealer.slug === bccFixedOffer.dealerSlug &&
       (dealer.user.email.endsWith(".preview") || isBccFixedOffer(dealer.slug, first) ||
         (old && ["INVITED", "DRAFT"].includes(old.status) && isBccFixedOffer(dealer.slug, old.fixedEnd)));
-    if (draft && !agreed) reject("This dealer has no agreed fixed draft.");
+    if (draft && !selected && !agreed) reject("Choose a registered invitation offer for this draft.");
     const liveLink =
       (live || agreed || selected) && (mode !== "signup" || selected?.monthsFromSignup)
         ? resolveOnboardingRippleLink({
@@ -245,7 +240,7 @@ export async function issueOffer(data: FormData, adminId: string) {
     const expiresAt = agreed && draft ? new Date(bccFixedOffer.signupEnds) : billingInvitationExpiry(now, end);
     let claimId: string | null = null,
       claimPath = "/dealer/billing-offer";
-    if (dealer.user.email.endsWith(".preview")) {
+    if (ownerContact && dealer.user.email.endsWith(".preview")) {
       const owner = ownerContact;
       if (
         await tx.user.count({
@@ -256,22 +251,29 @@ export async function issueOffer(data: FormData, adminId: string) {
         })
       )
         reject(
-          "Choose a unique account owner email. Billing contacts may be shared.",
+          "Choose a unique account owner email.",
         );
       if (
         await tx.dealerOnboardingInvite.count({
-          where: { dealerId, status: { in: [...LIVE_ONBOARDING_STATUSES] } },
+          where: { OR:[{dealerId},{recipientEmailNorm:owner}], status: { in: [...LIVE_ONBOARDING_STATUSES,"EXPIRED"] } },
         })
       )
         reject("Resolve the existing account invitation first.");
     }
     if (draft) {
-      const values = { rippleLinkCode: live ? liveLink!.code : null, terms, contact, mode, fixedEnd: end, expiresAt };
-      if (old) {
+      const values = {
+        rippleLinkCode: live ? liveLink!.code : null, terms, contact, mode, fixedEnd: end, expiresAt,
+        firstDue: null, nextDue: null,
+        history: [
+          ...(editing ? history(old.history) : []),
+          event((editing ? "Draft updated" : "Draft created") + " for " + terms.name + ".", now),
+        ],
+      };
+      if (editing) {
         await tx.dealerBillingOffer.update({ where: { id: old.id }, data: values });
       } else {
         await tx.dealerBillingOffer.create({ data: {
-          ...values, dealerId, createdBy: adminId, status: "DRAFT", history: [event("Fixed offer saved as a draft.")],
+          ...values, dealerId, createdBy: adminId, status: "DRAFT",
         } });
       }
       return { draft: true as const };
@@ -347,7 +349,7 @@ export async function issueOffer(data: FormData, adminId: string) {
 }
 export async function arrange(tx: Tx, o: DealerBillingOffer, now: Date) {
   if (o.rippleLinkCode) reject("Use the Ripple checkout for this offer.");
-  if (o.status !== "INVITED" || o.expiresAt <= now)
+  if (o.status !== "INVITED")
     reject("This invitation is no longer available. Request a new one.");
   await checkPaid(tx, o.dealerId, now);
   const previousBridge = await tx.subscription.findFirst({

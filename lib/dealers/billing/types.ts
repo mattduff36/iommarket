@@ -37,6 +37,7 @@ export const settingsSchema = z
 export type BillingSettings = z.infer<typeof settingsSchema>;
 export type BillingMode = "signup" | "fixed" | "grant";
 export interface BillingOffer {
+  updatedAt?: string;
   id: string;
   contact: string;
   status: string;
@@ -56,6 +57,7 @@ export interface BillingDealer {
   id: string;
   name: string;
   email: string;
+  ownerLocked?: boolean;
   paid: boolean;
   preview: boolean;
   paused: boolean;

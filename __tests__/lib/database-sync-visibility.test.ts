@@ -23,9 +23,9 @@ describe("staging archive visibility", () => {
     expect(await getDatabaseSyncVisibility()).toBeUndefined();
     expect(await getDatabaseSyncVisibility(new Map([[DATABASE_SYNC_VISIBILITY_KEY, { invalid: true }]]))).toBeUndefined();
     expect(mock.findMany).not.toHaveBeenCalled();
-    expect(await getSampleVisibility()).toEqual({ privateListings: true, dealerListings: true });
+    expect(await getSampleVisibility()).toEqual({ dealerGrace:{}, privateListings: true, dealerListings: true });
     expect(mock.findMany).toHaveBeenCalledExactlyOnceWith({
-      where: { key: { in: [SETTING_KEYS.SAMPLE_PRIVATE_LISTINGS_VISIBLE, SETTING_KEYS.SAMPLE_DEALER_LISTINGS_VISIBLE] } },
+      where: { key: { in: ["dealer.membership.grace",SETTING_KEYS.SAMPLE_PRIVATE_LISTINGS_VISIBLE, SETTING_KEYS.SAMPLE_DEALER_LISTINGS_VISIBLE] } },
       select: { key: true, value: true },
     });
   });
@@ -40,10 +40,10 @@ describe("staging archive visibility", () => {
   });
   it("loads and validates the registry only on the verified staging target", async () => {
     staging(); mock.findMany.mockResolvedValue([{ key: DATABASE_SYNC_VISIBILITY_KEY, value: registry }]);
-    expect(await getSampleVisibility()).toEqual(sample);
+    expect(await getSampleVisibility()).toEqual({...sample,dealerGrace:{}});
     expect(mock.findMany).toHaveBeenCalledExactlyOnceWith({
       where: { key: { in: [
-        SETTING_KEYS.SAMPLE_PRIVATE_LISTINGS_VISIBLE,
+        "dealer.membership.grace", SETTING_KEYS.SAMPLE_PRIVATE_LISTINGS_VISIBLE,
         SETTING_KEYS.SAMPLE_DEALER_LISTINGS_VISIBLE,
         DATABASE_SYNC_VISIBILITY_KEY,
       ] } },
@@ -61,14 +61,14 @@ describe("staging archive visibility", () => {
       { key: SETTING_KEYS.SAMPLE_PRIVATE_LISTINGS_VISIBLE, value: null },
       { key: SETTING_KEYS.SAMPLE_DEALER_LISTINGS_VISIBLE, value: "false" },
     ]);
-    expect(await getSampleVisibility()).toEqual({ privateListings: false, dealerListings: false, archivedListingIds: [], archivedDealerIds: [], visibleDealerIds: [] });
-    expect(await getSampleVisibility()).toEqual({ privateListings: true, dealerListings: true, archivedListingIds: [], archivedDealerIds: [], visibleDealerIds: [] });
+    expect(await getSampleVisibility()).toEqual({ dealerGrace:{}, privateListings: false, dealerListings: false, archivedListingIds: [], archivedDealerIds: [], visibleDealerIds: [] });
+    expect(await getSampleVisibility()).toEqual({ dealerGrace:{}, privateListings: true, dealerListings: true, archivedListingIds: [], archivedDealerIds: [], visibleDealerIds: [] });
     expect(mock.findMany).toHaveBeenCalledTimes(2);
   });
   it("never selects or parses the registry against an unverified database", async () => {
     staging(); vi.stubEnv("DATABASE_URL", "postgres://postgres@db.unverified.supabase.co/postgres");
     mock.findMany.mockResolvedValue([{ key: DATABASE_SYNC_VISIBILITY_KEY, value: { invalid: true } }]);
-    expect(await getSampleVisibility()).toEqual({ privateListings: true, dealerListings: true });
+    expect(await getSampleVisibility()).toEqual({ dealerGrace:{}, privateListings: true, dealerListings: true });
     expect(mock.findMany.mock.calls[0][0].where.key.in).not.toContain(DATABASE_SYNC_VISIBILITY_KEY);
   });
   it("propagates settings read failures without falling back to visible samples", async () => {

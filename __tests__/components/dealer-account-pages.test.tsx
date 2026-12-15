@@ -58,6 +58,8 @@ vi.mock("@/lib/policy/gate", () => ({
   requireAcceptedUser: requireAcceptedUserMock,
 }));
 
+const graceLookup=vi.hoisted(()=>vi.fn());
+vi.mock("@/lib/dealers/billing/grace",()=>({graceFor:graceLookup}));
 vi.mock("@/lib/dealers/entitlement", () => ({
   hasOperationalDealerAccess: hasOperationalDealerAccessMock,
   getCurrentDealerEntitlement: getCurrentDealerEntitlementMock,
@@ -161,6 +163,7 @@ function dealerWhere(call: { where?: { dealerId?: string } } | undefined) {
 
 describe("dealer account pages", () => {
   beforeEach(() => {
+    graceLookup.mockResolvedValue(null);
     vi.clearAllMocks();
     requireAcceptedUserMock.mockResolvedValue(dealer);
     hasOperationalDealerAccessMock.mockResolvedValue(true);
@@ -203,6 +206,14 @@ describe("dealer account pages", () => {
     expect(dbMock.listing.findMany).not.toHaveBeenCalled();
   });
 
+  it("allows existing stock management during grace without granting publishing access",async()=>{
+    hasOperationalDealerAccessMock.mockResolvedValue(false);
+    getCurrentDealerEntitlementMock.mockResolvedValue(null);
+    graceLookup.mockResolvedValue(new Date("2027-01-15"));
+    const {default:Page}=await import("@/app/(public)/dealer/reviews/page");
+    await expect(Page()).resolves.toBeTruthy();
+    expect(graceLookup).toHaveBeenCalledWith(dealer.dealerProfile.id);
+  });
   it("sends dealers without operational access to subscribe", async () => {
     hasOperationalDealerAccessMock.mockResolvedValue(false);
     const { default: Page } = await import("@/app/(public)/dealer/reviews/page");

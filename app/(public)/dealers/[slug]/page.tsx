@@ -28,6 +28,7 @@ import {
 } from "@/lib/preview-packs/review";
 import { getSampleVisibility, isHiddenSampleDealer } from "@/lib/listings/sample-visibility";
 import { listingPhotoSelect, toListingPhotoSource } from "@/lib/images/photo";
+import { graceFor } from "@/lib/dealers/billing/grace";
 import { getDealerEntitlement } from "@/lib/dealers/entitlement";
 import { canViewMarketplaceDealerProfile } from "@/lib/dealers/access";
 import {
@@ -118,7 +119,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
       viewer: currentUser,
       isAdminPreview: dealer.isAdminPreview,
       previewPackEnabled: dealer.previewPack?.enabled === true,
-      hasEntitlement: Boolean(entitlement),
+      hasEntitlement: Boolean(entitlement || await graceFor(dealer.id)),
       visibleInStagingSnapshot: sampleVisibility.visibleDealerIds?.includes(dealer.id),
       authUserId: dealer.user.authUserId,
     })
@@ -228,7 +229,7 @@ export default async function DealerProfilePage({ params, searchParams }: Props)
           viewer: currentUser,
           isAdminPreview: historicalDealer.isAdminPreview,
           previewPackEnabled: historicalDealer.previewPack?.enabled === true,
-          hasEntitlement: Boolean(entitlement),
+          hasEntitlement: Boolean(entitlement || await graceFor(historicalDealer.id)),
           visibleInStagingSnapshot: sampleVisibility.visibleDealerIds?.includes(historicalDealer.id),
           authUserId: historicalDealer.user.authUserId,
         })
@@ -329,7 +330,7 @@ export default async function DealerProfilePage({ params, searchParams }: Props)
       viewer: currentUser,
       isAdminPreview: dealer.isAdminPreview,
       previewPackEnabled: dealer.previewPack?.enabled === true,
-      hasEntitlement: Boolean(entitlement),
+      hasEntitlement: Boolean(entitlement || await graceFor(dealer.id)),
       visibleInStagingSnapshot: sampleVisibility.visibleDealerIds?.includes(dealer.id),
       authUserId: dealer.user.authUserId,
     })

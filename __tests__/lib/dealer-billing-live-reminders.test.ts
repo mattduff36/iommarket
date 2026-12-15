@@ -20,7 +20,7 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/dealers/billing/commands", () => ({
   event: (message: string) => ({ message, at: "2026-12-01" }),
-  lockDealer: async () => ({ slug: "dealer", name: "Dealer" }),
+  lockDealer: async () => ({ slug: "dealer", name: "Dealer",user:{email:"owner@example.org"} }),
   OfferError: class extends Error {},
 }));
 vi.mock("@/lib/dealers/billing/delivery", () => ({
@@ -83,16 +83,16 @@ describe("approved live dealer reminders", () => {
   it("locks the offer before reading it and records the actual claim recipient", async () => {
     find.mockResolvedValue({ ...offer, claimId: "account-claim" });
     claim.mockResolvedValue({
-      recipientEmailNorm: "owner@dealer.example",
+      recipientEmailNorm: "owner@example.org",
       status: "SENT",
     });
     expect(await sendLiveBillingReminder("dealer", "one", defaults)).toBe(true);
     expect(lock.mock.invocationCallOrder[0]).toBeLessThan(
       find.mock.invocationCallOrder[0],
     );
-    expect(send.mock.calls[0][0]).toBe("owner@dealer.example");
+    expect(send.mock.calls[0][0]).toBe("owner@example.org");
     expect(update.mock.calls[0][0].data.history[0].message).toContain(
-      "owner@dealer.example",
+      "owner@example.org",
     );
   });
   it("records confirmed delivery once and preserves the provider key on a retry", async () => {

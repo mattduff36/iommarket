@@ -95,6 +95,13 @@ describe("RIP-CONTRACT-001 Ripple webhook contract", () => {
     ).toThrow();
   });
 
+  it.each(["subscription.paused","subscription.resumed"] as const)("accepts %s without currency only with signup ID",event=>{
+    const envelope=rippleEnvelope({event,data:{signup_id:"123",currency:undefined}});
+    expect(parseRippleWebhookEnvelope(envelope).event.type).toBe(event);
+    expect(()=>parseRippleWebhookEnvelope(rippleEnvelope({event,data:{signup_id:"123",currency:"eur"}}))).toThrow();
+    expect(()=>parseRippleWebhookEnvelope(rippleEnvelope({event,data:{signup_id:undefined,currency:undefined}}))).toThrow();
+  });
+
   it("requires explicit GBP currency RIP-PRODUCT-002", () => {
     expect(() =>
       parseRippleWebhookEnvelope(

@@ -1,3 +1,4 @@
+import { graceWhere } from "./billing/grace";
 import type { Prisma, UserRole } from "@prisma/client";
 import { getPaidSubscriptionEntitlementWhere } from "@/lib/dealers/entitlement";
 import {
@@ -96,6 +97,7 @@ export function getPublicDealerWhere(
       some: {
         OR: [
           getPaidSubscriptionEntitlementWhere(now),
+          ...(sampleVisibility.dealerGrace ? [graceWhere(now,sampleVisibility.dealerGrace)] : []),
           {
             source: "ADMIN_GRANT",
             status: "ACTIVE",

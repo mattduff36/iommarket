@@ -177,7 +177,7 @@ export function OnboardingManager({
               <TableRow>
                 <TableHead>Dealer</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Expires</TableHead>
+                <TableHead>Verify email after</TableHead>
                 <TableHead className={adminActionsCellClass}>Actions</TableHead>
               </TableRow>
             </TableHeader>

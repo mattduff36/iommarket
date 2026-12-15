@@ -33,6 +33,8 @@ vi.mock("@/lib/auth", () => ({
   getCurrentUser: getCurrentUserMock,
 }));
 
+const graceLookup=vi.hoisted(()=>vi.fn());
+vi.mock("@/lib/dealers/billing/grace",()=>({graceFor:graceLookup}));
 vi.mock("@/lib/dealers/entitlement", () => ({
   getDealerEntitlement: getDealerEntitlementMock,
   getPaidSubscriptionEntitlementWhere: (now: Date) => ({
@@ -130,6 +132,7 @@ describe("DealerProfilePage", () => {
   });
 
   beforeEach(() => {
+    graceLookup.mockResolvedValue(null);
     vi.clearAllMocks();
     stockMock.mockResolvedValue([]);
     expireStaleLiveListingsMock.mockResolvedValue(undefined);

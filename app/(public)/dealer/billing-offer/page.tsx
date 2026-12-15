@@ -67,12 +67,17 @@ export default async function BillingOfferPage({
     terms = view.terms,
     now = new Date();
   const invited = o.status === "INVITED";
-  const expired =
-    invited &&
-    (o.expiresAt <= now ||
-      (view.mode !== "signup" && (!o.fixedEnd || o.fixedEnd <= now)));
+  if (invited && view.mode !== "signup" && (!o.fixedEnd || o.fixedEnd <= now)) {
+    return <main className={panel}><h1>Your invitation remains open</h1>
+      {o.rippleCheckoutStartedAt || o.rippleSignupId || o.rippleMerchantReference
+        ? <p>We are checking your existing checkout. Please do not pay again.</p>
+        : <><p>The original free period has ended. Review current monthly prices and confirm your chosen plan before payment. There are no backdated charges.</p>
+          <a className="underline" href="/dealer/subscribe">Review current plans</a></>}
+    </main>;
+  }
+
   const quote =
-    invited && !expired
+    invited
       ? dealerCheckoutQuote(terms, view.mode, o.fixedEnd, now)
       : null;
   const params = await searchParams;
@@ -130,7 +135,7 @@ export default async function BillingOfferPage({
       ? localBillingDay(billingDate(o.firstDue, terms.introMonths))
       : null;
   const activeSchedule =
-    ["INVITED", "ARRANGED", "ACTIVE", "FAILED"].includes(o.status) && !expired;
+    ["INVITED", "ARRANGED", "ACTIVE", "FAILED"].includes(o.status);
   const nextDay = o.nextDue ? localBillingDay(o.nextDue) : null;
   const laterPayment = nextDay && nextDay !== firstDay;
   const paymentTile =
@@ -146,7 +151,7 @@ export default async function BillingOfferPage({
           {dealer.name} · Dealer {terms.tier === "PRO" ? "Pro" : "Starter"}
         </p>
         <h1 className="text-3xl font-bold tracking-tight">
-          {expired ? "Invitation expired" : labels[o.status]}
+          {labels[o.status]}
         </h1>
       </header>
       {activeSchedule && (
@@ -194,9 +199,7 @@ export default async function BillingOfferPage({
           </div>
         </>
       )}
-      {expired ? (
-        <p>Ask iTrader to send an updated invitation.</p>
-      ) : (
+      {(
         !invited && (live ? (["ACTIVE","ARRANGED","FAILED"].includes(o.status) &&
           <a href="mailto:hello@itrader.im?subject=Dealer%20subscription%20cancellation%20request" className="underline">Request cancellation</a>) : <BillingButtons offer={view} />)
       )}

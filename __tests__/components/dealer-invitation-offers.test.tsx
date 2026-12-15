@@ -15,6 +15,37 @@ describe("dealer invitation offers", () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-08T14:00:00Z")); });
   afterEach(() => { cleanup(); vi.useRealTimers(); });
 
+  it("saves without sending, restores a draft and reviews the dealer email once",()=>{
+    const submit=vi.fn();
+    const {unmount}=render(<IssueOffer dealer={{...dealer,email:""}} submit={submit} busy={false}/>);
+    fireEvent.click(screen.getByRole("button",{name:"Save draft"}));
+    expect(submit.mock.calls[0][0].get("op")).toBe("save-draft");
+    expect(screen.queryByTitle("Dealer invitation email")).toBeNull();
+    unmount();
+    const saved:BillingOffer={id:"draft",status:"DRAFT",updatedAt:"2026-12-08T14:00:00.000Z",
+      contact:"draft@example.org",terms:defaults.templates[0],mode:"fixed",firstDue:null,
+      fixedEnd:"2027-03-03T00:00:00.000Z",nextDue:null,paidCount:0,history:[]};
+    render(<IssueOffer dealer={{...dealer,offer:saved}} busy={false} submit={submit}/>);
+    const input=screen.getByLabelText(/Account owner email/);
+    expect(input).toHaveValue(saved.contact);
+    fireEvent.click(screen.getByRole("button",{name:"Review invitation"}));
+    const preview=screen.getByRole("region",{name:"Invitation preview"});
+    expect(preview).toHaveTextContent("Your dealer invitation for Sample Motors");
+    const frame=within(preview).getByTitle("Dealer invitation email");
+    expect(frame).toHaveAttribute("sandbox","");
+    const body=frame.getAttribute("srcdoc")!;
+    expect(body).toContain("3 March 2027");
+    expect(body).toContain("1p card check");
+    expect(body).not.toMatch(/href=|token=/);
+    expect(submit).toHaveBeenCalledTimes(1);
+    fireEvent.change(input,{target:{value:"changed@example.org"}});
+    expect(screen.queryByTitle("Dealer invitation email")).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Update draft"}));
+    const data=submit.mock.calls[1][0];
+    expect(data.get("expectedUpdatedAt")).toBe(saved.updatedAt);
+    expect(data.get("contact")).toBe("changed@example.org");
+    expect(data.get("op")).toBe("save-draft");
+  });
   it("shows only eligible collection dates and passes the reviewed Ripple code to the action", () => {
     const submit = vi.fn();
     render(<IssueOffer dealer={dealer} submit={submit} busy={false} />);
@@ -28,7 +59,7 @@ describe("dealer invitation offers", () => {
     const data: FormData = submit.mock.calls[0][0];
     expect(data.get("packageCode")).toBe("F29B7525A9874FD9");
     expect(data.get("expectedGrantEnd")).toBe(dealer.grantEnd);
-    expect(data.get("contact")).toBe(dealer.email);
+    expect(data.get("contact")).toBe("owner@example.org");
     expect(data.get("ownerEmail")).toBe("owner@example.org");
   });
 
