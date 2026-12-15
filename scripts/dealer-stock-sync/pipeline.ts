@@ -48,7 +48,10 @@ export function pipelineResultFromSources(input: {
     dealer: input.dealer,
     sourceResults: guarded.sourceResults,
     reconciled: reconcileDealerVehicles(sourceResults),
-    canArchive: !guarded.blocked && sourceResults.some((result) => result.status === "ok"),
+    canArchive: !guarded.blocked &&
+      (input.dealer.key !== "bcc-cars" || sourceResults.every(source => source.paginationUncertain === false &&
+        source.detailMissing === 0 && source.status === "ok" && source.vehicles.length > 0)) &&
+      sourceResults.some((result) => result.status === "ok"),
     scrapeStartedAt: input.scrapeStartedAt,
     scrapeFinishedAt: input.scrapeFinishedAt,
   };
@@ -105,6 +108,17 @@ export async function runDealerPipeline(
         listed.error === "No structured public stock records found"; retry++) {
         await sleep(1_000 * (retry + 1));
         listed = await withSourceTimeout(connector.fetchList(context));
+      }
+      // Retry closed BCC reads only. Never combine vehicles from different snapshots.
+      if (dealer.key === "bcc-cars") {
+        let attempts = 1;
+        while (attempts <= 3 && listed.status === "ok" && listed.paginationUncertain) {
+          await sleep(500 * attempts++);
+          const retry = await withSourceTimeout(connector.fetchList(context));
+          if (retry.status !== "ok") break;
+          listed = retry;
+        }
+        if (listed.paginationIssue) listed.paginationIssue = { ...listed.paginationIssue, attempts };
       }
       // Manx stock can change between page reads. Retry the entire listing
       // once, without combining pages from different snapshots or accepting a partial scan.

@@ -115,6 +115,12 @@ const sourceSchema = z.object({
   vehicles: z.array(vehicleSchema).max(MAX_VEHICLES),
   detailMissing: count(MAX_VEHICLES).optional(),
   paginationUncertain: z.boolean().optional(),
+  paginationIssue: z.object({
+    code: z.enum(["marker", "card", "duplicate", "link", "overlap", "total", "changed", "fetch", "normalize", "truncated"]),
+    page: z.number().int().min(1).max(20),
+    attempts: z.number().int().min(1).max(4).optional(),
+    vehicleId: z.string().regex(/^[0-9]{1,20}$/).optional(),
+  }).strict().optional(),
 }).strict();
 
 const submissionSchema = z.object({
@@ -224,7 +230,7 @@ function rebuildVehicle(
 
 function normaliseCompleteness(source: ParsedSource, vehicles: CanonicalVehicle[]): SourceListResult {
   const detailMissing = source.detailMissing ?? 1;
-  const paginationUncertain = source.paginationUncertain !== false;
+  const paginationUncertain = source.paginationUncertain !== false || Boolean(source.paginationIssue);
   return {
     dealerKey: source.dealerKey,
     sourceKey: source.sourceKey,
@@ -238,6 +244,8 @@ function normaliseCompleteness(source: ParsedSource, vehicles: CanonicalVehicle[
     vehicles,
     detailMissing,
     paginationUncertain,
+    paginationIssue: source.paginationIssue ?? (source.dealerKey === "bcc-cars" && source.paginationUncertain == null
+      ? { code: "legacy", page: 1 } : undefined),
   };
 }
 

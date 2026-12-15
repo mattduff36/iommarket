@@ -1,4 +1,5 @@
 "use client";
+import { PartialStockReview } from "./partial-stock-review";
 import type { ReactNode } from "react";
 import { useStockReviewLayout } from "./use-review-layout";
 import type { StockReviewSnapshot } from "./snapshot-loader";
@@ -233,6 +234,7 @@ export function StockReviewsClient({ initial, query, pairing, offlineStatus, ora
   const detail = selectedResult ? <section id="stock-review-detail" tabIndex={-1} aria-label={`${selectedResult.binding.dealer.name} stock review`} className="flex h-[min(80dvh,calc(100cqh-4rem))] min-h-0 flex-col gap-4 scroll-mt-6">
     <div className="flex shrink-0 items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-widest text-neon-blue-400">Stock review</p><h2 className="text-xl font-semibold text-text-primary">{selectedResult.binding.dealer.name}</h2></div><button type="button" onClick={() => { toggle(selectedId!); document.getElementById(`review-toggle-${selectedId}`)?.focus(); }} className="min-h-11 rounded-md border border-border px-3 text-sm">Close review</button></div>
     {selectedJob && <div className="space-y-2 rounded-lg border border-border p-4 text-sm"><p className="font-semibold">{jobOutcome(selectedJob)}</p>{selectedJob.error && <ReportableError as="p" className="text-text-error">{selectedJob.error}</ReportableError>}{!selectedReport && <p>No saved review is available for this task yet. Check processing status above, or run a fresh check after a failure.</p>}</div>}
+    {selectedReport?.status === "FAILED" && <PartialStockReview plan={selectedReport.plan} />}
     {selectedReport && <StockSyncReviewPanel embedded capturedAt={selectedReport.createdAt} key={selectedReport.id} reportId={selectedReport.id} dealerId={selectedReport.dealerId} status={selectedReport.status} fingerprint={selectedReport.fingerprint} failureReason={selectedReport.failureReason} applyRecovery={selectedReport.applyRecovery} actions={selectedActions}
       selectionKeys={readSelectionKeys(selectedReport.plan, selectedReport.fingerprint, selectedActions.length)}
       queuedReviewBatches={readQueuedReviewBatches(selectedReport.plan).map(batch => ({ ...batch, status: snapshot.batchStatuses?.[batch.reportId] }))}

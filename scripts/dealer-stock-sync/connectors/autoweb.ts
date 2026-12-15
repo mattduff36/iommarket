@@ -29,7 +29,15 @@ function readStockPage(html: string, origin: string, page: number) {
     && (page === total ? nextLinks.length === 0 : nextLinks.length === 1 && next === expectedNext)
     && ids.length > 0 && ids.length === new Set(ids).size && cards.length === ids.length
     && ids.every(id => parsedIds.has(id));
-  return { cards, ids, total, verified, nextUrl: verified && page < total ? origin + expectedNext : null };
+  const advertised = html.replace(/<[^>]*>/g, " ").match(/\b(\d{1,5})\s+(?:vehicles|cars|results)\s+found\b/i);
+  const vehicleId = ids.find(id => !parsedIds.has(id));
+  const code = !/<\/html>\s*$/i.test(html) ? "truncated"
+    : !markers.length || !Number.isFinite(total) || total > MAX_PAGES || total < page ||
+      markers.some(m => Number(m[1]) !== page || Number(m[2]) !== total) ? "marker"
+    : ids.length !== new Set(ids).size ? "duplicate"
+    : !ids.length || cards.length !== ids.length || vehicleId ? "card" : "link";
+  const issue = { code, page, ...(vehicleId && { vehicleId }) };
+  return { cards, ids, total, verified, issue, advertised: advertised ? Number(advertised[1]) : null, nextUrl: verified && page < total ? origin + expectedNext : null };
 }
 
 export const autowebConnector = {
@@ -44,9 +52,13 @@ export const autowebConnector = {
     const raw: Record<string, unknown>[] = [];
     let total: number | undefined;
     let complete = false;
+    let advertised: number | null = null;
+    let issue: SourceListResult["paginationIssue"];
+    let reading = 1;
     let url: string | null = startUrl;
     try {
       while (url && pages.length < MAX_PAGES) {
+        reading = pages.length + 1;
         const page = readStockPage(await fetchPageHtml(url, context.fetchImpl), origin, pages.length + 1);
         total ??= page.total;
         pages.push({ url, ids: page.ids });
@@ -57,34 +69,46 @@ export const autowebConnector = {
           if (id) ids.add(id);
           raw.push(card);
         }
-        if (!page.verified || page.total !== total || overlaps) break;
+        advertised ??= page.advertised;
+        if (!page.verified || page.total !== total || overlaps ||
+          (page.advertised != null && page.advertised !== advertised)) {
+          issue = !page.verified ? page.issue : { code: overlaps ? "overlap" : "total", page: reading };
+          break;
+        }
         url = page.nextUrl;
         if (url === null) complete = true;
       }
       // Check that offset pagination did not move vehicles between the pages during traversal.
       if (complete && pages.length > 1) {
         for (const [index, previous] of pages.entries()) {
+          reading = index + 1;
           const page = readStockPage(await fetchPageHtml(previous.url, context.fetchImpl), origin, index + 1);
-          if (!page.verified || page.total !== total || previous.ids.join(",") !== page.ids.join(",")) {
+          if (!page.verified || page.total !== total || (page.advertised != null && page.advertised !== advertised) ||
+            previous.ids.length !== page.ids.length || !page.ids.every(id => previous.ids.includes(id))) {
+            issue = !page.verified ? page.issue : { code: "changed", page: reading };
             complete = false;
             break;
           }
         }
       }
     } catch {
+      issue = { code: "fetch", page: reading };
       complete = false;
     }
     if (!raw.length) {
       const fallback = await base.fetchList(context);
-      return { ...fallback, paginationUncertain: true };
+      return { ...fallback, paginationUncertain: true, paginationIssue: issue };
     }
     const vehicles = raw.map(item => normalizeWebsiteVehicle(item, context))
       .filter((item): item is CanonicalVehicle => item != null);
+    if (!issue && advertised != null && advertised !== vehicles.length) issue = { code: "total", page: reading };
+    if (!issue && vehicles.length !== raw.length) issue = { code: "normalize", page: reading };
     return {
       dealerKey: context.dealer.key, sourceKey: context.source.key,
       platform: "autoweb", status: "ok", error: null, startUrl,
-      pagesFetched: pages.length, advertisedCount: null, rawCount: raw.length,
-      paginationUncertain: !complete || vehicles.length !== raw.length,
+      pagesFetched: pages.length, advertisedCount: advertised != null && advertised >= vehicles.length ? advertised : null,
+      rawCount: vehicles.length, paginationIssue: issue,
+      paginationUncertain: !complete || Boolean(issue),
       vehicles, rawRecords: raw,
     };
   },

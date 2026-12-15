@@ -1,3 +1,4 @@
+import { partialReview, type PartialReview } from "./partial-review";
 import { fingerprintSnapshot, type FingerprintSnapshot } from "./fingerprint";
 import { omitDismissedBlockedActions } from "./blocked-dismissals";
 import type { IdentityPatch, PlanAction } from "./types";
@@ -39,6 +40,7 @@ export async function persistFailedScrape(
     failureReason: string;
     jobId: string;
     diagnostics?: readonly unknown[];
+    partialReview?: PartialReview;
   },
 ) {
   await client.dealerStockSyncReport.updateMany({
@@ -52,7 +54,10 @@ export async function persistFailedScrape(
       scrapeRunId: input.scrapeRunId,
       status: "FAILED",
       fingerprint: input.scrapeRunId,
-      plan: failedScrapePlan(input.diagnostics),
+      plan: {
+        ...failedScrapePlan(input.diagnostics),
+        ...(input.partialReview && { partialReview: partialReview.parse(input.partialReview) }),
+      },
       inventoryCount: 0,
       failureReason: input.failureReason,
     },
