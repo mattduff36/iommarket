@@ -320,6 +320,28 @@ export function createWebsiteConnector(input: {
   };
 }
 
+// The Manx site caches each page independently. Compare the published totals
+// and the identities before the shared merger can silently remove overlaps.
+function checkManxPages(listed: SourceListResult, pages: string[]): SourceListResult {
+  const totals = pages.map(html => {
+    const text = html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ");
+    return text.match(/\b([\d,]+)\s+vehicles?\s+in\s+stock\b/i)?.[1]?.replace(/,/g, "");
+  });
+  const count = listed.advertisedCount;
+  const ids = listed.vehicles.map(v => v.sourceVehicleId?.trim().toLowerCase());
+  const cards = pages.reduce((sum, html) => sum + (html.match(/\bdata-finance="/gi)?.length ?? 0), 0);
+  const inconsistent = count == null || ids.length !== count || ids.some(id => !id) ||
+    new Set(ids).size !== ids.length || cards !== ids.length ||
+    totals.some(total => total != null && Number(total) !== count);
+  if (listed.status !== "ok" || !inconsistent) return listed;
+  // An over-count violates the submission contract. Discard that snapshot
+  // entirely so the normal retry can start fresh without selecting arbitrary cars.
+  if (count != null && ids.length > count) {
+    return { ...listed, paginationUncertain: true, vehicles: [], rawRecords: [], rawCount: 0 };
+  }
+  return { ...listed, paginationUncertain: true };
+}
+
 export async function fetchWebsiteList(
   context: ConnectorContext,
   options: {
@@ -358,7 +380,18 @@ export async function fetchWebsiteList(
     const maxPages = Math.max(1, context.source.maxPages ?? 1);
     if (!headed) {
       try {
-        const firstHtml = await fetchPageHtml(startUrl, context.fetchImpl);
+        const manx = context.dealer.key === "manx-car-warehouse";
+        const stamp = Date.now().toString();
+        const pages: string[] = [];
+        const readPage = async (url: string) => {
+          if (!manx) return fetchPageHtml(url, context.fetchImpl);
+          const request = new URL(url);
+          request.searchParams.set("_stock", stamp);
+          const html = await fetchPageHtml(request.href, context.fetchImpl);
+          pages.push(html);
+          return html;
+        };
+        const firstHtml = await readPage(startUrl);
         let raw = readHtmlCards
           ? extractStructuredHtml(firstHtml, origin, options.extractHtml)
           : [...extractNextDataVehicles(firstHtml), ...extractJsonLdVehicles(firstHtml)].filter(Boolean);
@@ -372,7 +405,7 @@ export async function fetchWebsiteList(
           if (fetched.has(key)) continue;
           fetched.add(key);
           try {
-            const pageHtml = await fetchPageHtml(pageUrl, context.fetchImpl);
+            const pageHtml = await readPage(pageUrl);
             raw = mergeRawRecords([raw, extractStructuredHtml(pageHtml, origin, options.extractHtml)]);
             pagesFetched += 1;
             for (const next of discoverStockPageUrls(pageHtml, pageUrl)) {
@@ -383,7 +416,9 @@ export async function fetchWebsiteList(
         const listed = toListResult(context, startUrl, raw, pagesFetched, firstHtml);
         const withPagination = { ...listed, paginationUncertain: failedPage || queue.length > 0 || listed.vehicles.length !== raw.length ||
           (listed.advertisedCount != null && listed.vehicles.length < listed.advertisedCount) };
-        if (listed.status === "ok" || preferBrowser === false) return withPagination;
+        if (listed.status === "ok" || preferBrowser === false) {
+          return manx ? checkManxPages(withPagination, pages) : withPagination;
+        }
       } catch (error) {
         if (preferBrowser === false) {
           throw error;
@@ -474,11 +509,12 @@ export async function fetchWebsiteList(
       }
     }
     const listed = toListResult(context, startUrl, raw, pages.length, pages.join("\n"));
-    return {
+    const rendered = {
       ...listed,
       paginationUncertain: Boolean(capturedJson.paginationUncertain) || raw.some(item => !normalizeWebsiteVehicle(item, context)) ||
         (listed.advertisedCount != null && listed.vehicles.length < listed.advertisedCount),
     };
+    return context.dealer.key === "manx-car-warehouse" ? checkManxPages(rendered, pages) : rendered;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return {
