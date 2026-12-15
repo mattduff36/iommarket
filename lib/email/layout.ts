@@ -1,4 +1,4 @@
-import { escapeHtml } from "@/lib/email/client";
+import { escapeHtml } from "./escape-html";
 
 export const EMAIL_LOGO_URL = "https://itrader.im/images/logo-itrader-hq.png";
 export const EMAIL_SITE_URL = "https://itrader.im/";

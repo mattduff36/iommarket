@@ -54,6 +54,7 @@ export function history(value: Prisma.JsonValue) {
 export function offerView(o: DealerBillingOffer): BillingOffer {
   return {
     id: o.id,
+    updatedAt: o.updatedAt?.toISOString(),
     terms: termsSchema.parse(o.terms),
     mode: o.mode as BillingMode,
     contact: o.contact,
@@ -129,7 +130,12 @@ export async function loadDealers(): Promise<BillingDealer[]> {
       agreedOffer,
       tier: d.tier,
       ownerLocked: !d.user.email.endsWith(".preview") || Boolean(agreedOffer),
-      email: effectiveBillingContact({accountEmail:d.user.email, agreedContact: d.user.email.endsWith(".preview") ? agreedOffer?.contact : undefined}),
+      email: effectiveBillingContact({
+        accountEmail: d.user.email,
+        agreedContact: d.user.email.endsWith(".preview")
+          ? agreedOffer?.contact ?? (d.billingOffers[0]?.status === "DRAFT" ? d.billingOffers[0].contact : undefined)
+          : undefined,
+      }),
       preview: d.isAdminPreview,
       paused: Boolean(d.user.disabledAt),
       paid: d.subscriptions.some(

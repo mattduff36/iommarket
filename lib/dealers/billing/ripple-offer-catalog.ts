@@ -44,6 +44,15 @@ export const rippleInvitationOffers: RippleOffer[] = [
   }),
 ];
 
+export function invitationSchedule(offer: RippleOffer, grant: Date | null, now: Date) {
+  if (!offer.firstDay) return { mode: "signup" as const, fixedEnd: null };
+  const first = rippleDayStart(offer.firstDay);
+  if (grant && offer.dealerSlug !== bccFixedOffer.dealerSlug &&
+      +firstChargeDate(offer.terms, "grant", grant, now) === +first)
+    return { mode: "grant" as const, fixedEnd: grant };
+  return { mode: "fixed" as const, fixedEnd: first };
+}
+
 export function offerAvailability(offer: RippleOffer, dealerSlug: string | undefined, grantEnd: Date | null | undefined, agreed: boolean, now: Date): string | null {
   if (!offer.firstDay && !offer.monthsFromSignup) return "Available through the dealer subscription checkout. Choose an onboarding offer for an invitation.";
   if (offer.dealerSlug && offer.dealerSlug !== dealerSlug) return "Reserved for " + offer.dealerName + ".";

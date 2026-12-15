@@ -67,6 +67,41 @@ describe("issuing dated dealer invitations", () => {
     tx.subscription.findFirst.mockResolvedValue({ grantEndsAt: end });
     tx.dealerBillingOffer.findFirst.mockResolvedValue(null);
   });
+  it("creates and edits a registered dealer draft without issuing a claim, and rejects stale saves",async()=>{
+    const data=form();
+    data.set("op","save-draft");
+    data.set("packageCode","C0B42DA1FA3D4125");
+    data.set("expectedGrantEnd",end.toISOString());
+    await expect(issueOffer(data,"admin")).resolves.toEqual({draft:true});
+    const saved=tx.dealerBillingOffer.create.mock.calls[0][0].data;
+    expect(saved).toMatchObject({status:"DRAFT",mode:"grant",contact:dealer.user.email});
+    const updatedAt=new Date();
+    tx.dealerBillingOffer.findFirst.mockResolvedValue({...saved,id:"existing",updatedAt,rippleLinkCode:null});
+    data.set("expectedOfferId","existing");
+    await expect(issueOffer(data,"admin")).rejects.toThrow(/updated this draft/);
+    data.set("expectedUpdatedAt",updatedAt.toISOString());
+    data.set("packageCode","F29B7525A9874FD9");
+    await expect(issueOffer(data,"admin")).resolves.toEqual({draft:true});
+    expect(tx.dealerBillingOffer.update).toHaveBeenCalledWith({where:{id:"existing"},data:expect.objectContaining({
+      rippleLinkCode:"F29B7525A9874FD9",mode:"fixed",fixedEnd:new Date("2027-03-03")})});
+    expect(tx.dealerBillingOffer.create).toHaveBeenCalledTimes(1);
+    expect(tx.dealerOnboardingInvite.create).not.toHaveBeenCalled();
+  });
+  it("allows a prepared dealer to wait for an owner address only in draft",async()=>{
+    const prepared={...dealer,user:{...dealer.user,email:"unclaimed@itrader.im.preview"}};
+    profile.mockResolvedValue(prepared);
+    tx.dealerProfile.findUnique.mockResolvedValue(prepared);
+    const data=form();
+    data.set("op","save-draft");
+    data.set("packageCode","C0B42DA1FA3D4125");
+    data.set("expectedGrantEnd",end.toISOString());
+    data.set("ownerEmail","");
+    data.set("contact","");
+    await expect(issueOffer(data,"admin")).resolves.toEqual({draft:true});
+    data.set("op","issue");
+    await expect(issueOffer(data,"admin")).rejects.toThrow();
+    expect(tx.dealerOnboardingInvite.create).not.toHaveBeenCalled();
+  });
   function bccForm() {
     const formData = form(defaults.templates[0], "fixed");
     formData.set("fixedEnd", "2027-12-07T00:00:00.000Z");
@@ -84,7 +119,7 @@ describe("issuing dated dealer invitations", () => {
       mode: "fixed", fixedEnd: new Date("2027-12-07T00:00:00Z"), expiresAt: new Date("2027-12-07T00:00:00Z") };
     await expect(issueOffer(data, "admin")).resolves.toEqual({ draft: true });
     expect(tx.dealerBillingOffer.create).toHaveBeenCalledWith({ data: expect.objectContaining({ ...values, status: "DRAFT" }) });
-    tx.dealerBillingOffer.findFirst.mockResolvedValue({ id: "saved", status: "DRAFT" });
+    tx.dealerBillingOffer.findFirst.mockResolvedValue({ id: "saved", status: "DRAFT", rippleLinkCode:values.rippleLinkCode });
     await issueOffer(data, "admin");
     expect(tx.dealerBillingOffer.create).toHaveBeenCalledTimes(1);
     expect(tx.dealerBillingOffer.update).toHaveBeenCalledWith({ where: { id: "saved" }, data: expect.objectContaining(values) });
