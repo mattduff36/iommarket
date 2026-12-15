@@ -1,3 +1,4 @@
+import { ReceiptExceptions } from "./receipt-exceptions";
 import { DealerAccountBadge } from "@/components/admin/dealer-account-badge";
 export const dynamic = "force-dynamic";
 
@@ -85,6 +86,7 @@ interface Props {
     status?: string;
     type?: string;
     tab?: string;
+    setup?: string;
     page?: string;
     sort?: string;
     dir?: string;
@@ -234,10 +236,11 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
     const merchantReferences = attempts.map(
       (attempt) => attempt.merchantReference,
     );
+    const jobs = attempts.flatMap(a => a.observations.map(o => o.providerPaymentId));
     const inboxRows = merchantReferences.length
       ? await db.paymentWebhookInbox.findMany({
-          where: { merchantReference: { in: merchantReferences } },
-          select: { merchantReference: true, status: true },
+          where: { OR: [{ merchantReference: { in: merchantReferences } }, { paymentReference: { in: jobs } }] },
+          select: { merchantReference: true, paymentReference: true, status: true },
         })
       : [];
     const inboxStatus = new Map(
@@ -257,6 +260,7 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
           }
         />
         <PaymentTabs activeTab={tab} hrefForTab={hrefForTab} />
+        <ReceiptExceptions outcome={params.setup} />
         <AdminTable minWidth="wide">
           <TableHeader>
             <TableRow>
@@ -308,7 +312,9 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
                   {attempt.observations[0]?.providerPaymentId ?? "None"}
                 </TableCell>
                 <TableCell className="text-xs text-text-secondary">
-                  {inboxStatus.get(attempt.merchantReference) ?? "No receipt"}
+                  {inboxStatus.get(attempt.merchantReference) ??
+                    (inboxRows.some(r => r.paymentReference && attempt.observations.some(o => o.providerPaymentId === r.paymentReference))
+                      ? "Observed reference - check receipt" : "No receipt")}
                 </TableCell>
                 <TableCell className="text-xs text-text-secondary">
                   {attempt.payment?.featuredAppliedAt
@@ -321,7 +327,7 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
                   {attempt.payment?.status === "PENDING" &&
                   attempt.payment.paymentProvider === "RIPPLE" &&
                   attempt.payment.type === "FEATURED" ? (
-                    <ReconcileRippleButton paymentId={attempt.payment.id} allowEmailCorrection={attempt.status === "REVIEW"} />
+                    <ReconcileRippleButton paymentId={attempt.payment.id} manualFeature={attempt.payment.listing.featured} allowEmailCorrection={attempt.status === "REVIEW"} />
                   ) : (
                     <span className="text-xs text-text-tertiary">
                       Review only

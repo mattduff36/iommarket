@@ -161,7 +161,12 @@ export function stagingReturnDestination(input: {
       !productionHost || !isPaymentReturnPath(input.url.pathname) ||
       !markerIsCurrent(input.cookie, env, now)) return null;
   const destination = new URL(input.url.pathname, STAGING_ORIGIN);
-  for (const key of ["status", "paymentjobref", "paymentref", "ordernumber"]) {
+  const invalid = ["paymentjobref", "payment_reference", "status"].some(key => {
+    const values = input.url.searchParams.getAll(key);
+    return values.length > 1 || (values[0]?.length ?? 0) > 100;
+  });
+  if (invalid) return destination;
+  for (const key of ["status", "paymentjobref", "payment_reference", "paymentref", "ordernumber"]) {
     const values = input.url.searchParams.getAll(key);
     if (values.length === 1 && values[0].length <= 100) destination.searchParams.set(key, values[0]);
   }

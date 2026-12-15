@@ -46,7 +46,7 @@ export function DealerOnboardingReturn({ offerId, outcome, paymentJobRef }: {
       ? manualReturn ? "Your signup is confirmed. You can open your dashboard below." : "Your signup is confirmed. You can return to your dealer dashboard."
       : status === "sign-in" ? "Sign in to your dealer account to check your billing setup."
       : status === "review" ? "Please check your offer in your dealer account or contact us for help."
-      : outcome === "success" ? "We’re waiting for Ripple to confirm your signup. Please check here before starting checkout again."
+      : outcome === "success" ? "We’re waiting for Ripple to confirm your signup. Do not pay again. Contact iTrader if confirmation is delayed."
       : "You’ve returned from checkout. We’re checking whether Ripple completed your signup."}</p>
     <div className="flex flex-wrap gap-3">
       {confirmed ? <Button asChild><Link href="/dealer/dashboard">Open dealer dashboard</Link></Button>

@@ -5,6 +5,7 @@ import { dispatchListingNotifications } from "@/lib/email/listing-notifications"
 import type { ListingNotificationIntent } from "@/lib/listings/notification-intents";
 import { captureBusinessEvent } from "@/lib/monitoring";
 import { featuredReceiptCode, matchesReceiptCode, sendFeaturedReceiptCode, type ReceiptCodeInput } from "@/lib/payments/featured-receipt-code";
+import { uniqueObservedAttempt } from "./observed-attempt";
 import { recordHostedReturnObservation } from "@/lib/payments/checkout-attempts";
 import type { HostedReturnContext } from "@/lib/payments/hosted-return-context";
 import {
@@ -147,6 +148,7 @@ export async function reconcileHostedReturn(
       paymentJobRef,
       checkoutType,
       paymentType,
+      observationId: observation?.attemptId,
       verification,
       productCode: product.code,
       amountPence: product.amountPence,
@@ -177,6 +179,7 @@ export async function reconcileHostedReturn(
 }
 
 async function completeListedHostedReturn(input: {
+  observationId?: string;
   context: ListingCheckout;
   paymentJobRef: string;
   checkoutType: ListingCheckoutType;
@@ -236,6 +239,10 @@ async function completeListedHostedReturn(input: {
         type: paymentType,
         paymentProvider: "RIPPLE",
         listing: { userId: context.userId },
+        // A placeholder created by a competing request that was refused
+        // before handoff cannot be the source of this hosted payment.
+        OR: [{ id: payment.id }, { checkoutAttempt: { is: { productCode,
+          status: { in: ["OPEN","RETURNED","REVIEW"] } } } }],
       },
     });
     if (pendingCount !== 1) return { status: "review" };
@@ -254,6 +261,16 @@ async function completeListedHostedReturn(input: {
       now,
     });
     if (!minimized) return { status: "review" };
+
+    if (input.observationId && process.env.VERCEL_ENV === "production") {
+      const attempt = await uniqueObservedAttempt(tx, paymentJobRef);
+      if (!attempt || attempt.id !== input.observationId || attempt.userId !== context.userId ||
+        attempt.paymentId !== payment.id || attempt.listingId !== payment.listingId ||
+        attempt.merchantReference !== context.merchantReference || attempt.productCode !== productCode ||
+        attempt.amountPence !== amountPence || inbox.eventTimestamp > attempt.expiresAt ||
+        +inbox.eventTimestamp < Math.max(+attempt.createdAt, +attempt.expiresAt - MAX_AGE) - CLOCK_SKEW_MS ||
+        normalizeRippleEmail(attempt.user.email) !== normalizeRippleEmail(context.email)) return { status: "review" };
+    }
 
     const payerEmail = normalizeRippleEmail(inbox.customerEmailNorm ?? "");
     const differentPayer = payerEmail !== normalizeRippleEmail(context.email);
@@ -333,6 +350,28 @@ async function completeListedHostedReturn(input: {
       notifications: reconciled.notifications ?? [],
     };
   }, { isolationLevel: "Serializable" });
+}
+
+// This path consumes an already authenticated observation. It cannot record a
+// new observation, send a verification code or accept a different payer.
+export async function recoverObservedFeatured(attemptId: string, job: string) {
+  const attempt = await db.paymentCheckoutAttempt.findUnique({
+    where: { id: attemptId }, include: { user: { select: { email: true } } },
+  });
+  if (process.env.VERCEL_ENV !== "production" || attempt?.kind !== "FEATURED_UPGRADE" ||
+      !attempt.paymentId || !attempt.listingId) return "review";
+  const product = getRippleProductByLinkCode(attempt.productCode);
+  const claims = parseRippleReference(attempt.merchantReference, attempt.productCode);
+  if (product?.checkoutType !== "featured_upgrade" || claims?.purpose !== "featured_upgrade" ||
+      claims.targetId !== attempt.listingId) return "review";
+  const result = await completeListedHostedReturn({
+    observationId: attempt.id, paymentJobRef: job, checkoutType: "featured_upgrade",
+    paymentType: "FEATURED", productCode: product.code, amountPence: product.amountPence, now: Date.now(),
+    context: { kind: "featured_upgrade", paymentId: attempt.paymentId, listingId: attempt.listingId,
+      userId: attempt.userId, email: attempt.user.email, merchantReference: attempt.merchantReference,
+      productCode: attempt.productCode, issuedAt: Math.max(+attempt.createdAt, +attempt.expiresAt - MAX_AGE) },
+  });
+  return result.status === "confirmed" ? "confirmed" : "review";
 }
 
 async function dispatchReturnNotifications(

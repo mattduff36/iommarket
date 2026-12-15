@@ -55,6 +55,7 @@ vi.mock("@/lib/db", () => ({
 import { confirmHostedListingPayment, readHostedCheckoutLink } from "@/actions/hosted-payment-return";
 
 const reconcileDated = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/payments/checkout-attempts", () => ({ recordHostedReturnObservation: async () => ({ conflicts: false, attemptId:"a" }) }));
 vi.mock("@/lib/payments/reconcile-dated-setup", () => ({ reconcileDatedSetup: reconcileDated }));
 
 const context = {
@@ -127,7 +128,7 @@ describe("confirmHostedListingPayment", () => {
     offerFindFirst.mockResolvedValue({ status: "INVITED", rippleSignupId: null });
     reconcileDated.mockResolvedValue("confirmed");
     expect(await readHostedCheckoutLink(longPaymentJobRef)).toMatchObject({ status: "confirmed", offerId: "offer" });
-    expect(reconcileDated).toHaveBeenCalledWith({ source: "hosted return", userId: context.userId, email: context.email,
+    expect(reconcileDated).toHaveBeenCalledWith({ source: "hosted return", attemptId:"a", userId: context.userId, email: context.email,
       merchantReference: context.merchantReference, productCode: "product", dealerId: "dealer", offerId: "offer", paymentJobRef: longPaymentJobRef });
   });
 

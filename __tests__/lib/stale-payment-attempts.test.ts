@@ -92,7 +92,7 @@ describe("stale payment attempt monitoring", () => {
     { kind: "FEATURED_UPGRADE", returnedAt: null, observations: [], inbox: 1 },
   ])("retains review when a payment signal or subscription requires it: %j", async ({ inbox, ...fresh }) => {
     mocks.findFirst.mockResolvedValue({ id: "attempt-1", payment: { status: "PENDING", providerPaymentId: null, lastProviderEventAt: null, providerClaim: null }, ...fresh });
-    mocks.inboxCount.mockResolvedValue(inbox);
+    mocks.inboxCount.mockResolvedValueOnce(inbox).mockResolvedValue(0);
     await expect(detectStalePaymentAttempts()).resolves.toEqual({ reviewed: 1, alerted: 1 });
     expect(mocks.capture).toHaveBeenCalledTimes(1);
     expect(mocks.updateMany.mock.calls.some(([arg]) => arg.data.status === "EXPIRED")).toBe(false);

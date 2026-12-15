@@ -101,7 +101,7 @@ export async function reconcileListingPaymentInTransaction(
       include: {
         payment: {
           include: {
-            listing: { select: { id: true, userId: true } },
+            listing: { select: { id: true, userId: true, featured: true } },
           },
         },
         reconciliations: true,
@@ -120,7 +120,7 @@ export async function reconcileListingPaymentInTransaction(
         include: {
           payment: {
             include: {
-              listing: { select: { id: true, userId: true } },
+              listing: { select: { id: true, userId: true, featured: true } },
             },
           },
           reconciliations: true,
@@ -346,7 +346,21 @@ export async function reconcileListingPaymentInTransaction(
     let featuredApplied = false;
     let notifications: ListingNotificationIntent[] = [];
     if (contract.purpose === "featured_upgrade") {
-      featuredApplied = await applyPaidFeaturedEntitlement(
+      if (payment.listing.featured || input.evidence.snapshot.manualFeatureDelivered) {
+        if (!payment.listing.featured || input.evidence.type !== "ADMIN_PROVIDER_ATTESTATION" ||
+            input.evidence.snapshot.manualFeatureDelivered !== true)
+          throw new PaymentReconciliationError("Verify the existing promotion before reconciling this payment");
+        const changes = await tx.adminAuditLog.findMany({
+          where: { action: "SET_LISTING_FEATURED", entityId: payment.listingId, createdAt: { gte: input.providerEventAt } },
+          take: 2,
+        });
+        const at = changes[0]?.createdAt;
+        if (changes.length !== 1 || (changes[0].details as {featured?:boolean} | null)?.featured !== true ||
+            await tx.payment.count({ where: { listingId: payment.listingId, featuredAppliedAt: at } }))
+          throw new PaymentReconciliationError("A unique unused manual promotion is required");
+        await tx.payment.update({ where: { id: payment.id }, data: { featuredAppliedAt: at } });
+        featuredApplied = true;
+      } else featuredApplied = await applyPaidFeaturedEntitlement(
         payment.listingId,
         tx,
         input.providerEventAt,

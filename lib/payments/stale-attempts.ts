@@ -114,6 +114,17 @@ export async function detectStalePaymentAttempts(now = new Date()) {
           });
           return false;
         }
+        if (inboxCount && await client.paymentWebhookInbox.count({ where: {
+          status: "FAILED", OR: [{merchantReference: attempt.merchantReference},
+            { paymentReference: { in: observedProviderIds } }],
+        } })) {
+          // Receipt monitoring owns both thresholds for this case.
+          await client.paymentCheckoutAttempt.updateMany({
+            where: { id: attempt.id, alertLeaseUntil: leaseUntil, status: "REVIEW" },
+            data: { alertedAt: now, alertLeaseUntil: null },
+          });
+          return false;
+        }
         const captured = await captureBusinessEvent({
           source: "BUSINESS",
           severity: "HIGH",

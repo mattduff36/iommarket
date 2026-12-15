@@ -128,9 +128,11 @@ export function RefundButton({
 
 export function ReconcileRippleButton({
   paymentId,
+  manualFeature = false,
   allowEmailCorrection = false,
 }: {
   paymentId: string;
+  manualFeature?: boolean;
   allowEmailCorrection?: boolean;
 }) {
   const router = useRouter();
@@ -142,6 +144,7 @@ export function ReconcileRippleButton({
   const [emailCorrection, setEmailCorrection] = useState(false);
   const [originalEmail, setOriginalEmail] = useState("");
   const [correctedEmail, setCorrectedEmail] = useState("");
+  const [delivered, setDelivered] = useState(false);
   const [contractConfirmed, setContractConfirmed] = useState(false);
   const [paidConfirmed, setPaidConfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -155,6 +158,7 @@ export function ReconcileRippleButton({
         providerPaymentId,
         providerEventAt: new Date(providerEventAt),
         ...(emailCorrection && { verifiedEmailCorrection: { originalEmail, correctedEmail } }),
+        ...(manualFeature && delivered && { manualFeatureDelivered: true }),
         confirmedAmountCurrencyProduct: contractConfirmed as true,
         confirmedCurrentlyPaidAndNotRefunded: paidConfirmed as true,
         notes,
@@ -196,11 +200,15 @@ export function ReconcileRippleButton({
       />
       <input
         aria-label="Ripple payment time"
-        type="datetime-local"
+        type="datetime-local" step="1"
         value={providerEventAt}
         onChange={(event) => setProviderEventAt(event.target.value)}
         className="h-8 w-full min-w-0 rounded-md border border-border bg-surface px-2 text-xs"
       />
+      {manualFeature && <label className="block text-xs">
+          <input type="checkbox" checked={delivered} onChange={e => setDelivered(e.target.checked)} />
+          I verified the manual promotion fulfilled this payment.
+      </label>}
       {allowEmailCorrection && <label className="flex items-start gap-2 text-xs text-text-secondary">
         <input type="checkbox" checked={emailCorrection} onChange={event => {
           setEmailCorrection(event.target.checked);
@@ -253,7 +261,7 @@ export function ReconcileRippleButton({
           disabled={
             isPending ||
             !providerPaymentId ||
-            !providerEventAt ||
+            (manualFeature && !delivered) || !providerEventAt ||
             (emailCorrection && (!originalEmail.trim() || !correctedEmail.trim() ||
               originalEmail.trim().toLowerCase() === correctedEmail.trim().toLowerCase())) ||
             !notes.trim() ||

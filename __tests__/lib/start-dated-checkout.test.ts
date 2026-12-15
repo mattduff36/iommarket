@@ -5,10 +5,10 @@ import { DatedCheckoutPending, startDatedCheckout } from "@/lib/dealers/billing/
 import { installRippleTestEnv } from "./ripple-test-env";
 import { rippleInvitationOffers } from "@/lib/dealers/billing/ripple-offer-catalog";
 
-const calls = vi.hoisted(() => ({ receipt:vi.fn(), enabled:vi.fn(), lock:vi.fn(), paid:vi.fn(), grant:vi.fn(), offer:vi.fn(), update:vi.fn(), claim:vi.fn() }));
+const calls = vi.hoisted(() => ({ attempt:vi.fn(), enabled:vi.fn(), lock:vi.fn(), paid:vi.fn(), grant:vi.fn(), offer:vi.fn(), update:vi.fn(), claim:vi.fn() }));
 vi.mock("@/lib/dealers/billing/ripple-links", async original => ({...await original<object>(), isLiveDealerOnboardingEnabled:calls.enabled}));
 vi.mock("@/lib/dealers/billing/commands", () => ({lockDealer:calls.lock, checkPaid:calls.paid, endOfGrant:calls.grant, OfferError:Error}));
-vi.mock("@/lib/db", () => ({db:{$transaction:(work: (tx:object)=>unknown) => work({paymentWebhookInbox:{findFirst:calls.receipt},dealerBillingOffer:{findFirst:calls.offer,update:calls.update},dealerOnboardingInvite:{count:calls.claim}})}}));
+vi.mock("@/lib/db", () => ({db:{$transaction:(work: (tx:object)=>unknown) => work({paymentWebhookInbox:{findFirst:vi.fn()},paymentCheckoutAttempt:{create:calls.attempt},dealerBillingOffer:{findFirst:calls.offer,update:calls.update},dealerOnboardingInvite:{count:calls.claim}})}}));
 const end = new Date("2027-01-01T23:59:00Z");
 const terms = defaults.templates[0];
 const offer = {contact:"billing+dealer@example.com",id:"o",mode:"grant",status:"INVITED",claimId:"claim",terms,fixedEnd:end,expiresAt:end,rippleLinkCode:"97D6EF3CCC5A4BD6"};
@@ -19,7 +19,7 @@ beforeEach(() => {
   calls.enabled.mockReturnValue(true); calls.lock.mockResolvedValue({userId:"u",slug:"bvs-vehicles",name:"BVS & Partners"});calls.grant.mockResolvedValue(end);
   calls.offer.mockResolvedValue(offer);calls.claim.mockResolvedValue(1);
 });
-it("persists the signed offer reference before the first handoff and resumes the same checkout until a payment receipt arrives", async () => {
+it("persists the signed offer reference before the first handoff and blocks repeat launches even before receipt delivery", async () => {
   vi.stubEnv("RIPPLE_SKIP_DETAILS_ENABLED", "1");
   const result = await launch();
   expect(new URL(result!.url).searchParams.get("name")).toBe("BVS & Partners");
@@ -29,8 +29,9 @@ it("persists the signed offer reference before the first handoff and resumes the
   expect(result!.reference).toContain(":dealer_onboarding:o:");
   const data = calls.update.mock.calls[0][0].data;
   calls.offer.mockResolvedValue({...offer,...data});
-  expect(await launch()).toEqual(result);
-  calls.receipt.mockResolvedValue({id:"receipt"});
+  expect(calls.attempt).toHaveBeenCalledWith({data:expect.objectContaining({
+    merchantReference: result!.reference, amountPence:1, userId:"u", dealerId:"d",
+  })});
   await expect(launch()).rejects.toBeInstanceOf(DatedCheckoutPending);
   vi.unstubAllEnvs();
   expect(calls.update).toHaveBeenCalledTimes(1);
