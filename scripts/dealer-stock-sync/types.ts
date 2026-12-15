@@ -128,6 +128,7 @@ export interface SourceListResult {
   rawRecords?: unknown[];
   detailMissing?: number;
   paginationUncertain?: boolean;
+  paginationIssue?: { code: string; page: number; vehicleId?: string; attempts?: number };
 }
 
 export interface ReconciledVehicle {

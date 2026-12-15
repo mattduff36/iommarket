@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { parseDesktopScrapeSubmission } from "../../../lib/dealer-stock-sync/desktop-inventory";
 import { autowebConnector } from "../../../scripts/dealer-stock-sync/connectors/autoweb";
 import { desktopScrapeSubmission } from "../../../scripts/dealer-stock-sync/desktop-job-runner";
-import { pipelineResultFromSources } from "../../../scripts/dealer-stock-sync/pipeline";
+import { pipelineResultFromSources, runDealerPipeline } from "../../../scripts/dealer-stock-sync/pipeline";
 import { getDealer } from "../../../scripts/dealer-stock-sync/registry";
 
 const dealer = getDealer("bcc-cars");
@@ -51,6 +51,37 @@ describe("Autoweb pagination through the desktop submission decision", () => {
       availability: "sold", pricePence: null,
     });
   });
+  it("accepts a reordered page with the same vehicle identities", async () => {
+    expect((await submit([one, two, stockPage(1, 2, [202, 201]), two])).result.canArchive).toBe(true);
+  });
+  it("identifies a skipped card in the submitted diagnostics", async () => {
+    const broken = one.replace('class="Price"', 'class="unknown"');
+    const { result } = await submit([broken]);
+    expect(result.sourceResults[0].paginationIssue).toMatchObject({ code: "card", page: 1, vehicleId: "201" });
+  });
+  it("rejects a website total larger than the verified set", async () => {
+    const html = stockPage(1, 1, [201]).replace("<body>", "<body><p>2 vehicles found</p>");
+    const { result } = await submit([html]);
+    expect(result.canArchive).toBe(false);
+    expect(result.sourceResults[0].paginationIssue?.code).toBe("total");
+  });
+  it("retries a fresh scan and discards the incomplete snapshot", async () => {
+    const sold = "<del>£7,695</del> sorry now sold";
+    const pages = [stockPage(1, 2, [201], sold).replace('rel="next"', 'rel="other"'), stockPage(1, 1, [202], sold)];
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(pages.shift()));
+    const result = await runDealerPipeline(dealer, { fetchImpl, delayMs: 0 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(result.sourceResults[0].vehicles.map(v => v.sourceVehicleId)).toEqual(["202"]);
+    expect(result.sourceResults[0].paginationUncertain).toBe(false);
+  });
+  it("stops after three retries without granting archive permission", async () => {
+    const broken = stockPage(1, 2, [201], "sold").replace('rel="next"', 'rel="other"');
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(broken));
+    const result = await runDealerPipeline(dealer, { fetchImpl, delayMs: 0 });
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    expect(result.sourceResults[0].paginationIssue).toMatchObject({ code: "link", attempts: 4 });
+    expect(result.canArchive).toBe(false);
+  }, 10000);
   it("accepts a complete single page", async () => {
     expect((await submit([stockPage(1, 1, [201])])).result.canArchive).toBe(true);
   });

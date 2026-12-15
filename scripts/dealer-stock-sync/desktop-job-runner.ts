@@ -26,7 +26,7 @@ export function desktopScrapeSubmission(result: PipelineResult) {
     startUrl: source.startUrl, pagesFetched: source.pagesFetched,
     advertisedCount: source.advertisedCount, rawCount: source.rawCount,
     // Missing completeness evidence remains missing: never fabricate a complete scrape.
-    detailMissing: source.detailMissing, paginationUncertain: source.paginationUncertain,
+    paginationIssue: source.paginationIssue, detailMissing: source.detailMissing, paginationUncertain: source.paginationUncertain,
     vehicles: source.vehicles.map(vehicle => ({
       ...Object.fromEntries(VEHICLE_FIELDS.map(key => [key, vehicle[key]])),
       imageUrls: [...new Set(vehicle.imageUrls)].slice(0, 20),

@@ -12,6 +12,7 @@ import { dealerSyncBlockReason } from "../../lib/dealer-stock-sync/eligibility";
 import { matchesStockFingerprint, type FingerprintSnapshot } from "../../lib/dealer-stock-sync/fingerprint";
 import { loadStockSyncSnapshot } from "../../lib/dealer-stock-sync/snapshot";
 import { ADMIN_SCOPED_LEASE_JOB_SQL, LEASE_JOB_SQL, SCOPED_LEASE_JOB_SQL } from "../../lib/dealer-stock-sync/lease";
+import { partialRows, type PartialReview } from "../../lib/dealer-stock-sync/partial-review";
 import { buildStockSyncPlan } from "../../lib/dealer-stock-sync/plan";
 import { persistCompleteScrape, persistFailedScrape } from "../../lib/dealer-stock-sync/persist-report";
 import { getDealerStockRegistryOption } from "../../lib/dealer-stock-sync/registry-catalog";
@@ -137,11 +138,29 @@ async function scrapeJob(
   const failure = scrapeFailureReason(completenessFrom(result)) ?? (uncertainIdentity ? "identity-uncertain" : null);
   if (failure) {
     await fenced(async tx => {
+      let partialReview: PartialReview | undefined;
+      const source = result.sourceResults[0];
+      if (binding.registryKey === "bcc-cars" && failure === "pagination-uncertain" &&
+        result.sourceResults.length === 1 && source?.status === "ok") {
+        const issue = source.paginationIssue ?? { code: "unknown" as const, page: 1 };
+        const rows: PartialReview["rows"] = [];
+        if (!uncertainIdentity && source.detailMissing === 0 && inventory.length &&
+          inventory.length === source.vehicles.length && !["legacy", "duplicate", "overlap", "changed"].includes(issue.code)) {
+          const snapshot = await loadStockSyncSnapshot(job.dealerId, [], tx);
+          if (snapshot?.binding.id === job.bindingId && snapshot.binding.registryKey === binding.registryKey && snapshot.binding.verifiedAt) {
+            const projected = buildStockSyncPlan({ scrapeRunId: job.id, registryKey: binding.registryKey,
+              regionId: snapshot.dealer.regionId, vehicles: inventory,
+              identities: snapshot.identities, listings: snapshot.listings });
+            rows.push(...partialRows(projected.actions, inventory));
+          }
+        }
+        partialReview = { ...issue, code: issue.code as PartialReview["code"], rows };
+      }
       const seen = keys.filter((key): key is string => Boolean(key));
-      await tx.dealerStockSourceIdentity.updateMany({ where: { bindingId: job.bindingId, sourceIdentityKey: { in: seen } },
+      if (!partialReview) await tx.dealerStockSourceIdentity.updateMany({ where: { bindingId: job.bindingId, sourceIdentityKey: { in: seen } },
         data: { absenceCount: 0, lastSeenRunId: job.id } });
       return persistFailedScrape(tx, { bindingId: job.bindingId, dealerId: job.dealerId,
-        scrapeRunId: job.id, failureReason: failure, jobId: job.id, diagnostics: scrapeDiagnostics(result) });
+        scrapeRunId: job.id, failureReason: failure, jobId: job.id, diagnostics: scrapeDiagnostics(result), partialReview });
     });
     return;
   }
