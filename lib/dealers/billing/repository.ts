@@ -1,4 +1,4 @@
-import { effectiveBillingContact } from "./contact";
+import { onboardingOwnerEmail } from "./contact";
 import { bccFixedOffer } from "./fixed-onboarding-terms";
 import { excludePreviewPackDealersWhere } from "@/lib/preview-packs/frontend-visibility";
 import { db } from "@/lib/db";
@@ -100,7 +100,11 @@ export async function loadDealers(): Promise<BillingDealer[]> {
       user: { select: { email: true, disabledAt: true } },
       tier: true,
       billingContact: { select: { email: true } },
-      correspondenceSettings: { select: { verifiedEmail: true } },
+      userId: true,
+      onboardingInvites: {
+        where: { revokedAt: null, status: { in: ["SENT", "CLAIMING", "FINALIZING_AUTH", "EXPIRED"] } },
+        select: { id: true, userId: true, recipientEmailNorm: true },
+      },
       billingOffers: { orderBy: { createdAt: "desc" }, take: 1 },
       subscriptions: {
         where: { status: "ACTIVE", revokedAt: null },
@@ -130,11 +134,13 @@ export async function loadDealers(): Promise<BillingDealer[]> {
       agreedOffer,
       tier: d.tier,
       ownerLocked: !d.user.email.endsWith(".preview") || Boolean(agreedOffer),
-      email: effectiveBillingContact({
+      email: onboardingOwnerEmail({
+        userId: d.userId,
         accountEmail: d.user.email,
-        agreedContact: d.user.email.endsWith(".preview")
-          ? agreedOffer?.contact ?? (d.billingOffers[0]?.status === "DRAFT" ? d.billingOffers[0].contact : undefined)
-          : undefined,
+        agreedContact: agreedOffer?.contact,
+        offer: d.billingOffers[0],
+        claims: d.onboardingInvites,
+        billingEmail: d.billingContact?.email,
       }),
       preview: d.isAdminPreview,
       paused: Boolean(d.user.disabledAt),
