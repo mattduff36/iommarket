@@ -1,3 +1,4 @@
+import { onboardingRecipient } from "./contact";
 import { createHash } from "node:crypto";
 import { db } from "@/lib/db";
 import { dealerBillingEmail } from "@/lib/email/dealer-billing";
@@ -69,7 +70,7 @@ export async function sendLiveBillingReminder(
         )
       )
         return false;
-      const recipient = dealer.user.email.endsWith(".preview") ? claim?.recipientEmailNorm : dealer.user.email;
+      const recipient = onboardingRecipient(dealer.user.email, offer, claim?.recipientEmailNorm);
       if (!recipient || (claim && recipient.toLowerCase() !== claim.recipientEmailNorm)) return false;
       const notice = reminderFor(offer, settings, now, true, recipient);
       if (!notice) return false;

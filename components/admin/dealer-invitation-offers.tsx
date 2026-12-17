@@ -31,7 +31,7 @@ export function IssueOffer({ dealer, busy, submit, live = true }: { live?: boole
   const offer = eligible.find(item => item.code === code);
   const unavailable = rippleInvitationOffers.find(item => item.code === code || (dealer.agreedOffer && item.dealerSlug === dealer.slug));
   const blocked = !offer && (unavailable ? availability(unavailable) : null);
-  const contact = effectiveBillingContact({accountEmail: !dealer.ownerLocked && saved?.contact ? saved.contact : dealer.email, agreedContact: dealer.agreedOffer?.contact});
+  const contact = effectiveBillingContact({accountEmail: !dealer.accountEmail && saved?.contact ? saved.contact : dealer.email});
   const email = review && offer ? dealerBillingEmail({
     dealerName: dealer.name, terms: offer.terms, ...invitationSchedule(offer, grantEnd, now),
     expiresAt: now,
@@ -57,11 +57,12 @@ export function IssueOffer({ dealer, busy, submit, live = true }: { live?: boole
         if (busy || !offer) return;
         const saving = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "save-draft";
         const data = new FormData(event.currentTarget);
-        if ((!saving || dealer.ownerLocked || data.get("ownerEmail")) && !event.currentTarget.reportValidity()) return;
+        if ((!saving || dealer.accountEmail || data.get("ownerEmail")) && !event.currentTarget.reportValidity()) return;
         data.set("op", "issue");
         data.set("packageCode", offer.code);
         data.set("dealerId", dealer.id);
         data.set("contact", String(data.get("ownerEmail")).trim().toLowerCase());
+        data.set("expectedAccountEmail", dealer.accountEmail ?? "");
         data.set("expectedGrantEnd", dealer.grantEnd ?? "");
         data.set("expectedOfferId", dealer.offer?.id ?? "");
         data.set("expectedUpdatedAt", saved?.updatedAt ?? "");
@@ -75,8 +76,8 @@ export function IssueOffer({ dealer, busy, submit, live = true }: { live?: boole
         setReview(data);
       }}>
         <div className={grid}>
-          <Input label="Account owner email" type="email" name="ownerEmail" required readOnly={dealer.ownerLocked} defaultValue={contact}
-            helperText={canSave && !dealer.ownerLocked ? "Required to review and send. You can save a draft without an address." : "Used for activation, subscription invitations and reminders."} />
+          <Input label="Account owner email" type="email" name="ownerEmail" required defaultValue={contact}
+            helperText={dealer.accountEmail ? "Used for onboarding invitations and reminders. The existing sign-in email stays the same." : canSave ? "Required to review and send. You can save a draft without an address." : "Used for activation, subscription invitations and reminders."} />
         </div>
         {!review && <div className={`space-y-1 rounded-md border p-3 text-sm ${offer ? "border-border bg-surface-elevated text-text-primary" : "border-premium-gold-500/40 bg-premium-gold-500/5 text-premium-gold-400"}`} aria-live="polite">
           {offer ? (

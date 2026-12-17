@@ -32,7 +32,7 @@ import {
 } from "@/lib/dealers/onboarding/tokens";
 import { updateOutreachHold } from "@/lib/dealers/billing/outreach-hold";
 import { editGrantEnd } from "@/lib/dealers/billing/edit-grant";
-import { effectiveBillingContact } from "@/lib/dealers/billing/contact";
+import { effectiveBillingContact, onboardingRecipient } from "@/lib/dealers/billing/contact";
 import { prepareContinuation } from "@/lib/dealers/billing/self-service";
 import { bccFixedOffer, bccSignupOpen, isBccFixedOffer } from "@/lib/dealers/billing/fixed-onboarding-terms";
 import { billingInvitationExpiry } from "@/lib/dealers/billing/schedule";
@@ -259,7 +259,7 @@ export async function adminBilling(
           { ...o, dealerName: dealer.name, expiresAt }, kind, now,
           path ? billingEmailUrl(path) : undefined,
         ) : undefined;
-        return { claimPath, email, recipient: dealer.user.email.endsWith(".preview") ? claim?.recipientEmailNorm : dealer.user.email };
+        return { claimPath, email, recipient: onboardingRecipient(dealer.user.email, o, claim?.recipientEmailNorm) };
       });
       refresh();
       if (live && result.email) {

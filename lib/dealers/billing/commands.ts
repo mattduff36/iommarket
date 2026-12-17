@@ -142,7 +142,8 @@ export async function issueOffer(data: FormData, adminId: string) {
     where: { id: dealerId },
     select: { user: { select: { email: true, authUserId: true } } },
   });
-  if (ownerContact && prepared?.user.email.endsWith(".preview")) {
+  if (contact.endsWith(".preview")) reject("Check the account owner email.");
+  if (ownerContact && prepared && prepared.user.email.toLowerCase() !== ownerContact) {
     const ownerAuth = await findAuthUserByEmail(ownerContact);
     if (ownerAuth && ownerAuth.id !== prepared.user.authUserId)
       reject("Choose a unique owner email for account activation.");
@@ -150,8 +151,13 @@ export async function issueOffer(data: FormData, adminId: string) {
   return db.$transaction(async (tx) => {
     const dealer = await lockDealer(tx, dealerId);
     await checkPaid(tx, dealerId, now);
-    if (!dealer.user.email.endsWith(".preview") && dealer.user.email.trim().toLowerCase() !== contact)
-      reject("Use the existing account owner email.");
+    const account = dealer.user.email.endsWith(".preview") ? "" : dealer.user.email;
+    const changed = account.toLowerCase() !== contact;
+    if ((data.has("expectedAccountEmail") && data.get("expectedAccountEmail") !== account) ||
+        (account && changed && (!contact || !data.has("expectedAccountEmail"))) ||
+        (changed && (prepared?.user.email !== dealer.user.email || prepared.user.authUserId !== dealer.user.authUserId)))
+      reject("Check the account owner email.");
+    const selection = account ? { onboardingOwner: { account, contact } } : {};
     const old = await tx.dealerBillingOffer.findFirst({
       where: { dealerId },
       orderBy: { createdAt: "desc" },
@@ -228,8 +234,7 @@ export async function issueOffer(data: FormData, adminId: string) {
     if (selected && liveLink?.code !== selected.code)
       reject("Choose the registered Ripple payment link for this dealer and first payment date.");
     if (agreed && (!bccSignupOpen(now) || mode !== "fixed" ||
-        !isBccFixedOffer(dealer.slug, end) ||
-        contact !== bccFixedOffer.contact || ownerContact !== contact))
+        !isBccFixedOffer(dealer.slug, end) || !contact))
       reject("Check this dealer’s signup deadline, contact and payment date.");
     if ((live || agreed) && !liveLink)
       reject(
@@ -240,7 +245,7 @@ export async function issueOffer(data: FormData, adminId: string) {
     const expiresAt = agreed && draft ? new Date(bccFixedOffer.signupEnds) : billingInvitationExpiry(now, end);
     let claimId: string | null = null,
       claimPath = "/dealer/billing-offer";
-    if (ownerContact && dealer.user.email.endsWith(".preview")) {
+    if (ownerContact && changed) {
       const owner = ownerContact;
       if (
         await tx.user.count({
@@ -266,7 +271,7 @@ export async function issueOffer(data: FormData, adminId: string) {
         firstDue: null, nextDue: null,
         history: [
           ...(editing ? history(old.history) : []),
-          event((editing ? "Draft updated" : "Draft created") + " for " + terms.name + ".", now),
+          { ...event((editing ? "Draft updated" : "Draft created") + " for " + terms.name + ".", now), ...selection },
         ],
       };
       if (editing) {
@@ -327,11 +332,7 @@ export async function issueOffer(data: FormData, adminId: string) {
         expiresAt,
         status: "INVITED",
         history: [
-          event(
-            "Invitation prepared for " +
-              contact +
-              (live ? "." : " (simulated)."),
-          ),
+          { ...event("Invitation prepared for " + contact + (live ? "." : " (simulated).")), ...selection },
         ],
       },
     });

@@ -57,7 +57,7 @@ export interface BillingDealer {
   id: string;
   name: string;
   email: string;
-  ownerLocked?: boolean;
+  accountEmail?: string;
   paid: boolean;
   preview: boolean;
   paused: boolean;
