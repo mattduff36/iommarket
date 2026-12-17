@@ -30,8 +30,11 @@ export function safeOnboardingRecoveryUrl(
 }
 
 export function OnboardingClaimForm({ token }: { token: string }) {
+  const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  if (sent) return <p role="status">Check the account owner inbox for a verification link. Your invitation stays open.</p>;
 
   return (
     <form
@@ -41,6 +44,10 @@ export function OnboardingClaimForm({ token }: { token: string }) {
         setError(null);
         startTransition(async () => {
           const result = await beginDealerOnboardingClaim({ token });
+          if (result?.verificationSent) {
+            setSent(true);
+            return;
+          }
           if (result?.resumeBilling) {
             window.location.assign("/sign-in?next=%2Fdealer%2Fbilling-offer");
             return;

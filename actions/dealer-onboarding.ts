@@ -1,6 +1,6 @@
 "use server";
 
-import { requestVerification, redeemVerification } from "@/lib/dealers/onboarding/reverify";
+import { findVerification, requestVerification, redeemVerification } from "@/lib/dealers/onboarding/reverify";
 import { billingCampaignAvailable, isBillingCampaign } from "@/lib/dealers/billing/campaign";
 import { hasFreshOnboardingSession } from "@/lib/dealers/onboarding/session-cutoff";
 import { redirect } from "next/navigation";
@@ -45,7 +45,7 @@ import {
 
 const CLAIM_RATE = { windowMs: 10 * 60_000, maxRequests: 8 };
 
-export async function beginDealerOnboardingClaim(input: { token: string }):Promise<{error?:string;resumeBilling?:boolean;data?:{actionLink:string}}> {
+export async function beginDealerOnboardingClaim(input: { token: string }):Promise<{error?:string;verificationSent?:boolean;resumeBilling?:boolean;data?:{actionLink:string}}> {
   const parsed = onboardingClaimSchema.safeParse(input);
   if (!parsed.success) return { error: "This invitation link is not valid." };
   const tokenHash = hashOnboardingToken(parsed.data.token);
@@ -59,10 +59,12 @@ export async function beginDealerOnboardingClaim(input: { token: string }):Promi
   if (bootstrapRateError) return { error: bootstrapRateError };
 
   try {
-    let invite = await db.dealerOnboardingInvite.findUnique({ where: { tokenHash }, include: { campaign: { select: {key:true} } } });
+    const direct = await db.dealerOnboardingInvite.findUnique({ where: { tokenHash }, include: { campaign: { select: {key:true} } } });
     const now = new Date();
-    if (!invite && parsed.data.token.startsWith("verify_")) invite = await redeemVerification(tokenHash,now);
-    if (!invite || !onboardingTokenMatches(parsed.data.token, invite.tokenHash)) {
+    const proof = parsed.data.token.startsWith("verify_");
+    const linked = direct ? null : await findVerification(tokenHash, proof);
+    const invite = direct ?? linked?.invite;
+    if (!invite || invite.revokedAt || (direct && !onboardingTokenMatches(parsed.data.token, invite.tokenHash))) {
       return { error: "This invitation link is not valid." };
     }
     if (!billingCampaignAvailable(invite.campaign?.key, invite.dealerId)) return {error:"This billing invitation is currently unavailable."};
@@ -75,11 +77,20 @@ export async function beginDealerOnboardingClaim(input: { token: string }):Promi
       return { resumeBilling: true };
     }
     const displayed = displayOnboardingStatus(invite.status, invite.expiresAt, now);
-    if (displayed === "EXPIRED") {
-      if ((invite.status==="SENT" || invite.status==="EXPIRED" || (invite.status==="CLAIMING" && (!invite.leaseExpiresAt || invite.leaseExpiresAt<=now)))) return await requestVerification(invite);
-      return {error:"Please contact iTrader to verify your account owner email."};
-    }
-    if (
+    let claimToken = parsed.data.token;
+    if (linked || displayed === "EXPIRED") {
+      if (!["SENT", "EXPIRED", "CLAIMING"].includes(invite.status) ||
+          (invite.leaseExpiresAt && invite.leaseExpiresAt > now))
+        return { error: "Please contact iTrader to verify your account owner email." };
+      const latest = await db.dealerBillingOffer.findFirst({
+        where: { dealerId: invite.dealerId }, orderBy: { createdAt: "desc" }, select: { status: true },
+      });
+      if (latest?.status === "ON_HOLD") return { error: "Invitations are paused for this dealer." };
+      if (!linked || !proof) return await requestVerification(invite, tokenHash);
+      const session = await redeemVerification(tokenHash, linked.link, now);
+      if (!session) return { error: "Open your original invitation to verify your email again." };
+      claimToken = session;
+    } else if (
       invite.status !== "SENT" &&
       invite.status !== "CLAIMING" &&
       invite.status !== "FINALIZING_AUTH"
@@ -93,12 +104,12 @@ export async function beginDealerOnboardingClaim(input: { token: string }):Promi
     }
     if (invite.status !== "FINALIZING_AUTH") {
       const claim = await db.dealerOnboardingInvite.updateMany({
-        where: { id: invite.id, status: { in: ["SENT", "CLAIMING"] }, tokenHash },
+        where: { id: invite.id, status: { in: ["SENT", "CLAIMING"] }, tokenHash: hashOnboardingToken(claimToken) },
         data: { status: "CLAIMING", claimedAt: invite.claimedAt ?? now },
       });
       if (claim.count !== 1) return { error: "This invitation is no longer valid." };
     }
-    await writeOnboardingClaimCookie(parsed.data.token);
+    await writeOnboardingClaimCookie(claimToken);
     return { data: { actionLink: recovery.actionLink } };
   } catch (error) {
     await captureException({

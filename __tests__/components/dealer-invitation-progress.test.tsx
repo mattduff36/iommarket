@@ -63,11 +63,12 @@ describe("admin invitation progress", () => {
     }
   });
 
-  it("shows expiry and earlier failed sends for standalone account invitations", async () => {
+  it("shows the verification step and earlier failed sends for standalone account invitations", async () => {
     mocks.claims.mockResolvedValue([{ ...claim, status: "SENT", claimedAt: null, completedAt: null,
       expiresAt: new Date("2026-12-04"), events: [{ createdAt: claim.createdAt, toStatus: "SEND_FAILED" }] }]);
     const html = renderToStaticMarkup(await InvitationProgressPanel({ billing: false, live: false, now }));
-    expect(html).toContain("Open - verify owner email");
+    expect(html).toContain("Awaiting dealer email verification");
+    expect(html).not.toContain("Email verification due");
     expect(html).toContain("Email send failed");
   });
 });

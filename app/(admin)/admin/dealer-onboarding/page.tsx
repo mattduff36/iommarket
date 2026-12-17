@@ -46,7 +46,7 @@ const STATUS_LABELS = {
   FINALIZING_AUTH: "Finalising",
   COMPLETED: "Completed",
   REVOKED: "Revoked",
-  EXPIRED: "Verify email",
+  EXPIRED: "Awaiting dealer email verification",
 } as const;
 
 interface Props {

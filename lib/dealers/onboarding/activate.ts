@@ -67,7 +67,7 @@ export async function commitOnboardingClaim(
   }
 
   if (invite.expiresAt.getTime() <= input.now.getTime()) {
-    throw new OnboardingClaimError("This invitation has expired. Ask iTrader to send a new one.");
+    throw new OnboardingClaimError("Open your original invitation to verify your email and continue.");
   }
   if (invite.status !== "SENT" && invite.status !== "CLAIMING") {
     throw new OnboardingClaimError("This invitation is no longer valid.");

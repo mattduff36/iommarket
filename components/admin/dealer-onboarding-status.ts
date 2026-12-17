@@ -18,7 +18,7 @@ const invitationStatusVariant: Record<string, BadgeProps["variant"]> = {
   "Awaiting account claim": "info",
   "Account claim started": "info",
   "Finalising account": "info",
-  "Open - verify owner email": "warning",
+  "Awaiting dealer email verification": "warning",
   "Invitation revoked": "neutral",
   "Email send failed": "error",
   "Billing arranged": "success",

@@ -1,33 +1,79 @@
 import { db } from "@/lib/db";
+import { checkRateLimit, rateLimitActionError } from "@/lib/rate-limit";
 import { z } from "zod";
 import { billingEmailUrl, deliverBillingEmail } from "../billing/delivery";
 import { isLiveDealerOnboardingEnabled } from "../billing/ripple-links";
-import { createOnboardingToken, hashOnboardingToken } from "./tokens";
+import { createOnboardingToken, hashOnboardingToken, ONBOARDING_CLAIM_COOKIE_MAX_AGE_SECONDS } from "./tokens";
 
-const proof = z.object({id:z.string(), original:z.string(), recipient:z.string()});
-const prefix = "dealer.reverify.";
-export async function requestVerification(invite:{id:string;tokenHash:string;recipientEmailNorm:string;dealerId:string}){
-  if (!isLiveDealerOnboardingEnabled(process.env,invite.dealerId) || process.env.DEALER_MEMBERSHIP_MAIL !== "1")
-    return {error:"Your invitation remains open. Contact iTrader to verify the account owner email while automatic delivery is disabled."};
-  const token="verify_"+createOnboardingToken();
-  const key=prefix+hashOnboardingToken(token);
-  await db.siteSetting.create({data:{key,value:{id:invite.id, original:invite.tokenHash,recipient:invite.recipientEmailNorm}}});
-  const href=billingEmailUrl("/dealer/onboarding/claim?token="+encodeURIComponent(token));
-  await deliverBillingEmail(invite.recipientEmailNorm,{subject:"Verify your iTrader account email",text:"Continue your dealer invitation within 20 minutes. If you did not request this, ignore this email. "+href},key,invite.dealerId);
-  return {error:"Your invitation remains open. Check the account owner inbox for a fresh verification link."};
+const binding = z.object({
+  id: z.string(), current: z.string(), original: z.string(),
+  recipient: z.string(), target: z.string(), dealerId: z.string(),
+});
+type Binding = z.infer<typeof binding>;
+const originalKey = (hash: string) => "dealer.invitation." + hash;
+const proofKey = (hash: string) => "dealer.reverify.v2." + hash;
+
+// The original link can request another inbox check after an interrupted session.
+// It must never become a recovery credential when the owner follows a proof.
+export async function findVerification(hash: string, verification: boolean) {
+  const key = verification ? proofKey(hash) : originalKey(hash);
+  const row = await db.siteSetting.findUnique({ where: { key } });
+  const parsed = binding.safeParse(row?.value);
+  if (!parsed.success) return null;
+  const link = parsed.data;
+  const invite = await db.dealerOnboardingInvite.findUnique({
+    where: { id: link.id }, include: { campaign: { select: { key: true } } },
+  });
+  if (!invite || invite.tokenHash !== link.current || invite.recipientEmailNorm !== link.recipient ||
+      invite.targetAuthUserId !== link.target || invite.dealerId !== link.dealerId || invite.revokedAt) return null;
+  return { invite, link };
 }
-// Only a successful proof rotates the old token. A forwarded old link cannot claim the account.
-export async function redeemVerification(hash:string,now:Date){
-  const key=prefix+hash;
-  return db.$transaction(async tx=>{
-    const row=await tx.siteSetting.findUnique({where:{key}});
-    if (!row || +now-+row.updatedAt>=1200000) return null;
-    const {id,original,recipient}=proof.parse(row.value);
-    const result=await tx.dealerOnboardingInvite.updateMany({where:{id,tokenHash:original,recipientEmailNorm:recipient,
-      status:{in:["SENT","EXPIRED","CLAIMING"]},expiresAt:{lte:now},OR:[{leaseExpiresAt:null},{leaseExpiresAt:{lte:now}}]},
-      data:{leaseToken:null,leaseExpiresAt:null,tokenHash:hash,status:"SENT",expiresAt:new Date(+now+1200000)}});
-    if(!result.count) return null;
-    await tx.siteSetting.delete({where:{key}});
-    return tx.dealerOnboardingInvite.findUnique({where:{id},include:{campaign:{select:{key:true}}}});
+
+export async function requestVerification(invite: {
+  id: string; tokenHash: string; recipientEmailNorm: string; dealerId: string; targetAuthUserId: string;
+}, original: string) {
+  if (!isLiveDealerOnboardingEnabled(process.env, invite.dealerId))
+    return { error: "Your invitation remains open. Contact iTrader to verify the account owner email." };
+  const limited = rateLimitActionError(await checkRateLimit("dealer-reverify:" + invite.id, {
+    policy: "dealer-reverify", windowMs: 60_000, maxRequests: 1,
+  }), "Check your inbox or wait a minute before requesting another link.");
+  if (limited) return { error: limited };
+  const token = "verify_" + createOnboardingToken();
+  const key = proofKey(hashOnboardingToken(token));
+  const value: Binding = {
+    id: invite.id, original, current: invite.tokenHash, recipient: invite.recipientEmailNorm,
+    target: invite.targetAuthUserId, dealerId: invite.dealerId,
+  };
+  const href = billingEmailUrl("/dealer/onboarding/claim?token=" + encodeURIComponent(token));
+  await db.siteSetting.create({ data: { key, value } });
+  await deliverBillingEmail(invite.recipientEmailNorm, {
+    subject: "Verify your iTrader account email",
+    text: "Use this link once to continue your dealer invitation. If you did not request this, ignore this email. " + href,
+  }, key, invite.dealerId);
+  return { verificationSent: true as const };
+}
+
+// No time limit on the email. Only the browser session created at redemption times out.
+export async function redeemVerification(hash: string, link: Binding, now: Date) {
+  const session = createOnboardingToken();
+  const current = hashOnboardingToken(session);
+  return db.$transaction(async tx => {
+    const result = await tx.dealerOnboardingInvite.updateMany({
+      where: {
+        id: link.id, dealerId: link.dealerId, tokenHash: link.current, recipientEmailNorm: link.recipient,
+        targetAuthUserId: link.target, revokedAt: null, status: { in: ["SENT", "EXPIRED", "CLAIMING"] },
+        OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lte: now } }],
+      },
+      data: {
+        leaseToken: null, leaseExpiresAt: null, tokenHash: current, status: "SENT",
+        expiresAt: new Date(+now + ONBOARDING_CLAIM_COOKIE_MAX_AGE_SECONDS * 1000),
+      },
+    });
+    if (result.count !== 1) return null;
+    await tx.siteSetting.delete({ where: { key: proofKey(hash) } });
+    const key = originalKey(link.original);
+    const value = { ...link, current };
+    await tx.siteSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
+    return session;
   });
 }

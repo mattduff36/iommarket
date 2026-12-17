@@ -31,7 +31,7 @@ const claimLabels = {
   FINALIZING_AUTH: "Finalising account",
   COMPLETED: "Account setup complete",
   SEND_FAILED: "Email send failed",
-  EXPIRED: "Open - verify owner email",
+  EXPIRED: "Awaiting dealer email verification",
   REVOKED: "Invitation revoked",
 };
 
@@ -69,7 +69,7 @@ export function invitationProgress(claim: ProgressClaim | undefined, offer: Prog
   if (offer) {
     if (offer.status !== "INVITED") status = offerLabels[offer.status] ?? offer.status;
     else if (offer.rippleCheckoutStartedAt) status = "Awaiting Ripple confirmation";
-    else if (claimStatus === "EXPIRED") status = "Open - verify owner email";
+    else if (claimStatus === "EXPIRED") status = claimLabels.EXPIRED;
     else if (claimStatus === "COMPLETED") status = "Account ready · awaiting billing setup";
   }
   return { status, events: events.sort((a, b) => b.at.getTime() - a.at.getTime()) };
