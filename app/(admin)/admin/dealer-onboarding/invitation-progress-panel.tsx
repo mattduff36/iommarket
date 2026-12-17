@@ -61,7 +61,9 @@ function InvitationTimeline({ item }: { item: ProgressRow }) {
   return (
     <div className="mt-2 space-y-1 text-sm">
       <p>Invitation recipient · {item.recipient}</p>
-      <p>Email verification due · {dateLabel(item.expiresAt)}</p>
+      {item.status === "Awaiting dealer email verification" && (
+        <p>The dealer can use their original invitation to verify their email.</p>
+      )}
       {item.nextDue && <p>Next payment due · {dateLabel(item.nextDue)}</p>}
       {item.error && <p className="text-text-error">{item.error}</p>}
       <ol className="mt-3 space-y-1 border-l border-border pl-3">

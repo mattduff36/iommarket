@@ -18,7 +18,7 @@ vi.mock("@/actions/dealer-onboarding", () => ({
 describe("dealer onboarding pages", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    beginMock.mockResolvedValue({ error: "This invitation has expired. Ask iTrader to send a new one." });
+    beginMock.mockResolvedValue({ verificationSent: true });
     completeMock.mockResolvedValue({ data: { completed: true } });
   });
 
@@ -29,10 +29,11 @@ describe("dealer onboarding pages", () => {
     expect(beginMock).toHaveBeenCalledTimes(1);
   });
 
-  it("shows an expired invitation error from the secure continue action", async () => {
+  it("shows inbox instructions after verification is requested", async () => {
     render(<OnboardingClaimForm token={"a".repeat(43)} />);
     fireEvent.click(screen.getByRole("button", { name: /continue securely/i }));
-    expect(await screen.findByText(/expired/i)).toBeTruthy();
+    expect(await screen.findByText(/check the account owner inbox/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /continue securely/i })).toBeNull();
   });
 
   it("allows only the same-origin recovery callback for full-page navigation", () => {
