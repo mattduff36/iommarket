@@ -1,5 +1,7 @@
 "use server";
 
+import { deliveryEvent } from "@/lib/dealers/billing/invitation-delivery";
+import { checkInvitationDelivery, dispatchInvitation, queueResend } from "@/lib/dealers/billing/invitation-outbox";
 import { dealerBillingEmail } from "@/lib/email/dealer-billing";
 import { billingEmailUrl, deliverBillingEmail } from "@/lib/dealers/billing/delivery";
 import { dealerBillingAvailable, isLiveDealerOnboardingEnabled, resolveOnboardingRippleLink } from "@/lib/dealers/billing/ripple-links";
@@ -82,21 +84,23 @@ export async function adminBilling(
       refresh();
       if (result.draft) return {};
       if (!live) return {claimPath:result.claimPath};
-      {
-        try {
-          await deliverBillingEmail(result.recipient, dealerBillingEmail(result, "invitation", new Date(), billingEmailUrl(result.claimPath)), undefined, scope);
-        } catch {
-          return {
-            error:
-              "Invitation saved. Email delivery could not be confirmed. Use Resend invitation to retry.",
-            ...(live ? {} : {claimPath:result.claimPath}),
-          };
-        }
-      }
-      return live ? {} : { claimPath: result.claimPath };
+      const outcome = await dispatchInvitation(result);
+      refresh();
+      return outcome;
     } else {
       const dealerId = String(form.get("dealerId")),
         id = String(form.get("offerId"));
+      if (live && op === "check-delivery") {
+        await checkInvitationDelivery(dealerId,id);
+        refresh();
+        return {};
+      }
+      if (live && op === "resend") {
+        const queued = await queueResend(dealerId,id,String(form.get("expectedUpdatedAt")));
+        const outcome = await dispatchInvitation(queued);
+        refresh();
+        return outcome;
+      }
       const settings = await loadSettings(live);
       if (live && op === "remind") {
         if (!await sendLiveBillingReminder(dealerId,id,settings)) throw new OfferError("No reminder is due under the current settings.");
@@ -109,6 +113,8 @@ export async function adminBilling(
           dealerId,
           op === "hold" || op === "resume",
         );
+        if (!live && await tx.dealerBillingOffer.findFirst({where:{dealerId,rippleLinkCode:{not:null},status:{in:["INVITED","ARRANGED","ACTIVE"]}}}))
+          throw new OfferError("Live campaigns are read only on staging.");
         if (op === "edit-grant") {
           await editGrantEnd(tx, dealerId, admin.id, form, new Date());
           return {};
@@ -229,7 +235,8 @@ export async function adminBilling(
               expiresAt,
               history: [
                 ...history(o.history),
-                event(live ? "Invitation reissued." : "Invitation reissued (simulated)."),
+                event("Invitation reissued (simulated)."),
+                deliveryEvent(crypto.randomUUID(), "simulated"),
               ],
             },
           });

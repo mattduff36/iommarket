@@ -83,6 +83,7 @@ export async function sendDealerOnboardingInvite(input: {
     try {
       sent = await sendStrictResendEmail({
         to: recipientEmailNorm,
+        idempotencyKey: "dealer-account-" + prepared.inviteId + "-" + prepared.attempt,
         subject: email.subject,
         text: email.text,
         html: email.html,
@@ -93,8 +94,9 @@ export async function sendDealerOnboardingInvite(input: {
     } catch (error) {
       const lastError = sanitizeOnboardingError(error);
       await db.dealerOnboardingInvite.update({
-        where: { id: prepared.inviteId },
-        data: { status: "SEND_FAILED", lastError },
+        where: { id: prepared.inviteId, tokenHash: prepared.pendingHash, sendAttemptCount: prepared.attempt,
+          status: prepared.preserve ? prepared.previousStatus : "SEND_FAILED" },
+        data: prepared.preserve ? { lastError } : { status: "SEND_FAILED", lastError },
       });
       await db.dealerOnboardingInviteEvent.create({
         data: {
@@ -115,8 +117,11 @@ export async function sendDealerOnboardingInvite(input: {
     try {
       await db.$transaction(async (tx) => {
         await tx.dealerOnboardingInvite.update({
-          where: { id: prepared.inviteId },
+          where: { id: prepared.inviteId, tokenHash: prepared.pendingHash, sendAttemptCount: prepared.attempt,
+            status: prepared.preserve ? prepared.previousStatus : "SEND_FAILED" },
           data: {
+            tokenHash: hashOnboardingToken(prepared.token),
+            expiresAt: prepared.expiresAt,
             status: "SENT",
             sentAt: new Date(),
             resendMessageId: sent.id,
@@ -253,7 +258,7 @@ async function prepareInvite(input: {
   recipientEmailNorm: string;
   adminId: string;
 }) {
-  if (dealerBillingAvailable() && await db.dealerBillingOffer.count({where:{dealerId:input.dealerId,status:{in:["INVITED","ARRANGED","ACTIVE","FAILED"]}}})) {
+  if (dealerBillingAvailable() && await db.dealerBillingOffer.count({where:{dealerId:input.dealerId,status:{in:["INVITED","ARRANGED","ACTIVE","FAILED","ON_HOLD"]}}})) {
     return {error:"Manage this dealer's billing invitation in Dealer billing."};
   }
   const campaign = await ensureOnboardingCampaign(input.adminId);
@@ -303,7 +308,7 @@ async function prepareInvite(input: {
   const existing = await db.dealerOnboardingInvite.findFirst({
     where: {
       dealerId: dealer.id,
-      status: { in: [...LIVE_ONBOARDING_STATUSES] },
+      status: { in: [...LIVE_ONBOARDING_STATUSES, "EXPIRED"] },
     },
   });
   if(existing && existing.campaignId !== campaign.id) return {error:"Resolve the existing onboarding invitation first."};
@@ -372,14 +377,20 @@ async function prepareInvite(input: {
     return { error: "This invitation can no longer be sent." };
   }
 
+  const preserve = existing && existing.recipientEmailNorm === input.recipientEmailNorm &&
+    ["SENT","EXPIRED"].includes(existing.status);
+  if (existing?.status === "CLAIMING" && existing.leaseExpiresAt && existing.leaseExpiresAt > now)
+    return { error: "Account activation is in progress." };
   const lockedCampaign = await lockCampaignForSend(campaign);
   if (!lockedCampaign.ok) return { error: lockedCampaign.error };
 
   try {
     const invite = existing
       ? await db.dealerOnboardingInvite.update({
-          where: { id: existing.id },
-          data: {
+          where: { id: existing.id, tokenHash: existing.tokenHash, status: existing.status, updatedAt: existing.updatedAt },
+          data: preserve ? {
+            sendAttemptCount: { increment: 1 },
+          } : {
             recipientEmailNorm: input.recipientEmailNorm,
             tokenHash,
             expiresAt,
@@ -413,6 +424,9 @@ async function prepareInvite(input: {
         });
     return {
       token,
+      preserve,
+      pendingHash: preserve ? existing.tokenHash : tokenHash,
+      attempt: invite.sendAttemptCount,
       inviteId: invite.id,
       campaignId: lockedCampaign.id,
       campaignLockedAt: lockedCampaign.lockedAt,

@@ -1,3 +1,5 @@
+import { noticeStart } from "./notice-schedule";
+import { lastDelivery } from "./invitation-delivery";
 import { onboardingRecipient } from "./contact";
 import { createHash } from "node:crypto";
 import { db } from "@/lib/db";
@@ -34,8 +36,11 @@ export async function sendLiveBillingReminder(
         return false;
       const now = new Date();
       const waiting = offer.status === "INVITED";
-      if (waiting && (offer.rippleCheckoutStartedAt || offer.rippleSignupId))
+      const delivery = lastDelivery(offer.history);
+      if (waiting && (offer.rippleCheckoutStartedAt || offer.rippleSignupId || offer.rippleMerchantReference ||
+          (delivery && !["accepted","delivered"].includes(delivery.state))))
         return false;
+      if (waiting && offer.claimId && offer.dealerId !== dealerId) return false;
       if (!waiting && (!offer.rippleSignupId || offer.rippleLastEventType==="subscription.paused")) return false;
       const view = offerView(offer);
       if (
@@ -60,18 +65,18 @@ export async function sendLiveBillingReminder(
         waiting && offer.claimId
           ? await tx.dealerOnboardingInvite.findUniqueOrThrow({
               where: { id: offer.claimId },
-              select: { recipientEmailNorm: true, status: true },
+              select: { recipientEmailNorm: true, status: true, dealerId:true, revokedAt:true },
             })
           : null;
       if (
         claim &&
-        !["SENT", "CLAIMING", "FINALIZING_AUTH", "COMPLETED"].includes(
+        !["SENT", "EXPIRED", "COMPLETED"].includes(
           claim.status,
         )
       )
         return false;
       const recipient = onboardingRecipient(dealer.user.email, offer, claim?.recipientEmailNorm);
-      if (!recipient || (claim && recipient.toLowerCase() !== claim.recipientEmailNorm)) return false;
+      if (!recipient || (claim && (claim.revokedAt || (claim.dealerId && claim.dealerId!==dealerId) || recipient.toLowerCase() !== claim.recipientEmailNorm))) return false;
       const notice = reminderFor(offer, settings, now, true, recipient);
       if (!notice) return false;
       const href = !waiting
@@ -103,12 +108,12 @@ export async function sendLiveBillingReminder(
 
 export async function processLiveBillingReminders() {
   let additional={sent:0,failed:0};
-  const membershipMail=process.env.DEALER_MEMBERSHIP_MAIL === "1";
-  if (membershipMail && isLiveDealerOnboardingEnabled()) {
-    const {processMembershipNotices}=await import("./membership-notices");
-    additional=await processMembershipNotices();
-  }
   if (!isLiveDealerOnboardingEnabled()) return { sent: 0, failed: 0 };
+  const {processMembershipNotices,onboardingNoticesEnabled}=await import("./membership-notices");
+  if (process.env.DEALER_MEMBERSHIP_MAIL === "1" || onboardingNoticesEnabled())
+    additional=await processMembershipNotices();
+  const signupStart=noticeStart("signup");
+  const scheduledSignup=signupStart!==null && signupStart<=Date.now();
   const settings = await loadSettings();
   const now = new Date();
   const due = (days: number) => ({
@@ -123,7 +128,7 @@ export async function processLiveBillingReminders() {
       },
       rippleLinkCode: { not: null },
       OR: [
-        ...(!membershipMail && settings.signupEmails
+        ...(!scheduledSignup && settings.signupEmails
           ? [
               {
                 status: "INVITED" as const,

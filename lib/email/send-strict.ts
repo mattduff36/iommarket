@@ -1,5 +1,7 @@
 import { getResendClient, getFromEmail, isSyntheticEmailRecipient } from "@/lib/email/client";
 
+export class MailRejected extends Error {}
+
 export async function sendStrictResendEmail(input: {
   to: string;
   accountSecurity?: boolean;
@@ -38,7 +40,7 @@ export async function sendStrictResendEmail(input: {
   await assertExternalEffectAllowed({ emails: [input.to] });
   const resend = getResendClient();
   if (!resend) {
-    throw new Error("Email delivery is not configured.");
+    throw new MailRejected("Email delivery is not configured.");
   }
   const payload = {
     from: input.from?.trim() || getFromEmail(),
@@ -50,6 +52,8 @@ export async function sendStrictResendEmail(input: {
     ...(input.replyTo ? { replyTo: input.replyTo } : {}),
   };
   const result = input.idempotencyKey ? await resend.emails.send(payload,{idempotencyKey:input.idempotencyKey}) : await resend.emails.send(payload);
+  if (result.error?.statusCode && result.error.statusCode >= 400 && result.error.statusCode < 500)
+    throw new MailRejected(result.error.message);
   if (result.error || !result.data?.id) {
     throw new Error(result.error?.message ?? "Email delivery failed.");
   }

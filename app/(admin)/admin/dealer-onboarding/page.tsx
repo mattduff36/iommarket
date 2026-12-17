@@ -10,6 +10,7 @@ import {
   stagingBillingCampaign,
 } from "@/lib/dealers/billing/campaign";
 import { DealerMemberships } from "@/components/admin/dealer-memberships";
+import { loadNoticeReport } from "@/lib/dealers/billing/notice-report";
 import { DealerBillingManager } from "@/components/admin/dealer-billing-manager";
 import { processBillingSchedule } from "@/lib/dealers/billing/run-due";
 import { loadDealers, loadSettings } from "@/lib/dealers/billing/repository";
@@ -213,6 +214,7 @@ export default async function AdminDealerOnboardingPage({
           progressByDealer={progressByDealer}
           dealers={eligibleDealers}
           settings={billing[1]}
+          noticeRows={await loadNoticeReport(billing[1], now, productionBilling && liveBilling)}
           initialDealerId={params.dealer}
         >
           {accountInvitations}

@@ -20,14 +20,14 @@ export async function deliverBillingEmail(
   dealerId?: string,
 ) {
   if (isLiveDealerOnboardingEnabled(process.env, dealerId)) {
-    await sendStrictResendEmail({
+    return await sendStrictResendEmail({
       ...mail,
       to,
       accountSecurity: true,
       idempotencyKey,
     });
   } else if (isStagingDeployment()) {
-    await sendStagingEmail(
+    return await sendStagingEmail(
       { ...mail, to, customerTemplate: "dealer-billing" },
       undefined,
       idempotencyKey,

@@ -11,7 +11,7 @@ export function buildDealerOnboardingEmail(input: {
   preparedEmail?: string;
 }) {
   const calendarMonth = resolveOnboardingOfferTerms(input.preparedEmail ?? "") === "calendar-month";
-  const subject = `Activate your iTrader dealer account - email verification expires ${formatIsleOfManDateTime(input.expiresAt)}`;
+  const subject = `Activate your iTrader dealer account · Ref ${input.expiresAt.getTime().toString(36).toUpperCase()}`;
   const intro = calendarMonth
     ? `${input.dealerName} can claim the existing dealer account on iTrader.im, choose a password, and accept the dealer documents. Complimentary Dealer Pro lasts for one calendar month from acceptance. After that month, Dealer Pro requires paid checkout.`
     : `${input.dealerName} has a complimentary Dealer Pro place on iTrader.im. Use the button below to claim the existing account, choose a password, and accept the dealer documents.`;
@@ -29,7 +29,7 @@ export function buildDealerOnboardingEmail(input: {
       bodyLines,
       actionHref: input.claimUrl,
       actionLabel: "Review and accept",
-      notice: `Your invitation stays open. After ${formatIsleOfManDateTime(input.expiresAt)}, verify your email again. If you were not expecting this email, you can ignore it.`,
+      notice: `Your invitation stays open. After ${formatIsleOfManDateTime(input.expiresAt)}, use the same invitation to verify your email. If you were not expecting this email, you can ignore it.`,
     }),
   };
 }

@@ -14,7 +14,8 @@ describe("dealer onboarding email", () => {
       expiresAt: new Date("2026-09-30T20:47:00.000Z"),
     });
 
-    expect(first.subject).toContain("expires");
+    expect(first.subject).not.toMatch(/expires|deadline|token/i);
+    expect(first.text).toContain("use the same invitation");
     expect(first.subject).not.toBe(second.subject);
     expect(first.html).toContain(">Review and accept</a>");
     expect(first.text).toContain("Review and accept");

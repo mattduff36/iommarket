@@ -29,6 +29,20 @@ export async function findVerification(hash: string, verification: boolean) {
   return { invite, link };
 }
 
+export async function prepareVerificationLink(invite: {
+  id: string; tokenHash: string; recipientEmailNorm: string; dealerId: string; targetAuthUserId: string;
+}, original: string, store: Pick<typeof db, "siteSetting"> = db) {
+  const token = "verify_" + createOnboardingToken();
+  const key = proofKey(hashOnboardingToken(token));
+  const value: Binding = {
+    id: invite.id, original, current: invite.tokenHash, recipient: invite.recipientEmailNorm,
+    target: invite.targetAuthUserId, dealerId: invite.dealerId,
+  };
+  const href = billingEmailUrl("/dealer/onboarding/claim?token=" + encodeURIComponent(token));
+  await store.siteSetting.create({ data: { key, value } });
+  return { key, href };
+}
+
 export async function requestVerification(invite: {
   id: string; tokenHash: string; recipientEmailNorm: string; dealerId: string; targetAuthUserId: string;
 }, original: string) {
@@ -38,14 +52,7 @@ export async function requestVerification(invite: {
     policy: "dealer-reverify", windowMs: 60_000, maxRequests: 1,
   }), "Check your inbox or wait a minute before requesting another link.");
   if (limited) return { error: limited };
-  const token = "verify_" + createOnboardingToken();
-  const key = proofKey(hashOnboardingToken(token));
-  const value: Binding = {
-    id: invite.id, original, current: invite.tokenHash, recipient: invite.recipientEmailNorm,
-    target: invite.targetAuthUserId, dealerId: invite.dealerId,
-  };
-  const href = billingEmailUrl("/dealer/onboarding/claim?token=" + encodeURIComponent(token));
-  await db.siteSetting.create({ data: { key, value } });
+  const {key, href} = await prepareVerificationLink(invite, original);
   await deliverBillingEmail(invite.recipientEmailNorm, {
     subject: "Verify your iTrader account email",
     text: "Use this link once to continue your dealer invitation. If you did not request this, ignore this email. " + href,

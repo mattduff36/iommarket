@@ -10,6 +10,8 @@ import { rollingPackage } from "./ripple-package-register";
 
 import { liveBillingCampaign, stagingBillingCampaign } from "./campaign";
 import { Prisma, type DealerBillingOffer } from "@prisma/client";
+import { randomUUID } from "node:crypto";
+import { deliveryEvent } from "./invitation-delivery";
 import { db } from "@/lib/db";
 import { z } from "zod";
 import { history } from "./repository";
@@ -175,6 +177,8 @@ export async function issueOffer(data: FormData, adminId: string) {
       if (unavailable) reject(unavailable);
       mode = invitationSchedule(selected, grant, now).mode;
     }
+    if (!live && old?.rippleLinkCode && ["DRAFT","INVITED","ARRANGED","ACTIVE"].includes(old.status))
+      reject("Live campaigns are read only on staging.");
     if (old?.status === "DRAFT" && old.updatedAt &&
         old.updatedAt.toISOString() !== data.get("expectedUpdatedAt"))
       reject("Another admin updated this draft. Refresh and review the latest version.");
@@ -319,7 +323,8 @@ export async function issueOffer(data: FormData, adminId: string) {
       claimId = invite.id;
       claimPath = "/dealer/onboarding/claim?token=" + encodeURIComponent(token);
     }
-    await tx.dealerBillingOffer.create({
+    const jobId = randomUUID();
+    const issued = await tx.dealerBillingOffer.create({
       data: {
         dealerId,
         createdBy: adminId,
@@ -333,11 +338,13 @@ export async function issueOffer(data: FormData, adminId: string) {
         status: "INVITED",
         history: [
           { ...event("Invitation prepared for " + contact + (live ? "." : " (simulated).")), ...selection },
+          deliveryEvent(jobId, live ? "queued" : "simulated"),
         ],
       },
     });
     return {
       draft: false as const,
+      jobId, offerId: issued?.id, dealerId,
       claimPath,
       dealerName: dealer.name,
       terms,

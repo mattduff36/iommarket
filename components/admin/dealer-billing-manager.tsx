@@ -41,9 +41,12 @@ import {
   panel,
   selectClass,
 } from "./billing-offer-fields";
+import { DealerNoticePreview } from "./dealer-notice-preview";
+import type { NoticeRow } from "@/lib/dealers/billing/notice-schedule";
+import { deliveryLabels } from "@/lib/dealers/billing/invitation-delivery";
 import { BillingSettingsView } from "./billing-settings";
 
-type View = "Dealers" | "Offers" | "Settings";
+type View = "Notices" | "Dealers" | "Offers" | "Settings";
 const labels: Record<string, string> = {
   ON_HOLD: "Invitations paused",
   DRAFT: "Draft offer",
@@ -76,11 +79,13 @@ export function DealerBillingManager({
   settings,
   children,
   progressByDealer,
+  noticeRows = [],
   initialDealerId,
   liveBilling = false,
   readOnly = false,
   pilotDealerId,
 }: {
+  noticeRows?: NoticeRow[];
   liveBilling?: boolean;
   readOnly?: boolean;
   pilotDealerId?: string;
@@ -106,7 +111,7 @@ export function DealerBillingManager({
   const [error, setError] = useState("");
   const [claimPath, setClaimPath] = useState("");
   const selected = dealers.find((d) => d.id === selectedId);
-  const dealerReadOnly = readOnly && (!pilotDealerId || selected?.id !== pilotDealerId);
+  const dealerReadOnly = (!liveBilling && Boolean(selected?.offer?.liveCampaign)) || (readOnly && (!pilotDealerId || selected?.id !== pilotDealerId));
   const busy = pending || dealerReadOnly;
   const offer = selected?.offer;
   const [expandedDealerId, setExpandedDealerId] = useState<string | null>(null);
@@ -128,6 +133,7 @@ export function DealerBillingManager({
         const result = await adminBilling(data);
         if (result.error) {
           setError(result.error);
+          router.refresh();
           return;
         }
         if (
@@ -153,6 +159,7 @@ export function DealerBillingManager({
     data.set("op", op);
     data.set("dealerId", selected.id);
     data.set("offerId", offer.id);
+    data.set("expectedUpdatedAt",offer.updatedAt ?? "");
     if (offer.nextDue) data.set("expectedDue", offer.nextDue);
     submit(data, success);
   }
@@ -178,7 +185,7 @@ export function DealerBillingManager({
         }}
       >
         <TabsList aria-label="Billing views">
-          {(["Dealers", "Offers", "Settings"] as const).map((v) => (
+          {(["Dealers", "Notices", "Offers", "Settings"] as const).map((v) => (
             <TabsTrigger key={v} value={v}>
               {v}
             </TabsTrigger>
@@ -196,7 +203,7 @@ export function DealerBillingManager({
               Open invitation
             </a>
           )}
-          {view !== "Dealers" ? (
+          {view === "Notices" ? <DealerNoticePreview rows={noticeRows}/> : view !== "Dealers" ? (
             <BillingSettingsView
               liveBilling={liveBilling}
               key={JSON.stringify(settings)}
@@ -258,7 +265,9 @@ export function DealerBillingManager({
                       const contact =
                         usableEmail(d.email);
                       const progress = progressByDealer[d.id];
-                      const progressStatus = progress?.status ?? "No invitation";
+                      const progressStatus = d.offer?.status === "ON_HOLD" ? "Invitations paused"
+                        : (!liveBilling && d.offer?.liveCampaign) ? "Live campaign · read only"
+                        : progress?.status ?? "No invitation";
                       const expanded = expandedDealerId === d.id;
                       const prepareBilling = progress?.accountOnlyCompleted && (!d.offer || ["DRAFT", "WITHDRAWN", "CANCELLED"].includes(d.offer.status));
                       return (
@@ -307,6 +316,9 @@ export function DealerBillingManager({
                                   ? (labels[d.offer.status] ?? d.offer.status)
                                   : "N/A"}
                               </Badge>
+                              {d.offer?.status === "INVITED" && <p className="mt-1 text-xs text-text-secondary">
+                                {d.offer.delivery ? deliveryLabels[d.offer.delivery] : "Delivery not tracked"}
+                              </p>}
                             </TableCell>
                             <TableCell>
                               <button
@@ -344,7 +356,9 @@ export function DealerBillingManager({
                               {expanded && (
                                 <section className="rounded-md border border-border bg-surface-subtle p-4" aria-label={`Invitation history for ${d.name}`}>
                                   <h3 className="mb-3 font-semibold">Invitation history · {d.name}</h3>
-                                  {progress?.timeline ?? <p className="text-sm text-text-secondary">No invitation recorded for this dealer.</p>}
+                                  {d.offer?.status === "ON_HOLD" ? <p>Invitations and reminders are paused. No billing invitation is needed.</p>
+                                    : !liveBilling && d.offer?.liveCampaign ? <p>This is a live campaign. Review the invitation history in production. Changes are disabled here.</p>
+                                    : progress?.timeline ?? <p className="text-sm text-text-secondary">No invitation recorded for this dealer.</p>}
                                 </section>
                               )}
                             </TableCell>
@@ -412,11 +426,23 @@ export function DealerBillingManager({
                     </details>
                   ) : offer && (
                     <DealerCurrentOffer offer={offer} grantEnd={selected.grantEnd} statusLabel={labels[offer.status] ?? offer.status}>
+                      {offer.status === "INVITED" && (
+                        <p role="status" className="mb-2 text-sm text-text-secondary">
+                          Invitation email · {offer.delivery ? deliveryLabels[offer.delivery] : "Delivery not tracked"}
+                          {offer.delivery === "unknown" && ". Check with the recipient before retrying."}
+                          {offer.delivery === "queued" && ". Refresh before retrying."}
+                        </p>
+                      )}
                       <div className="flex flex-wrap items-center gap-2 empty:hidden">
                         {offer.ripplePending && (
                           <p className="text-sm text-text-secondary">
                             Ripple checkout has started. Awaiting confirmation.
                           </p>
+                        )}
+                        {offer.status === "INVITED" && liveBilling && offer.canCheckDelivery && (
+                          <Button disabled={busy} variant="ghost" onClick={() => act("check-delivery", "Delivery status checked.")}>
+                            Check delivery
+                          </Button>
                         )}
                         {offer.status === "INVITED" && !offer.ripplePending && (
                           <>
@@ -424,10 +450,10 @@ export function DealerBillingManager({
                               disabled={busy}
                               variant="ghost"
                               onClick={() =>
-                                act("resend", "Invitation sent again.")
+                                act("resend", liveBilling ? "Invitation accepted by email provider." : "Resend simulated. No email sent.")
                               }
                             >
-                              Resend invitation
+                              {offer.delivery === "failed" || offer.delivery === "unknown" || offer.delivery === "queued" ? "Retry invitation" : "Resend invitation"}
                             </Button>
                             <Button
                               disabled={busy}
@@ -503,7 +529,9 @@ export function DealerBillingManager({
 
                       <FreeGrantEditor key={selected.grantEnd ?? "none"} dealer={selected} busy={busy} submit={submit} />
                     </div>
-                    {offer?.status === "ON_HOLD" ? (
+                    {!liveBilling && offer?.liveCampaign ? (
+                      <p>This invitation belongs to production. Changes and sends are disabled here.</p>
+                    ) : offer?.status === "ON_HOLD" ? (
                       <Button disabled={busy} variant="ghost" onClick={() => act("resume", "Invitations enabled for this dealer.")}>
                         Enable invitations
                       </Button>
