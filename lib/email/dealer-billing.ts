@@ -1,4 +1,4 @@
-import { billingDate, cancellationNotice,  firstChargeDate, localBillingDay, priceAt } from "@/lib/dealers/billing/schedule";
+import { billingDate, firstChargeDate, localBillingDay, priceAt } from "@/lib/dealers/billing/schedule";
 import { termsSchema } from "@/lib/dealers/billing/types";
 import { rollingPackage } from "@/lib/dealers/billing/ripple-package-register";
 import { renderBrandedEmail } from "./layout";
@@ -25,7 +25,6 @@ export function dealerBillingEmail(offer: Offer, kind: Kind, now: Date, href?: s
     fullPrice: "Your introductory iTrader price is ending",
   }[kind];
   const paragraphs: string[] = [];
-  let notice: string | undefined;
   const firstPrice = money(priceAt(t, 0));
   if (signup) {
     let when = "when you complete signup";
@@ -34,10 +33,8 @@ export function dealerBillingEmail(offer: Offer, kind: Kind, now: Date, href?: s
     if (offer.mode === "fixed" || offer.mode === "grant") {
       const first = firstChargeDate(t, offer.mode, offer.fixedEnd, now);
       when = "on " + localBillingDay(first);
-      notice = cancellationNotice(first);
     } else if (t.freeMonths) {
       when = t.freeMonths + " calendar " + (t.freeMonths === 1 ? "month" : "months") + " after you complete signup";
-      notice = cancellationNotice();
     }
     const setup = rollingPackage(t.id);
     if (setup) paragraphs.push("You pay " + money(setup.setupPence) + " when you complete signup.");
@@ -62,7 +59,8 @@ export function dealerBillingEmail(offer: Offer, kind: Kind, now: Date, href?: s
         : money(t.monthlyPence) + " monthly" }],
       actionLabel: signup ? "Review your offer" : "Manage subscription",
       actionHref: href,
-      notice,
+      secondaryLabel: "Cancellation policy",
+      secondaryHref: signup ? "https://itrader.im/dealer-terms" : undefined,
     }),
   };
 }
