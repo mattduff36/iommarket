@@ -15,6 +15,19 @@ describe("dealer invitation offers", () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-08T14:00:00Z")); });
   afterEach(() => { cleanup(); vi.useRealTimers(); });
 
+  it.each([true, false])("allows editing the onboarding address, existing account=%s", existing => {
+    const submit = vi.fn();
+    const row = existing ? {...dealer,accountEmail:dealer.email} : {...dealer,slug:"bcc-cars",
+      agreedOffer:{firstDay:"2027-12-07",contact:"sales@bcccars.im"},email:"updated@example.org"};
+    render(<IssueOffer dealer={row} submit={submit} busy={false}/>);
+    const input = screen.getByLabelText(/Account owner email/);
+    expect(input).not.toHaveAttribute("readonly");
+    expect(input).toHaveValue(row.email);
+    fireEvent.change(input,{target:{value:"edited@example.org"}});
+    fireEvent.click(screen.getByRole("button",{name:"Save draft"}));
+    expect(submit.mock.calls[0][0].get("contact")).toBe("edited@example.org");
+  });
+
   it("saves without sending, restores a draft and reviews the dealer email once",()=>{
     const submit=vi.fn();
     const {unmount}=render(<IssueOffer dealer={{...dealer,email:""}} submit={submit} busy={false}/>);

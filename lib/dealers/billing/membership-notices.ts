@@ -1,3 +1,4 @@
+import { onboardingRecipient } from "./contact";
 import {createHash} from "node:crypto";
 import {db} from "@/lib/db";
 import {billingEmailUrl,deliverBillingEmail} from "./delivery";
@@ -25,7 +26,7 @@ export async function processMembershipNotices(){
     if(invited && (offer.rippleCheckoutStartedAt || offer.rippleSignupId || offer.rippleMerchantReference || sub))return false;
     const claim=invited && offer.claimId ? await tx.dealerOnboardingInvite.findUnique({where:{id:offer.claimId}}):null;
     if(claim && !["SENT","EXPIRED","COMPLETED"].includes(claim.status))return false;
-    const to=dealer.user.email.endsWith(".preview") ? claim?.recipientEmailNorm:dealer.user.email;
+    const to=onboardingRecipient(dealer.user.email, offer, claim?.recipientEmailNorm);
     if(!to || (claim && (to.toLowerCase()!==claim.recipientEmailNorm || claim.dealerId!==id)))return false;
     let text:string|null=null;
     let version=offer?.id;

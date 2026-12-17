@@ -25,25 +25,29 @@ describe("dealer billing customer mail", () => {
     expect(mail.text).toContain("1p card check");
     for (const body of [mail.html, mail.text]) {
       expect(body).toContain("Your dealer invitation");
-      expect(body).toContain("request cancellation by 30 December 2026");
+      expect(body).not.toContain("request cancellation");
+      expect(body).toContain("https://itrader.im/dealer-terms");
       expect(body).toContain("Your invitation stays open");
-      expect(body.indexOf("request cancellation")).toBeGreaterThan(body.indexOf("Review your offer"));
+      expect(body.indexOf("Cancellation policy")).toBeGreaterThan(body.indexOf("Review your offer"));
     }
+    expect(mail.html).toContain('href="https://itrader.im/dealer-terms"');
     expect(mail.html).toContain("logo-itrader");
     expect(mail.html).toContain("H&amp;H Motorcycles");
     expect(mail.html).toContain("https://itrader.dev/dealer/billing-offer");
     expect(mail.text).not.toMatch(/simulated|staging|refund/i);
   });
-  it("uses the buffered Isle of Man deadline when a grant ends at local midnight", () => {
+  it("links to the policy and keeps the first payment date at local midnight", () => {
     const summer = { ...offer, fixedEnd: new Date("2027-05-31T23:00:00Z") };
     const { text } = dealerBillingEmail(summer, "invitation", now);
     expect(text).toContain("£49.99 is due on 1 June 2027");
-    expect(text).toContain("request cancellation by 27 May 2027");
+    expect(text).toContain("Cancellation policy");
   });
   it("describes a signup-relative trial without promising a date before acceptance", () => {
     const mail = dealerBillingEmail({ ...offer, mode: "signup", terms: { ...terms, freeMonths: 3 } }, "signupReminder", now);
     expect(mail.text).toContain("3 calendar months after you complete signup");
     expect(mail.text).toContain("most recent iTrader invitation");
+    expect(mail.text).toContain("https://itrader.im/dealer-terms");
+    expect(mail.text).not.toContain("request cancellation");
     expect(mail.text).toContain("1p card check");
   });
   it("takes the introductory amount immediately for a signup without a trial", () => {

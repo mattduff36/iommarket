@@ -133,7 +133,7 @@ export async function loadDealers(): Promise<BillingDealer[]> {
       name: d.name,
       agreedOffer,
       tier: d.tier,
-      ownerLocked: !d.user.email.endsWith(".preview") || Boolean(agreedOffer),
+      accountEmail: d.user.email.endsWith(".preview") ? undefined : d.user.email,
       email: onboardingOwnerEmail({
         userId: d.userId,
         accountEmail: d.user.email,

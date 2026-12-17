@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { onboardingOwnerEmail, onboardingRecipient } from "@/lib/dealers/billing/contact";
 import { defaults } from "@/lib/dealers/billing/types";
 import { issueOffer } from "@/lib/dealers/billing/commands";
 const { live, available, tx, profile } = vi.hoisted(() => ({
@@ -102,6 +103,28 @@ describe("issuing dated dealer invitations", () => {
     await expect(issueOffer(data,"admin")).rejects.toThrow();
     expect(tx.dealerOnboardingInvite.create).not.toHaveBeenCalled();
   });
+  it("saves a different onboarding recipient without changing existing account access", async () => {
+    const data = form();
+    data.set("expectedAccountEmail", dealer.user.email);
+    data.set("packageCode", "C0B42DA1FA3D4125");
+    data.set("expectedGrantEnd", end.toISOString());
+    data.set("op", "save-draft");
+    const address = "alternate@example.org";
+    data.set("contact", address);
+    data.set("ownerEmail", address);
+    tx.user.count.mockResolvedValueOnce(1);
+    await expect(issueOffer(data, "admin")).rejects.toThrow(/unique account owner/);
+    await issueOffer(data, "admin");
+    const draft = tx.dealerBillingOffer.create.mock.calls[0][0].data;
+    expect(onboardingOwnerEmail({accountEmail:dealer.user.email, userId:"id", claims:[], offer:draft})).toBe(address);
+    data.set("op", "issue");
+    await expect(issueOffer(data, "admin")).resolves.toMatchObject({recipient:address});
+    const issued = tx.dealerBillingOffer.create.mock.calls[1][0].data;
+    expect(onboardingRecipient(dealer.user.email, issued)).toBe(address);
+    expect(onboardingRecipient("changed@example.org", issued)).toBe("changed@example.org");
+    expect(onboardingRecipient(dealer.user.email, {...issued,status:"ACTIVE"})).toBe(dealer.user.email);
+    expect(tx.dealerOnboardingInvite.create).not.toHaveBeenCalled();
+  });
   function bccForm() {
     const formData = form(defaults.templates[0], "fixed");
     formData.set("fixedEnd", "2027-12-07T00:00:00.000Z");
@@ -127,6 +150,8 @@ describe("issuing dated dealer invitations", () => {
   it.each([true, false])("keeps the prepared owner claim and offer on the same cutoff, live=%s", async isLive => {
     const data = bccForm();
     live.mockReturnValue(isLive);
+    data.set("ownerEmail", "edited@example.org");
+    data.set("contact", "edited@example.org");
     const prepared = { ...dealer, slug: "bcc-cars", userId: "owner", user: { ...dealer.user, email: "bcc@itrader.im.preview" } };
     profile.mockResolvedValue(prepared);
     tx.dealerProfile.findUnique.mockResolvedValue(prepared);
@@ -143,7 +168,7 @@ describe("issuing dated dealer invitations", () => {
     const expiresAt = new Date("2027-06-22T23:00:00Z");
     await issueOffer(data, "admin");
     expect(tx.dealerOnboardingInvite.create).toHaveBeenCalledWith({ data: expect.objectContaining({
-      userId: "owner", targetAuthUserId: prepared.user.authUserId, recipientEmailNorm: "sales@bcccars.im", expiresAt,
+      userId: "owner", targetAuthUserId: prepared.user.authUserId, recipientEmailNorm: "edited@example.org", expiresAt,
     }) });
     expect(tx.dealerBillingOffer.create).toHaveBeenCalledWith({ data: expect.objectContaining({ claimId: "claim", status: "INVITED", expiresAt, rippleLinkCode }) });
   });
