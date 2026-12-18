@@ -1,3 +1,4 @@
+import { STOCK_REMOVAL_NOTE, STOCK_SOLD_NOTE } from "./types";
 import { Prisma } from "@prisma/client";
 import { preparedStockCap } from "./prepared-stock-cap";
 import { db } from "@/lib/db";
@@ -95,6 +96,10 @@ export async function loadStockSyncSnapshot(
     ...(listing.status === "EXPIRED" && !listing.ownerArchivedAt && listing.statusEvents?.[0]?.action === "EXPIRE" &&
       listing.statusEvents[0].source === "SYSTEM" && listing.statusEvents[0].notes === "Listing expired automatically after expiry date"
       ? { automaticallyExpired: true as const } : {}),
+    ...(listing.status === "TAKEN_DOWN" && listing.statusEvents?.[0]?.action === "TAKE_DOWN" &&
+      listing.statusEvents[0].source === "ADMIN" &&
+      [STOCK_REMOVAL_NOTE, STOCK_SOLD_NOTE, "Absent from two complete website stock scrapes.", "Marked sold on the dealer website."].includes(listing.statusEvents[0].notes ?? "")
+      ? { stockRemoved: true as const } : {}),
     ...(listing.stockReviewHeld ? { stockReviewHeld: true } : {}),
     ...(() => {
       const identity = dealer.stockSourceBinding!.identities.find(item => item.listingId === listing.id);

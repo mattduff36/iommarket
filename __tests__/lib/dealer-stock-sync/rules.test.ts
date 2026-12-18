@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { removeMissingStock } from "@/scripts/dealer-stock-sync/auto-remove";
+import { takeDownManagedListing } from "@/scripts/dealer-stock-sync/take-down";
+vi.mock("@/scripts/dealer-stock-sync/take-down", () => ({ takeDownManagedListing: vi.fn() }));
 import { scrapeFailureReason } from "@/lib/dealer-stock-sync/completeness";
 import { isEligibleDealer } from "@/lib/dealer-stock-sync/eligibility";
 import { fingerprintSnapshot, type FingerprintSnapshot } from "@/lib/dealer-stock-sync/fingerprint";
@@ -131,9 +134,27 @@ describe("dealer stock sync rules", () => {
     expect(scrapeFailureReason([{ status: "ok", vehicleCount: 2, advertisedCount: null, pagesFetched: 1, detailMissing: 0, paginationUncertain: true }])).toBe("pagination-uncertain");
   });
 
-  it("proposes unpublish only on the second confirmed absence and ignores a retry of the same run", () => {
+  it("executes the first removal in the transaction and rejects stale or conflicting evidence", async () => {
+    const audit = vi.fn();
+    const tx = { dealerStockSyncAudit: { create: audit } } as unknown as Parameters<typeof removeMissingStock>[0];
+    const current = { dealer: { userId: "owner" }, listings: [listing({ userId: "owner" })] } as FingerprintSnapshot;
+    const job = { id: "run-1", createdById: "admin" };
+    const missing = plan();
+    await expect(removeMissingStock(tx, current, missing, { ...job, id: "other" })).rejects.toThrow();
+    await expect(removeMissingStock(tx, current, { ...missing, patches: [...missing.patches,
+      identity({ sourceIdentityKey: "other", lastSeenRunId: job.id })] }, job)).rejects.toThrow();
+    expect(takeDownManagedListing).not.toHaveBeenCalled();
+    expect(await removeMissingStock(tx, current, missing, job)).toBe(true);
+    expect(takeDownManagedListing).toHaveBeenCalledWith(tx, expect.objectContaining({ listingId: "listing-1", expectedRevision: 3 }));
+    expect(audit).toHaveBeenCalledOnce();
+    vi.mocked(takeDownManagedListing).mockRejectedValueOnce(new Error("stale"));
+    await expect(removeMissingStock(tx, current, missing, job)).rejects.toThrow("stale");
+    expect(audit).toHaveBeenCalledOnce();
+  });
+
+  it("removes on the first confirmed absence and ignores a retry of the same run", () => {
     const once = plan();
-    expect(once.actions.some((action) => action.kind === "missing_once")).toBe(true);
+    expect(once.actions.some((action) => action.kind === "unpublish")).toBe(true);
     expect(once.patches[0]?.absenceCount).toBe(1);
     const retried = plan({
       identities: [identity({ absenceCount: 1, lastAbsenceRunId: "run-1" })],
@@ -172,11 +193,19 @@ describe("dealer stock sync rules", () => {
     expect(returned.patches[0]).toMatchObject({ absenceCount: 0, lastSeenRunId: "run-2" });
   });
 
-  it("requires the normal absence threshold for a featured live listing", () => {
+  it("treats a returned automatic removal as a fresh create, including on repeat scans", () => {
+    const listings = [listing({ status: "TAKEN_DOWN", stockRemoved: true })];
+    const back = plan({ listings, vehicles: [vehicle({ sourceImageUrls: ["https://example.com/a.jpg"] })] });
+    expect(back.actions[0]?.kind).toBe("create");
+    expect(back.patches[0]?.listingId).toBeNull();
+    expect(plan({ listings, identities: back.patches, vehicles: [vehicle({ sourceImageUrls: ["https://example.com/a.jpg"] })] }).actions[0]?.kind).toBe("create");
+  });
+
+  it("removes absent featured live stock on the first complete check", () => {
     const expired = plan({ listings: [listing({ featured: true, status: "EXPIRED", automaticallyExpired: true })] });
     expect(expired.actions).toContainEqual(expect.objectContaining({ kind: "unchanged" }));
     const first = plan({ listings: [listing({ featured: true })] });
-    expect(first.actions).toContainEqual(expect.objectContaining({ kind: "missing_once" }));
+    expect(first.actions).toContainEqual(expect.objectContaining({ kind: "unpublish" }));
     const featured = plan({
       identities: [identity({ absenceCount: 1, lastAbsenceRunId: "run-0" })],
       listings: [listing({ featured: true })],
@@ -361,7 +390,7 @@ describe("dealer stock sync rules", () => {
 
     const absent = plan({ vehicles: [] });
     expect(absent.patches[0]?.absenceCount).toBe(1);
-    expect(absent.actions.some((action) => action.kind === "missing_once")).toBe(true);
+    expect(absent.actions.some((action) => action.kind === "unpublish")).toBe(true);
   });
 
   it("excludes preview, disabled, deleted, and non-dealer accounts", () => {

@@ -3,7 +3,6 @@ import { ownedImagesOrNull } from "./images";
 import { decorateStockDraftActions } from "./draft-handoff";
 import { canCorrectStockReviewToCreate } from "./review-edit-eligibility";
 import {
-  UNPUBLISH_AFTER_ABSENCES,
   type IdentityPatch,
   type InventoryVehicle,
   type PlanAction,
@@ -38,9 +37,9 @@ export function resolveManagedListing(input: {
   ]);
   const matches = input.listings.filter(
     (listing) =>
-      listing.id === input.identity?.listingId ||
+      !listing.stockRemoved && (listing.id === input.identity?.listingId ||
       listing.reviewSourceIdentity === input.sourceIdentityKey ||
-      (listing.slug != null && slugs.has(listing.slug)),
+      (listing.slug != null && slugs.has(listing.slug))),
   );
   const ids = [...new Set(matches.map((listing) => listing.id))];
   if (ids.length > 1) {
@@ -102,20 +101,13 @@ function absentAction(identity: SyncIdentity, patch: IdentityPatch, listings: Sy
       section: "missing",
     };
   }
-  if (patch.absenceCount >= UNPUBLISH_AFTER_ABSENCES && listing) {
-    return {
-      kind: "unpublish",
-      sourceIdentityKey: identity.sourceIdentityKey,
-      listingId: listing.id,
-      absenceCount: patch.absenceCount,
-      lifecycleRevision: listing.lifecycleRevision,
-    };
-  }
+  if (!listing) throw new Error("Missing managed listing");
   return {
-    kind: "missing_once",
+    kind: "unpublish",
     sourceIdentityKey: identity.sourceIdentityKey,
-    listingId: listing?.id ?? null,
+    listingId: listing.id,
     absenceCount: patch.absenceCount,
+    lifecycleRevision: listing.lifecycleRevision,
   };
 }
 

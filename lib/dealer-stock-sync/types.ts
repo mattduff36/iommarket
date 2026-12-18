@@ -1,4 +1,5 @@
-export const UNPUBLISH_AFTER_ABSENCES = 2;
+export const STOCK_REMOVAL_NOTE = "Automatically removed after a complete dealer stock check.";
+export const STOCK_SOLD_NOTE = "Automatically removed after the dealer website marked this vehicle sold.";
 
 export type DealerStockCategorySlug = "car" | "van" | "motorbike" | "motorhome";
 
@@ -39,6 +40,7 @@ export interface SyncListing {
   automaticallyExpired?: true;
   condition?: "NEW" | "USED";
   stockReviewHeld?: boolean;
+  stockRemoved?: boolean;
   stockDraft?: import("./draft-handoff").StockDraftHandoff;
   updatedAt?: string;
   userId?: string;

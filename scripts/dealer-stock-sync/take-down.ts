@@ -3,7 +3,7 @@ import type { TakeDownRequest } from "../../lib/dealer-stock-sync/apply";
 
 export async function takeDownManagedListing(
   client: Prisma.TransactionClient,
-  request: TakeDownRequest,
+  request: Omit<TakeDownRequest, "actorId"> & { actorId: string | null },
 ) {
   const { transitionListingStatus } = await import("../../lib/listings/status-events");
   await transitionListingStatus(

@@ -19,7 +19,7 @@ The shared environment guard checks the site origin, authentication project, dep
 
 Production defaults off: leave `DEALER_STOCK_SYNC_PRODUCTION_ENABLED` unset or `0` until preview acceptance. The Actions menu item stays visible and disabled with an explanatory tooltip. Server actions and workers enforce the same flag. `DEALER_STOCK_SYNC_ENABLED=0` disables either environment. The disabled production detail page returns before querying the new tables.
 
-The worker reuses the existing dealer stock pipeline for the bound registry key only. Shared orchestration uses site/platform-specific connectors. Approved apply jobs update price and mileage, create LIVE listings with owned images, a stable slug and normal expiry, or take down a listing absent twice. They do not call the production pack audit apply.
+The worker reuses the existing dealer stock pipeline for the bound registry key only. Shared orchestration uses site/platform-specific connectors. Approved apply jobs update price and mileage, create LIVE listings with owned images, a stable slug and normal expiry, or handle historical removal proposals. They do not call the production pack audit apply.
 
 ## Manual queue
 
@@ -31,7 +31,7 @@ On-demand scrapes are queued from the dealer row or from Sync all enabled dealer
 
 A scrape that is empty, partial, failed, missing details, or pagination-uncertain is stored as a failure and does not increase absence counts. Reserved and POA vehicles stay in the inventory used for absence, including Franklins reserved cards, which are no longer treated as POA.
 
-A managed listing is proposed for unpublish only after two distinct complete scrapes have missed it. Reappearance resets the count. Sold listings, manual take-downs, pending revisions, featured listings, and listings without a source binding are not unpublished. Dealer edits to price or mileage, and listings with no imported baseline, are conflicts. Title, description, photos, expiry, and paid feature flags are left in place.
+A complete scrape takes down missing managed live stock immediately, including featured stock. A returning vehicle enters new listing review. Preserve sold records, manual takedowns, pending revisions and unmapped listings. Dealer edits to price or mileage, and listings with no imported baseline, are conflicts. Title, description, photos, expiry, and paid feature flags are left in place.
 
 New reports freeze source photo URLs. Only after approval does the existing upload pipeline import them. Validated owned receipts are attached in the apply transaction; remote dealer URLs are never attached directly. Failed apply uploads are queued for cleanup. No usable source photos means the vehicle remains blocked. ImageKit keeps its existing environment and activation gates.
 
