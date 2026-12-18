@@ -15,7 +15,7 @@ export function reminderFor(
       enabled: o.status === "INVITED" && s.signupEmails,
       due: o.expiresAt,
       days: s.signupReminderDays,
-      label: "Complete signup before",
+      label: "Invitation still open. Initial verification window ends",
     },
     {
       enabled: o.status === "ARRANGED" && s.paymentEmails,
@@ -50,7 +50,8 @@ export function reminderFor(
       " " +
       localBillingDay(n.due) +
       ".";
-    if (!history(o.history).some((e) => e.message === message)) return message;
+    if (!history(o.history).some((e) => e.message === message ||
+        e.message === message.replace("Invitation still open. Initial verification window ends","Complete signup before"))) return message;
   }
   return null;
 }

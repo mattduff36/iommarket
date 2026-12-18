@@ -1,6 +1,8 @@
 export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
+import { graceFor } from "@/lib/dealers/billing/grace";
+import { formatIsleOfManDateTime } from "@/lib/dealers/onboarding/campaign-window";
 import { continuationGrant } from "@/lib/dealers/billing/self-service";
 import { dealerBillingAvailable } from "@/lib/dealers/billing/ripple-links";
 import { BillingContinuation } from "@/components/account/billing-continuation";
@@ -71,6 +73,7 @@ export default async function DealerSubscribePage({ searchParams }: Props) {
     }
   }
 
+  const grace = dealerProfile ? await graceFor(dealerProfile.id) : null;
   const tierLabel = DEALER_TIER_LABELS[tier];
   const details = TIER_DETAILS[tier];
   const tierPrice = formatGbpFromPence(getDealerPlanPricePence(pricing, tier));
@@ -80,8 +83,10 @@ export default async function DealerSubscribePage({ searchParams }: Props) {
       {dealerProfile && <BillingContinuation dealerId={dealerProfile.id}/>}
       {dealerProfile && (
         <div role="status" className="mb-8 rounded-lg border border-border bg-surface p-4 text-sm text-text-secondary">
-          <p className="font-semibold text-text-primary">Your dealer membership is not active</p>
-          <p className="mt-2">Your dealer listings are hidden from buyers until membership is restored. Your account and saved listings are still available. Expired listings will still need renewal.</p>
+          <p className="font-semibold text-text-primary">{grace ? "Your dealer membership is in its grace period" : "Your dealer membership is not active"}</p>
+          <p className="mt-2">{grace
+            ? "Eligible existing listings stay visible until " + formatIsleOfManDateTime(grace) + ". New publishing is paused until you choose a plan."
+            : "Your dealer listings are hidden from buyers until membership is restored. Your account and saved listings are still available. Expired listings will still need renewal."}</p>
           <p className="mt-2">Choose a plan below, or contact iTrader if you believe your access should still be active.</p>
         </div>
       )}

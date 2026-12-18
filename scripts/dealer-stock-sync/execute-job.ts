@@ -18,6 +18,7 @@ import { persistCompleteScrape, persistFailedScrape } from "../../lib/dealer-sto
 import { getDealerStockRegistryOption } from "../../lib/dealer-stock-sync/registry-catalog";
 import { db } from "../../lib/db";
 import { getDealer } from "./registry";
+import { removeMissingStock } from "./auto-remove";
 import { takeDownManagedListing } from "./take-down";
 import { liveReviewEvidence } from "./live-review-evidence";
 import { withReviewEvidence } from "./reviewed-source";
@@ -135,7 +136,16 @@ async function scrapeJob(
   const keys = inventory.map(vehicle => vehicle.sourceIdentityKey);
   const uncertainIdentity = keys.some(key => !key) || new Set(keys).size !== keys.length ||
     result.reconciled.some(vehicle => vehicle.identityConflict);
-  const failure = scrapeFailureReason(completenessFrom(result)) ?? (uncertainIdentity ? "identity-uncertain" : null);
+  const incomplete = !result.canArchive || !inventory.length || result.sourceResults.length !== dealer.sources.length ||
+    dealer.sources.some(config => {
+      const source = result.sourceResults.find(s => s.sourceKey === config.key);
+      return !source || source.dealerKey !== binding.registryKey || source.startUrl !== config.startUrl || source.error != null || source.pagesFetched < 1 ||
+        (source.rawCount != null && source.rawCount !== source.vehicles.length) ||
+        (source.advertisedCount != null && source.advertisedCount !== source.vehicles.length) ||
+        (source.vehicles.length === 0 && source.advertisedCount !== 0);
+    });
+  const failure = scrapeFailureReason(completenessFrom(result)) ??
+    (uncertainIdentity ? "identity-uncertain" : incomplete ? "partial-inventory" : null);
   if (failure) {
     await fenced(async tx => {
       let partialReview: PartialReview | undefined;
@@ -176,6 +186,12 @@ async function scrapeJob(
       identities: current.identities,
       listings: current.listings,
     });
+    if (await removeMissingStock(tx, current, plan, job)) {
+      const refreshed = await loadStockSyncSnapshot(job.dealerId, [], tx);
+      if (!refreshed) throw new Error("Dealer changed during automatic removal");
+      current = refreshed;
+      plan.actions = plan.actions.filter(action => action.kind !== "unpublish");
+    }
     // Extend only existing, unambiguously matched adverts after a complete scrape.
     const available = new Set(inventory.filter(row => row.availability === "available" && !row.isPoa && row.pricePence != null && row.pricePence > 0).map(row => row.sourceIdentityKey));
     const confirmed = plan.actions.filter(action => action.listingId && available.has(action.sourceIdentityKey) &&

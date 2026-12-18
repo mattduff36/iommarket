@@ -123,6 +123,7 @@ async function applyCreate(
   actorId: string,
   images: OwnedListingImage[],
   now: Date,
+  jobId: string,
 ) {
   if (!images.length || images.some((image) => !isOwnedListingImage(image))) {
     throw new StalePlanError("Owned listing images are required.");
@@ -150,7 +151,7 @@ async function applyCreate(
       description: action.description,
       price: action.pricePence,
       status: "LIVE",
-      slug: `stock-${createHash("sha256").update(`${dealer.id}:${action.sourceIdentityKey}`).digest("hex").slice(0, 24)}`,
+      slug: `stock-${createHash("sha256").update(`${dealer.id}:${action.sourceIdentityKey}:${jobId}`).digest("hex").slice(0, 24)}`,
       expiresAt: calculateExpiryDate(now),
       reviewSourceUrl: action.sourceUrl ?? null,
       featured: false,
@@ -264,7 +265,7 @@ export async function applyFrozenPlan(input: {
       });
     }
     if (action.kind === "create") {
-      await applyCreate(input.client, action, input.snapshot.dealer, input.actorId, input.stagedImages?.[action.sourceIdentityKey] ?? action.ownedImages, input.now);
+      await applyCreate(input.client, action, input.snapshot.dealer, input.actorId, input.stagedImages?.[action.sourceIdentityKey] ?? action.ownedImages, input.now, input.jobId);
     }
     if (action.kind === "update" || action.kind === "unpublish" || action.kind === "create") {
       await input.client.dealerStockSyncAudit.create({

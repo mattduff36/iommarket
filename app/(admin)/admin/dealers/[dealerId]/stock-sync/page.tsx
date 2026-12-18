@@ -86,7 +86,7 @@ export default async function DealerStockSyncPage({
         }
       />
       <p className="max-w-3xl rounded-md border border-border bg-surface-secondary px-4 py-3 text-sm text-text-secondary">
-        An administrator starts each stock check. Changes always wait for approval. Vehicles missing from two complete checks are proposed for removal.
+        An administrator starts each stock check. A complete check automatically removes missing stock. Additions and updates wait for approval.
       </p>
       {binding?.jobs[0] ? <p className="text-sm text-text-secondary" role="status">
         Latest job: {stockSyncStatus(binding.jobs[0].status)}. {binding.jobs[0].error}

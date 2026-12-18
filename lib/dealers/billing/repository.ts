@@ -1,3 +1,4 @@
+import { lastDelivery } from "./invitation-delivery";
 import { onboardingOwnerEmail } from "./contact";
 import { bccFixedOffer } from "./fixed-onboarding-terms";
 import { excludePreviewPackDealersWhere } from "@/lib/preview-packs/frontend-visibility";
@@ -55,6 +56,10 @@ export function offerView(o: DealerBillingOffer): BillingOffer {
   return {
     id: o.id,
     updatedAt: o.updatedAt?.toISOString(),
+    liveCampaign: Boolean(o.rippleLinkCode),
+    delivery: lastDelivery(o.history)?.state,
+    canCheckDelivery: Boolean(lastDelivery(o.history)?.providerId),
+    verificationAfter: o.expiresAt?.toISOString(),
     terms: termsSchema.parse(o.terms),
     mode: o.mode as BillingMode,
     contact: o.contact,
@@ -65,7 +70,7 @@ export function offerView(o: DealerBillingOffer): BillingOffer {
     paidCount: o.paidCount,
     ripplePending:
       o.status === "INVITED" &&
-      Boolean(o.rippleCheckoutStartedAt || o.rippleSignupId),
+      Boolean(o.rippleCheckoutStartedAt || o.rippleSignupId || o.rippleMerchantReference),
     history: history(o.history),
   };
 }

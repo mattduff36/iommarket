@@ -48,6 +48,10 @@ export interface BillingOffer {
   nextDue: string | null;
   paidCount: number;
   ripplePending?: boolean;
+  liveCampaign?: boolean;
+  delivery?: import("./invitation-delivery").DeliveryState;
+  canCheckDelivery?: boolean;
+  verificationAfter?: string;
   history: { at: string; message: string }[];
 }
 export interface BillingDealer {

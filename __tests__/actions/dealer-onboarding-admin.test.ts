@@ -156,6 +156,20 @@ describe("sendDealerOnboardingInvite", () => {
     expect(logAdminActionMock).not.toHaveBeenCalled();
   });
 
+  it("preserves the old account link on a same-owner provider failure", async () => {
+    const previous = {id:"previous",campaignId:campaign.id,recipientEmailNorm:"owner@athol.im",tokenHash:"unchanged",
+      status:"SENT",expiresAt:new Date(0),sendAttemptCount:1,updatedAt:new Date()};
+    mockDb.dealerOnboardingInvite.findFirst.mockResolvedValue(previous);
+    mockDb.dealerOnboardingInvite.update.mockResolvedValue({...previous,sendAttemptCount:2});
+    sendMock.mockRejectedValueOnce(new Error("timeout"));
+    await expect(sendDealerOnboardingInvite({dealerId:dealer.id,recipientEmail:"owner@athol.im"})).resolves.toHaveProperty("error");
+    expect(sendMock).toHaveBeenCalledOnce();
+    for(const [write] of mockDb.dealerOnboardingInvite.update.mock.calls){
+      expect(write.data).not.toHaveProperty("tokenHash");
+      expect(write.data).not.toHaveProperty("status");
+    }
+  });
+
   it("stores a token hash and sends one claim link for a new owner email", async () => {
     sendMock.mockResolvedValue({ id: "message-1" });
     const result = await sendDealerOnboardingInvite({

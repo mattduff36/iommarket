@@ -107,7 +107,7 @@ export function IssueOffer({ dealer, busy, submit, live = true }: { live?: boole
             srcDoc={email.html.replace(/\shref="[^"]*"/gi, "")} />
           {switchNotice && <p className="text-sm text-text-secondary">{switchNotice}</p>}
           <div className="flex flex-wrap gap-2">
-            <Button type="button" disabled={busy} onClick={() => submit(review, live ? "Invitation sent." : "Staging invitation created. No email sent.")}>
+            <Button type="button" disabled={busy} onClick={() => submit(review, live ? "Invitation accepted by email provider." : "Staging invitation created. No email sent.")}>
               {live ? "Send invitation" : "Create staging invitation"}
             </Button>
           </div>

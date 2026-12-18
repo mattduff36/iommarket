@@ -48,7 +48,7 @@ async function existingListingDraft(tx: Prisma.TransactionClient, snapshot: Fing
 
 async function newListingDraft(tx: Prisma.TransactionClient, snapshot: FingerprintSnapshot, action: PlanAction) {
   const identity = snapshot.identities.filter(item => item.sourceIdentityKey === action.sourceIdentityKey);
-  if (identity.length !== 1 || identity[0].listingId || snapshot.listings.some(item => item.reviewSourceIdentity === action.sourceIdentityKey)) {
+  if (identity.length !== 1 || identity[0].listingId || snapshot.listings.some(item => !item.stockRemoved && item.reviewSourceIdentity === action.sourceIdentityKey)) {
     throw new Error("This vehicle is already linked or its source identity needs administrator review.");
   }
   const source = stockReviewDraft(action);

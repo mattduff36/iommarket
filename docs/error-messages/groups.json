@@ -17,13 +17,13 @@
     "ast-value-reaches-return": 16,
     "ast-throw-forwarded": 51,
     "ast-branch-condition": 8,
-    "ast-throw-caller-sink": 101,
+    "ast-throw-caller-sink": 100,
     "ast-binding": 20,
     "ast-throw-unrendered": 347,
     "ast-diagnostic-call": 71,
     "ast-signature": 6,
     "ast-throw-replaced": 9,
-    "ast-enclosing-public-function": 64,
+    "ast-enclosing-public-function": 65,
     "ast-type-or-import": 104,
     "ast-public-sink": 231,
     "ast-jsx-consumer": 126,
@@ -157,7 +157,7 @@
     },
     {
       "id": "displayed:ast-throw-caller-sink:deferred-c:thrown",
-      "count": 87,
+      "count": 86,
       "example": "actions/dealer-onboarding.ts:256",
       "rule_id": "ast-throw-caller-sink",
       "classification": "displayed"
@@ -213,7 +213,7 @@
     },
     {
       "id": "displayed:ast-enclosing-public-function:deferred-c:thrown",
-      "count": 39,
+      "count": 40,
       "example": "actions/admin/dealer-tier.ts:140",
       "rule_id": "ast-enclosing-public-function",
       "classification": "displayed"
