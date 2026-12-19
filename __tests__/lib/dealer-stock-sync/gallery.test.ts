@@ -2,7 +2,8 @@
 import { bccPhotos, manxPhotos } from "@/scripts/dealer-stock-sync/connectors/website-source";
 import { syncListingImagesSchema } from "@/lib/validations/listing";
 import { describe, expect, it, vi } from "vitest";
-import { collectGallery, managedGallery, matchedListing, summarizeGallery, type Gallery } from "@/lib/dealer-stock-sync/gallery";
+import { createHash } from "node:crypto";
+import { indexLegacyPhotos, collectGallery, managedGallery, matchedListing, summarizeGallery, type Gallery } from "@/lib/dealer-stock-sync/gallery";
 import { getSellerListingPhotoLimit, getListingPhotoLimit } from "@/lib/listings/photo-limits";
 import { resultHistoryState } from "@/lib/dealer-stock-sync/result-history";
 import type { SyncListing } from "@/lib/dealer-stock-sync/types";
@@ -63,6 +64,20 @@ describe("automatic gallery reconciliation",()=>{
     expect(managedGallery([img],registry,key,3,{revision:2,photos:[]})).toBe(false);
     const data={status:"LIVE",reviewSourceIdentity:key,openRevision:true} as SyncListing;
     expect(matchedListing({kind:"unchanged",listingId:"car",sourceIdentityKey:key},data)).toBe(false);
+  });
+  it("identifies unmeasured older photos by content, independent of their order",async()=>{
+    const photos=["a","b","c"].map(publicId=>({publicId,imageKitFilePath:"/"+publicId,bytes:null}));
+    const read=vi.fn(async({filePath}:{filePath:string})=>{
+      if(filePath==="/b") throw new Error("unavailable");
+      return Buffer.from(filePath);
+    });
+    const index=await indexLegacyPhotos(photos,()=>{},read);
+    const digest=(path:string)=>createHash("sha256").update(path).digest("hex");
+    expect(index.get(digest("/c"))).toBe("c");
+    expect(index.get(digest("/a"))).toBe("a");
+    expect(index.has(digest("/b"))).toBe(false);
+    expect(index.size).toBe(2);
+    expect(read).toHaveBeenCalledTimes(3);
   });
   it("handles the full Pro allowance and preserves other plans",async()=>{
     const {scan}=remote();

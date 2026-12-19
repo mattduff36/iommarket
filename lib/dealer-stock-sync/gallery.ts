@@ -57,12 +57,29 @@ export function managedGallery(images: Pick<ListingImage,"publicId"|"uploadInten
     (/^iommarket\/listings\/import\/production-dealers-[^/]+\//.test(i.publicId) && i.publicId.split("/")[4] === registry));
 }
 
+// Older stock imports did not save the file size. Index each unmeasured
+// asset once so reordered photos can be reused without guessing by position.
+export async function indexLegacyPhotos(images: Pick<ListingImage,"publicId"|"imageKitFilePath"|"bytes">[],
+  guard:()=>void, read=downloadManagedImageKitBytes) {
+  const index = new Map<string,string>();
+  const missing = images.filter(i=>i.bytes == null && i.imageKitFilePath);
+  for (let offset=0; offset<missing.length; offset+=5) {
+    guard();
+    await Promise.all(missing.slice(offset,offset+5).map(async img=>{
+      const bytes = await read({filePath:img.imageKitFilePath!}).catch(()=>null);
+      if (bytes) index.set(createHash("sha256").update(bytes).digest("hex"),img.publicId);
+    }));
+  }
+  return index;
+}
+
 export async function collectGallery(g: Gallery, urls: string[], previous: Photo[], registry: string,
   jobId: string, guard: () => void, download = downloadSafeRemoteImage, upload = uploadManagedImport, legacy: ListingImage[] = []) {
   const seen = new Set<string>();
   const attempt = jobId + "-" + randomUUID();
   const deadline = Date.now() + 150_000;
   try {
+    const unmeasured = await indexLegacyPhotos(legacy,guard);
     for (let i = 0; i < urls.length; i += 5) {
       guard();
       if (Date.now() > deadline) throw new Error("Gallery deadline");
@@ -78,6 +95,8 @@ export async function collectGallery(g: Gallery, urls: string[], previous: Photo
         // Bootstrap older stock only after matching the actual stored bytes, never the count or filename.
         if (legacy.length) {
           const cleaned = await stripListingImageMetadata({ bytes:file.bytes, format:file.contentType?.replace("image/","").replace("jpeg","jpg") ?? null, purpose:"dealer-import" });
+          const match = unmeasured.get(createHash("sha256").update(cleaned.bytes).digest("hex"));
+          if (match) return {url,digest,publicId:match};
           const candidates = legacy.filter(img=>img.imageKitFilePath && img.bytes === cleaned.bytesLength);
           for (const image of candidates.slice(0,3)) {
             const stored = await downloadManagedImageKitBytes({filePath:image.imageKitFilePath!}).catch(()=>null);
