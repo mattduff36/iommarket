@@ -3,7 +3,7 @@ import { bccPhotos, manxPhotos } from "@/scripts/dealer-stock-sync/connectors/we
 import { syncListingImagesSchema } from "@/lib/validations/listing";
 import { describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
-import { indexLegacyPhotos, collectGallery, managedGallery, matchedListing, summarizeGallery, type Gallery } from "@/lib/dealer-stock-sync/gallery";
+import { matchesRepairRecord, indexLegacyPhotos, collectGallery, managedGallery, matchedListing, summarizeGallery, type Gallery } from "@/lib/dealer-stock-sync/gallery";
 import { getSellerListingPhotoLimit, getListingPhotoLimit } from "@/lib/listings/photo-limits";
 import { resultHistoryState } from "@/lib/dealer-stock-sync/result-history";
 import type { SyncListing } from "@/lib/dealer-stock-sync/types";
@@ -64,6 +64,22 @@ describe("automatic gallery reconciliation",()=>{
     expect(managedGallery([img],registry,key,3,{revision:2,photos:[]})).toBe(false);
     const data={status:"LIVE",reviewSourceIdentity:key,openRevision:true} as SyncListing;
     expect(matchedListing({kind:"unchanged",listingId:"car",sourceIdentityKey:key},data)).toBe(false);
+  });
+  it("requires an exact dealer repair record, retained photo order and vehicle-specific additions",()=>{
+    const repair={run:"five-dealers-source-repair-20261001",sourceVehicleId:"123",retainedPhotoIds:["first"],placeholder:false};
+    const images=[
+      {id:"first",order:0,publicId:"iommarket/listings/import/owner/123/0",uploadIntentId:null,focalX:null,focalY:null},
+      {id:"second",order:1,publicId:"iommarket/listings/repair/five-dealers-20261001/production/ocean-motor-village/123/0-123456789abc",uploadIntentId:null,focalX:null,focalY:null},
+    ];
+    const check=(rows=images,data:unknown=repair,registry="ocean-motor-village",source="sourceVehicleId:123")=>
+      matchesRepairRecord(rows,registry,source,data);
+    expect(check()).toBe(true);
+    expect(check(images,null)).toBe(false);
+    expect(check([...images].reverse())).toBe(false);
+    expect(check(images,{...repair,retainedPhotoIds:["different"]})).toBe(false);
+    expect(check(images,repair,"other")).toBe(false);
+    expect(check(images,repair,"ocean-motor-village","sourceVehicleId:456")).toBe(false);
+    expect(check([images[0],{...images[1],publicId:"manual/photo"}])).toBe(false);
   });
   it("identifies unmeasured older photos by content, independent of their order",async()=>{
     const photos=["a","b","c"].map(publicId=>({publicId,imageKitFilePath:"/"+publicId,bytes:null}));

@@ -57,6 +57,30 @@ export function managedGallery(images: Pick<ListingImage,"publicId"|"uploadInten
     (/^iommarket\/listings\/import\/production-dealers-[^/]+\//.test(i.publicId) && i.publicId.split("/")[4] === registry));
 }
 
+// These automated repairs predate gallery baselines and incremented photoRevision.
+// Match retained rows in their original order and require the repair's exact
+// dealer, vehicle and sequential file names for any additional photos.
+export function matchesRepairRecord(
+  images: Pick<ListingImage,"id"|"order"|"publicId"|"uploadIntentId"|"focalX"|"focalY">[],
+  registry: string, key: string, details: unknown,
+) {
+  const record = details as {run?:unknown;sourceVehicleId?:unknown;retainedPhotoIds?:unknown;placeholder?:unknown} | null;
+  if (!record || record.run !== "five-dealers-source-repair-20261001" || !images.length ||
+      typeof record.sourceVehicleId !== "string" || !/^[a-z0-9-]+$/i.test(record.sourceVehicleId) ||
+      key !== "sourceVehicleId:" + record.sourceVehicleId) return false;
+  const retained = record.retainedPhotoIds;
+  if (!Array.isArray(retained) || retained.length > images.length) return false;
+  const prefix = "iommarket/listings/repair/five-dealers-20261001/production/" + registry + "/" + record.sourceVehicleId + "/";
+  return images.every((image,index) => {
+    if (image.order !== index || image.uploadIntentId || image.focalX != null || image.focalY != null) return false;
+    if (index < retained.length) return retained[index] === image.id;
+    if (!image.publicId.startsWith(prefix)) return false;
+    const name = image.publicId.slice(prefix.length);
+    if (record.placeholder === true) return images.length === 1 && name === "image-coming-soon";
+    return name.startsWith(String(index-retained.length) + "-") && /^\d+-[a-f0-9]{12}$/.test(name);
+  });
+}
+
 // Older stock imports did not save the file size. Index each unmeasured
 // asset once so reordered photos can be reused without guessing by position.
 export async function indexLegacyPhotos(images: Pick<ListingImage,"publicId"|"imageKitFilePath"|"bytes">[],
@@ -164,7 +188,15 @@ export async function stageGallery(job: DesktopJobRecord, owner: string, result:
     const urls = (vehicle.sourceImageUrls ?? []).slice(0,limit);
     const g: Gallery = {id,key,revision:listing.photoRevision,title:listing.title ?? key,
       original:images.map(i=>i.publicId),photos:[],uploads:[],excluded:Math.max(0,source.imageUrls.length-limit)};
-    if (!managedGallery(images,registry,key,g.revision,old)) g.protected = "Manual photos or unknown ownership";
+    let managed = managedGallery(images,registry,key,g.revision,old);
+    if (!managed && !old && images.some(i => /^iommarket\/listings\/(repair|import)\//.test(i.publicId))) {
+      const repair = await db.adminAuditLog.findFirst({
+        where:{entityType:"Listing",entityId:id,action:"DEALER_SOURCE_REPAIR"},
+        orderBy:{createdAt:"desc"},select:{details:true},
+      });
+      managed = matchesRepairRecord(images,registry,key,repair?.details);
+    }
+    if (!managed) g.protected = "Manual photos or unknown ownership";
     else if (!source.galleryComplete || !urls.length || !vehicle.sourceUrl) g.protected = "Incomplete or empty gallery";
     else if (images.length > limit) g.protected = "Existing gallery above plan limit";
     else {
