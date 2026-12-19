@@ -1,3 +1,4 @@
+import { isStagingDeployment } from "@/lib/deployment/environment";
 import type { RuntimeEnv } from "@/lib/runtime-env";
 import { claimAdvertisingEvent } from "@/lib/advertising/deliver";
 
@@ -9,6 +10,7 @@ export async function claimPurchaseDelivery(
 ): Promise<boolean> {
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(transactionId)) return false;
   const env = options.env ?? process.env;
+  if (isStagingDeployment(env)) return claimAdvertisingEvent(`purchase-claim:${transactionId}`);
   const url = env.UPSTASH_REDIS_REST_URL?.trim();
   const token = env.UPSTASH_REDIS_REST_TOKEN?.trim();
   // This claim is distinct from the provider delivery claim. Using the event ID

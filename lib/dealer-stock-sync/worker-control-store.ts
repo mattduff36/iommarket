@@ -1,4 +1,4 @@
-import { Redis } from "@upstash/redis";
+import { collection, withWorkerState, type WorkerData } from "./worker-state";
 import type { DesktopEnvironment } from "@/lib/dealer-stock-sync/desktop-config";
 
 export const WORKER_PRESENCE_TTL_SECONDS = 120;
@@ -407,10 +407,14 @@ export function createLiveWorkerControlStore(
   env: Record<string, string | undefined>,
   environment: DesktopEnvironment,
 ): WorkerControlStore {
-  const url = env.UPSTASH_REDIS_REST_URL;
-  const token = env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token || !url.startsWith("https://")) return unavailableWorkerControlStore();
-  return createRedisWorkerControlStore(new Redis({ url, token }), environment);
+  if (env.VERCEL_ENV !== environment) return unavailableWorkerControlStore();
+  const run = <T>(op:(store:WorkerControlStore)=>Promise<T>) =>
+    withWorkerState(environment,"control",(data,now)=>op(createMemoryWorkerControlStore(()=>now,environment,data)));
+  return {
+    recordHeartbeat: input=>run(store=>store.recordHeartbeat(input)),
+    readDevice: (admin,device)=>run(store=>store.readDevice(admin,device)),
+    putCommand: input=>run(store=>store.putCommand(input)),
+  };
 }
 
 export function unavailableWorkerControlStore(): WorkerControlStore {
@@ -428,9 +432,16 @@ function liveSlot<T>(slot: MemorySlot<T> | null, nowMs: number): MemorySlot<T> |
 export function createMemoryWorkerControlStore(
   now: () => number,
   environment: DesktopEnvironment,
+  data: WorkerData = new Map(),
 ): WorkerControlStore {
-  const buckets = new Map<string, MemoryBucket>();
-  const retired = new Map<string, number>();
+  const buckets = collection<MemoryBucket>(data,"buckets");
+  const retired = collection<number>(data,"retired");
+  const time=now();
+  for (const [key,expires] of retired) if (expires<=time) retired.delete(key);
+  for (const [key,b] of buckets) {
+    for (const [id,slot] of b.scoped) if (slot.expiresAt<=time) b.scoped.delete(id);
+    if (!liveSlot(b.presence,time) && !liveSlot(b.command,time) && !b.scoped.size) buckets.delete(key);
+  }
 
   function bucket(adminId: string, deviceId: string): MemoryBucket {
     const keys = workerControlKeys(environment, adminId, deviceId);

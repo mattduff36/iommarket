@@ -61,6 +61,7 @@ interface Props {
   categories: CategoryOption[];
   regions: RegionOption[];
   vehicleMakes?: VehicleMakeOption[];
+  dealerTier?: string;
   mode?: "private" | "dealer";
   isFreeForUser?: boolean;
   initialDraft?: EditableDraft | null;
@@ -74,6 +75,7 @@ export function CreateListingForm({
   categories,
   regions,
   vehicleMakes = [],
+  dealerTier,
   mode = "private",
   isFreeForUser = false,
   initialDraft = null,
@@ -164,6 +166,7 @@ export function CreateListingForm({
       modelMode: "manual",
     });
   const maxImages = getListingPhotoLimit({
+    dealerTier,
     isDealer: mode === "dealer",
     isFeatured: Boolean(initialDraft?.featured),
   });

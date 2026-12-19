@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { Redis } from "@upstash/redis";
+import { collection, expiringMap, withWorkerState, type WorkerData } from "./worker-state";
 import type { DesktopEnvironment } from "@/lib/dealer-stock-sync/desktop-config";
 
 function fixedEqual(left: string, right: string): boolean {
@@ -358,10 +358,32 @@ function pendingKeyFromPointer(pointer: string, prefix: string): string {
 }
 
 export function createLiveDesktopStore(env: Record<string, string | undefined>, environment: DesktopEnvironment): DesktopStore {
-  const url = env.UPSTASH_REDIS_REST_URL;
-  const token = env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token || !url.startsWith("https://")) return unavailableDesktopStore();
-  return createRedisDesktopStore(new Redis({ url, token }), environment);
+  if (env.VERCEL_ENV !== environment) return unavailableDesktopStore();
+  const run = <T>(op:(s:DesktopStore)=>Promise<T>) => withWorkerState(environment,"auth",(data,now)=>
+    op(createMemoryDesktopStore(()=>now,environment,data)));
+  return {
+    savePending: (...args)=>run(s=>s.savePending(...args)),
+    readInvitation: (...args)=>run(s=>s.readInvitation(...args)),
+    approve: (...args)=>run(s=>s.approve(...args)),
+    claim: (...args)=>run(s=>s.claim(...args)),
+    readSession: (...args)=>run(s=>s.readSession(...args)),
+    revokeSession: (...args)=>run(s=>s.revokeSession(...args)),
+    revokeDevice: (...args)=>run(s=>s.revokeDevice(...args)),
+    listDevices: (...args)=>run(s=>s.listDevices(...args)),
+    async consumeRate(bucket,limit,seconds) {
+      // Already authenticated stock processing never touches a limiter. Retain
+      // abuse controls on unauthenticated pairing and single-use launch codes.
+      if (!/^(begin|poll|launch-redeem):/.test(bucket)) return true;
+      return withWorkerState(environment,"security",(data,now)=>{
+        const rates = expiringMap<{expiresAt:number;count:number}>(data,"attempts",now);
+        const entry = rates.get(bucket) ?? {expiresAt:now+seconds*1000,count:0};
+        if (entry.count>=limit) return false;
+        entry.count++;
+        rates.set(bucket,entry);
+        return true;
+      });
+    },
+  };
 }
 
 export function unavailableDesktopStore(): DesktopStore {
@@ -386,12 +408,14 @@ interface MemoryEntry<T> {
   expiresAt: number;
 }
 
-export function createMemoryDesktopStore(now: () => number, environment: DesktopEnvironment): DesktopStore {
-  const pending = new Map<string, MemoryEntry<PendingRecord>>();
-  const users = new Map<string, MemoryEntry<string>>();
-  const sessions = new Map<string, MemoryEntry<SessionRecord>>();
-  const devices = new Map<string, MemoryEntry<DeviceRecord>>();
-  const admins = new Map<string, Set<string>>();
+export function createMemoryDesktopStore(now: () => number, environment: DesktopEnvironment, data:WorkerData=new Map()): DesktopStore {
+  const pending = expiringMap<MemoryEntry<PendingRecord>>(data,"pending",now());
+  const users = expiringMap<MemoryEntry<string>>(data,"users",now());
+  const sessions = expiringMap<MemoryEntry<SessionRecord>>(data,"sessions",now());
+  const devices = expiringMap<MemoryEntry<DeviceRecord>>(data,"devices",now());
+  const owners = expiringMap<MemoryEntry<string>>(data,"owners",now());
+  const admins = collection<Set<string>>(data,"admins");
+  for (const ids of admins.values()) for (const id of ids) if (!devices.has(id)) ids.delete(id);
   const rates = new Map<string, { count: number; resetAt: number }>();
 
   function live<T>(map: Map<string, MemoryEntry<T>>, key: string): T | null {
@@ -425,8 +449,9 @@ export function createMemoryDesktopStore(now: () => number, environment: Desktop
       if (!deviceHash) return "missing";
       const record = live(pending, deviceHash);
       if (!record || record.status !== "pending" || record.environment !== expectedEnvironment) return "missing";
-      // The memory adapter has no authenticated Oracle pairing broker.
-      if (expectedEnvironment === "production" && record.clientVersion === "1.1.15-linux.1") return "missing";
+      const owner = live(owners,userCodeHash);
+      if (owner && owner !== adminId) return "missing";
+      if (expectedEnvironment === "production" && record.clientVersion === "1.1.15-linux.1" && !owner) return "missing";
       if (expiryState(record.expiresAt, now()) !== "open") return "missing";
       const current = pending.get(deviceHash);
       if (!current) return "missing";

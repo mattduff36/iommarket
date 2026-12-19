@@ -1,3 +1,4 @@
+import { dealerPhotoLimit } from "../../lib/listings/photo-limits";
 import { db } from "../../lib/db";
 import { uploadPreviewPackImages, enqueuePreviewUploadedImageCleanup, type PreviewUploadedImage } from "../../lib/preview-packs/upload";
 import { isOwnedListingImage } from "../../lib/dealer-stock-sync/images";
@@ -19,7 +20,7 @@ export async function prepareStockImages(snapshot: FingerprintSnapshot, jobId: s
       if (action.kind !== "create") continue;
       if (!action.sourceImageUrls?.length) throw new Error("The approved report has no source photos. Run a new stock check.");
       const result = await upload({ dealerKey: snapshot.binding.registryKey, identityKey: action.sourceIdentityKey,
-        attemptId: `${jobId}-${crypto.randomUUID()}`, sources: action.sourceImageUrls.slice(0, 20).map((url, order) => ({ url, order, localPath: null })),
+        attemptId: `${jobId}-${crypto.randomUUID()}`, sources: action.sourceImageUrls.slice(0, dealerPhotoLimit(snapshot.dealer.tier)).map((url, order) => ({ url, order, localPath: null })),
       });
       uploaded.push(...result);
       const owned = result.map(image => ({ ...image, width: image.width ?? 0, height: image.height ?? 0 }));

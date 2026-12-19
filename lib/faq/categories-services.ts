@@ -1,3 +1,4 @@
+import { DEALER_PRO_PHOTO_LIMIT } from "@/lib/listings/photo-limits";
 import type { FaqCategory } from "@/lib/faq/types";
 import { link, text, supportEmail, FEATURED_LISTING_PHOTO_LIMIT, starterListingCap, proListingCap } from "@/lib/faq/copy";
 
@@ -121,9 +122,9 @@ export const serviceFaqCategories: FaqCategory[] = [
           ],
           [
             text(
-              "Current monthly prices, and any offer, are on the pricing page. Dealer listings can include up to ",
+              "Current monthly prices, and any offer, are on the pricing page. Dealer Starter listings can include up to ",
             ),
-            text(`${FEATURED_LISTING_PHOTO_LIMIT} photographs`),
+            text(`${FEATURED_LISTING_PHOTO_LIMIT} photographs and Dealer Pro listings up to ${DEALER_PRO_PHOTO_LIMIT}`),
             text(
               ". Each plan includes a dealer profile, and a phone number can be shown on the dealer's listings. Subscriptions renew each month until cancelled. Compare them on the ",
             ),

@@ -1,3 +1,4 @@
+import { isStagingDeployment } from "@/lib/deployment/environment";
 import { Redis } from "@upstash/redis";
 
 // Keep one outcome per five-minute slot across concurrent cron retries and server instances.
@@ -20,6 +21,7 @@ return -1
 `;
 
 export async function recordCollectionCheck(now: Date, incomplete: boolean): Promise<number | null> {
+  if (isStagingDeployment()) return null;
   try {
     const slot = Math.floor(now.getTime() / 300_000);
     const start = await Redis.fromEnv().eval<number[], number>(updateStreak,

@@ -1,3 +1,4 @@
+import { DEALER_PRO_PHOTO_LIMIT } from "@/lib/listings/photo-limits";
 import type { FaqCategory } from "@/lib/faq/types";
 import { link, text, LISTING_DURATION_DAYS, PRIVATE_LISTING_PHOTO_LIMIT, FEATURED_LISTING_PHOTO_LIMIT } from "@/lib/faq/copy";
 
@@ -407,7 +408,7 @@ export const marketplaceFaqCategories: FaqCategory[] = [
         paragraphs: [
           [
             text(
-              `Use real photographs of the vehicle you are advertising. Show the outside and the inside, and make the first photograph clear. At least two photographs are required. A private listing can include up to ${PRIVATE_LISTING_PHOTO_LIMIT} photographs. A dealer listing, or a private listing with Featured status, can include up to ${FEATURED_LISTING_PHOTO_LIMIT} photographs.`,
+              `Use real photographs of the vehicle you are advertising. Show the outside and the inside, and make the first photograph clear. At least two photographs are required. A private listing can include up to ${PRIVATE_LISTING_PHOTO_LIMIT} photographs. A Dealer Pro listing can include up to ${DEALER_PRO_PHOTO_LIMIT} photographs. A Dealer Starter listing, or a private listing with Featured status, can include up to ${FEATURED_LISTING_PHOTO_LIMIT} photographs.`,
             ),
           ],
           [

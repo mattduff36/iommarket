@@ -1,3 +1,4 @@
+import { DEALER_PRO_PHOTO_LIMIT } from "../../lib/listings/photo-limits";
 import type { ReviewedActionEvidence } from "../../lib/dealer-stock-sync/types";
 import { identityFor, vehicleContentHash } from "./identity";
 import { sortedStockSet, stableStockContentSignature, stableStockSourceUrl } from "../../lib/dealer-stock-sync/stock-content-signature";
@@ -98,5 +99,5 @@ function safePhotoUrls(urls: string[]) {
     const parsed = safeHttps(url);
     if (parsed) safe.push(parsed);
   }
-  return safe.slice(0, 20);
+  return safe.slice(0, DEALER_PRO_PHOTO_LIMIT);
 }

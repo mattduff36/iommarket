@@ -152,7 +152,8 @@ export const netdirectorConnector: StockConnector = {
         details.set(vehicleIdentityToken({ ...vehicle, stockId: vehicle.sourceVehicleId }), {
           ...vehicle,
           description: detail.description || vehicle.description,
-          imageUrls: mergeOwnerImageUrls(detail.imageUrls, vehicle.imageUrls),
+          galleryComplete: detail.imageUrls.length > 0,
+          imageUrls: detail.imageUrls.length ? mergeOwnerImageUrls(detail.imageUrls) : vehicle.imageUrls,
         });
       } catch {
         // keep the frozen list card

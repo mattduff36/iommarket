@@ -9,7 +9,7 @@ import { RemoteImageUnavailableError } from "@/lib/images/remote-image-error";
 import { assertManagedUploadsConfigured } from "@/lib/media/direct-upload-token";
 import { uploadManagedImport } from "@/lib/media/managed-import";
 import { assertManagedMediaMutation } from "@/lib/media/managed-policy";
-import { PREVIEW_PACK_PHOTO_LIMIT } from "@/lib/preview-packs/limits";
+import { DEALER_PRO_PHOTO_LIMIT, dealerPhotoLimit } from "@/lib/listings/photo-limits";
 import { previewImagePublicId, type PreviewUploadedImage, type uploadPreviewPackImages } from "@/lib/preview-packs/upload";
 import { getDealer } from "@/scripts/dealer-stock-sync/registry";
 import { runLeasedJob, type DealerStockSyncGuard } from "@/scripts/dealer-stock-sync/execute-job";
@@ -54,10 +54,10 @@ function photoTasks(snapshot: FingerprintSnapshot): PhotoTask[] {
     if (action.kind !== "create") continue;
     if (!action.sourceIdentityKey || identities.has(action.sourceIdentityKey) ||
         !Array.isArray(action.sourceImageUrls) || !action.sourceImageUrls.length ||
-        action.sourceImageUrls.length > 20) throw new Error(SAFE_FAILURE);
+        action.sourceImageUrls.length > dealerPhotoLimit(snapshot.dealer.tier)) throw new Error(SAFE_FAILURE);
     identities.add(action.sourceIdentityKey);
     for (const url of action.sourceImageUrls) assertDesktopSourceUrl(url, rules);
-    action.sourceImageUrls.slice(0, PREVIEW_PACK_PHOTO_LIMIT).forEach((sourceUrl, photoIndex) => {
+    action.sourceImageUrls.slice(0, DEALER_PRO_PHOTO_LIMIT).forEach((sourceUrl, photoIndex) => {
       tasks.push({ identityKey: action.sourceIdentityKey, sourceUrl, photoIndex });
     });
   }
@@ -198,13 +198,13 @@ export async function runDesktopApplyStep(
     const stagedUpload: typeof uploadPreviewPackImages = async (request) => {
       const action = snapshot.actions.find(action => action.kind === "create" && action.sourceIdentityKey === request.identityKey);
       if (!action || action.kind !== "create" || request.dealerKey !== snapshot.binding.registryKey ||
-          used.has(request.identityKey) || request.sources.length !== action.sourceImageUrls!.slice(0, 20).length ||
+          used.has(request.identityKey) || request.sources.length !== action.sourceImageUrls!.slice(0, DEALER_PRO_PHOTO_LIMIT).length ||
           request.sources.some((source, index) => source.localPath !== null || source.order !== index ||
             source.url !== action.sourceImageUrls![index])) throw new Error(SAFE_FAILURE);
       used.add(request.identityKey);
       const images = progress.photos.filter(photo => photo.identityKey === request.identityKey).map(photo => photo.image);
       const skippedCount = progress.skippedPhotos.filter(photo => photo.identityKey === request.identityKey).length;
-      if (!images.length || images.length + skippedCount !== Math.min(action.sourceImageUrls!.length, PREVIEW_PACK_PHOTO_LIMIT)) throw new Error(SAFE_FAILURE);
+      if (!images.length || images.length + skippedCount !== Math.min(action.sourceImageUrls!.length, DEALER_PRO_PHOTO_LIMIT)) throw new Error(SAFE_FAILURE);
       return images.map((image, order) => ({ ...image, order }));
     };
     guard();

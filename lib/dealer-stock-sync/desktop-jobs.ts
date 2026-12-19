@@ -1,3 +1,4 @@
+import { gunzipSync } from "node:zlib";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { DesktopPrincipal } from "@/lib/dealer-stock-sync/desktop-service";
@@ -9,7 +10,7 @@ import type { PipelineResult } from "@/scripts/dealer-stock-sync/types";
 export const DESKTOP_JOB_LEASE_MS = 15 * 60 * 1000;
 /**
  * One scrape heartbeat per minute, plus a short burst of one-photo apply steps
- * (preview cap is eight) and the surrounding lease/submit/fail calls.
+ * and the surrounding lease/submit/fail calls.
  */
 export const DESKTOP_JOB_RATE_LIMIT = 60;
 export const DESKTOP_JOB_RATE_WINDOW_SECONDS = 60;
@@ -23,7 +24,7 @@ const leaseToken = z.string().regex(LEASE_TOKEN);
 const checkBody = z.object({ op: z.literal("check") }).strict();
 const leaseBody = z.object({ op: z.literal("lease"), jobIds: z.array(jobId).min(1).max(100).refine(ids => new Set(ids).size === ids.length).optional() }).strict();
 const heartbeatBody = z.object({ op: z.literal("heartbeat"), jobId, leaseToken }).strict();
-const submitBody = z.object({ op: z.literal("submit"), jobId, leaseToken, result: z.unknown() }).strict();
+const submitBody = z.object({ op: z.literal("submit"), jobId, leaseToken, gallerySync: z.literal(true).optional(), result: z.unknown() }).strict();
 const failBody = z.object({
   op: z.literal("fail"),
   jobId,
@@ -133,6 +134,7 @@ export interface DesktopJobDependencies {
   reports: { findById(id: string): Promise<DesktopReportRecord | null> };
   readiness: () => Promise<boolean>;
   failScrape: (input: DesktopFailScrapeInput) => Promise<"failed" | "lost">;
+  stageGallery?: typeof import("./gallery").stageGallery;
   applyStep: (input: DesktopApplyStepInput, guard: DesktopJobGuard) => Promise<DesktopApplyStepResult>;
 }
 
@@ -465,7 +467,14 @@ async function submit(
   if ("error" in binding) return binding;
   let parsed: PipelineResult;
   try {
-    parsed = parseDesktopScrapeSubmission(binding.registryKey, body.result);
+    let raw = body.result;
+    if (raw && typeof raw === "object" && "compressedGallery" in raw) {
+      if (typeof raw.compressedGallery !== "string") return failure(400, "invalid_request");
+      try {
+        raw = JSON.parse(gunzipSync(Buffer.from(raw.compressedGallery, "base64"), { maxOutputLength: 36 * 1024 * 1024 }).toString());
+      } catch { return failure(400, "invalid_request"); }
+    }
+    parsed = parseDesktopScrapeSubmission(binding.registryKey, raw);
   } catch (error) {
     return error instanceof DesktopSubmissionError ? failure(400, "invalid_request") : failure(503, "unavailable");
   }
@@ -475,6 +484,10 @@ async function submit(
   const rejected = receiptRejected(claimed);
   if (rejected) return rejected;
   try {
+    if (body.gallerySync && deps.stageGallery && await deps.stageGallery(owned.job,busy,parsed,guard)) {
+      const restored = await restoreOwner(deps,owned.job.id,busy,owned.owner,deps.now());
+      return receiptRejected(restored) ?? success({status:"continue"});
+    }
     await deps.runLeasedJob({ id: owned.job.id, owner: busy }, async (registryKey) => {
       if (registryKey !== binding.registryKey) throw new Error("Stock sync job failed.");
       return parsed;

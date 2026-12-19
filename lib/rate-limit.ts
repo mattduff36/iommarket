@@ -1,3 +1,4 @@
+import { isStagingDeployment } from "@/lib/deployment/environment";
 import { limitWithUpstash, resetUpstashLimitersForTests } from "@/lib/rate-limit-upstash";
 import type { RuntimeEnv } from "@/lib/runtime-env";
 import type { RateLimitResult } from "@/lib/rate-limit-result";
@@ -97,6 +98,10 @@ export async function checkRateLimit(
   const { windowMs, maxRequests, policy } = { ...DEFAULTS, ...config };
   const env = options.env ?? process.env;
   const now = options.now ?? Date.now();
+  // The policy is set by authorised server actions, never by a request header.
+  if (isStagingDeployment(env) || policy === "dealer-stock-sync") {
+    return { allowed: true, remaining: Number.MAX_SAFE_INTEGER, resetAt: now, unavailable: false };
+  }
   const exemption = await getRateLimitExemption(env);
   if (exemption) {
     return { allowed: true, remaining: Number.MAX_SAFE_INTEGER, resetAt: now, unavailable: false, exemption };

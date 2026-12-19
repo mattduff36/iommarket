@@ -65,6 +65,7 @@ export async function claimManagedImportsForAttachment(tx: Pick<Prisma.Transacti
     if (!image.cleanupReceiptId || !image.imageKitFileId || !image.imageKitFilePath || parsed?.kind !== "imports" ||
       managedMediaPublicId(image.imageKitFilePath) !== image.publicId) throw new Error("Import attachment has no complete ownership receipt.");
     assertManagedMediaMutation(image.imageKitFilePath);
+    if (images.length > 8) continue;
     await lockManagedImportIdentity(tx, image.imageKitFilePath);
     const claimed = await tx.listingImageCleanupJob.updateMany({
       where: { id: image.cleanupReceiptId, publicId: image.publicId, deliveryType: MANAGED_IMAGEKIT_DELIVERY_TYPE,
@@ -73,5 +74,23 @@ export async function claimManagedImportsForAttachment(tx: Pick<Prisma.Transacti
       data: { status: "COMPLETED", completedAt: new Date() },
     });
     if (claimed.count !== 1) throw new Error("This import was already attached or claimed for cleanup. Run a fresh import.");
+  }
+  if (images.length <= 8) return;
+  // All paths were validated above. Take the same transaction locks in stable order,
+  // then match each full receipt tuple, avoiding two database round trips per photo.
+  const managed = images.filter(image=>image.provider==="IMAGEKIT")
+    .sort((a,b)=>a.imageKitFilePath!.localeCompare(b.imageKitFilePath!));
+  for (let start=0; start<managed.length; start+=100) {
+    const chunk = managed.slice(start,start+100);
+    const paths = JSON.stringify(chunk.map(i=>i.imageKitFilePath));
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(path, 0))::text AS lock_result
+      FROM jsonb_array_elements_text(${paths}::jsonb) AS entry(path) ORDER BY path`;
+    const claimed = await tx.listingImageCleanupJob.updateMany({
+      where: { deliveryType:MANAGED_IMAGEKIT_DELIVERY_TYPE, reason:MANAGED_IMPORT_ABANDONED_REASON,
+        status:"PENDING",attempts:0,lastError:null,
+        OR:chunk.map(i=>({id:i.cleanupReceiptId,publicId:i.publicId,imageKitFileId:i.imageKitFileId,imageKitFilePath:i.imageKitFilePath})) },
+      data: {status:"COMPLETED",completedAt:new Date()},
+    });
+    if (claimed.count !== chunk.length) throw new Error("Import receipt conflict. Run a fresh import.");
   }
 }

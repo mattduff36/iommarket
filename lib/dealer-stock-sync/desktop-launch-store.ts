@@ -1,4 +1,4 @@
-import { Redis } from "@upstash/redis";
+import { expiringMap, withWorkerState } from "./worker-state";
 import { z } from "zod";
 import type { DesktopEnvironment } from "./desktop-config";
 
@@ -17,25 +17,20 @@ export interface DesktopLaunchStore {
 }
 
 export function createLaunchStore(env: Record<string, string | undefined>, environment: DesktopEnvironment): DesktopLaunchStore {
-  const url = env.UPSTASH_REDIS_REST_URL;
-  const token = env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url?.startsWith("https://") || !token) throw new Error("Launch service unavailable.");
-  const redis = new Redis({ url, token });
-  const key = (hash: string) => {
-    if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error("Invalid launch key.");
-    return `itrader:stock-worker:${environment}:launch:${hash}`;
-  };
+  if (env.VERCEL_ENV !== environment) throw new Error("Launch service unavailable.");
   return {
-    async put(hash, record) {
-      return await redis.set(key(hash), recordSchema.parse(record), { ex: LAUNCH_TTL_SECONDS, nx: true }) === "OK";
-    },
-    async take(hash) {
-      // GETDEL is atomic: concurrent redemption can issue at most one session.
-      const raw = await redis.getdel(key(hash));
-      if (!raw) return null;
-      const parsed = recordSchema.safeParse(typeof raw === "string" ? JSON.parse(raw) : raw);
-      return parsed.success && parsed.data.environment === environment ? parsed.data : null;
-    },
+    put: (hash,record)=>withWorkerState(environment,"launch",(data,now)=>{
+      const records=expiringMap<LaunchRecord>(data,"codes",now);
+      if (!/^[a-f0-9]{64}$/.test(hash) || record.environment!==environment || records.has(hash)) return false;
+      records.set(hash,recordSchema.parse({...record,expiresAt:Math.min(record.expiresAt,now+LAUNCH_TTL_SECONDS*1000)}));
+      return true;
+    }),
+    take: hash=>withWorkerState(environment,"launch",(data,now)=>{
+      const records=expiringMap<LaunchRecord>(data,"codes",now);
+      const record=records.get(hash);
+      records.delete(hash);
+      return record?.environment===environment ? recordSchema.parse(record) : null;
+    }),
   };
 }
 

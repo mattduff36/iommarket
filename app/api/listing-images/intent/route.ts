@@ -1,3 +1,4 @@
+import { listingUploadWindow } from "@/lib/listings/photo-limits";
 import { readUploadJson } from "@/lib/media/upload-request";
 import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
@@ -50,7 +51,7 @@ export async function POST(request: NextRequest) {
   const rateBody = rateLimitPublicError(
     await checkRateLimit(makeRateLimitKey("listing-image-intent", user.id), {
       windowMs: 60_000,
-      maxRequests: 20,
+      maxRequests: listingUploadWindow(user, 20),
       policy: "listing-image-intent",
     }),
     "Too many upload attempts. Try again shortly.",

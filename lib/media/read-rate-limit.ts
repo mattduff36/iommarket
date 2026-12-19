@@ -1,3 +1,4 @@
+import { isStagingDeployment } from "@/lib/deployment/environment";
 import { checkRateLimit, makeRateLimitKey } from "@/lib/rate-limit";
 import type { RateLimitResult } from "@/lib/rate-limit-result";
 import type { MediaDenialSource } from "./request-diagnostics";
@@ -66,7 +67,7 @@ export function createMediaReadLimiter(
 const limitMediaRead = createMediaReadLimiter();
 
 export async function checkMediaReadRateLimit(identifier: string): Promise<MediaRateLimitResult> {
-  if (await isRateLimitExempt()) {
+  if (isStagingDeployment() || await isRateLimitExempt()) {
     return { allowed: true, remaining: Number.MAX_SAFE_INTEGER, resetAt: Date.now(), unavailable: false };
   }
   return limitMediaRead(identifier);

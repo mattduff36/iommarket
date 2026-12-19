@@ -9,7 +9,7 @@ import { useStockSnapshot, StockSnapshotRefreshProvider } from "./use-stock-snap
 import { canRefreshStockPage } from "./refresh-guard";
 import { StockResultHistory, StockResultVisibility, StockResultActions } from "./result-history";
 import { stockStatusColour, STOCK_STATUS_BADGE } from "@/lib/dealer-stock-sync/status-colour";
-import type { ResultHistoryState } from "@/lib/dealer-stock-sync/result-history";
+import { photoResults, type ResultHistoryState } from "@/lib/dealer-stock-sync/result-history";
 import Link from "@/components/navigation/link";
 import { AdminPageHeader } from "@/components/admin/admin-page-header";
 import { ReportableError } from "@/components/monitoring/reportable-error";
@@ -123,6 +123,9 @@ function dealerGroups(outstanding: ReportRow[], recentReports: ReportRow[], jobs
 }
 
 function ReportCard({ report, progress, open, onToggle, detail }: { report: ReportRow; progress?: string; open: boolean; onToggle: () => void; detail?: ReactNode }) {
+  const galleries = photoResults(report.plan);
+  const updated = galleries.filter(g=>g.added || g.removed || g.replaced || g.reordered).length;
+  const held = galleries.filter(g=>g.protected).length;
   const allActions = [...actionsOf(report.plan), ...actionsOf(report.plan, "pendingReviewActions")];
   const actions = allActions.filter(action => !isSoldStockReviewAction(action));
   const visibleCount = Math.max(0, report.inventoryCount - allActions.filter(isSoldStockReviewAction).length);
@@ -132,7 +135,7 @@ function ReportCard({ report, progress, open, onToggle, detail }: { report: Repo
   const handoffs = actions.filter(action => action.stockDraft).length;
   const removals = removalLabel(report.status, actions);
   const processingOutcome = report.status === "APPROVED" ? stockApplyOutcome(report.applyRecovery) : null;
-  const outcome = processingOutcome ?? (progress && !needsReview(actions) ? "Approval in progress" : reportOutcome(report.status, actions));
+  const outcome = held && !needsReview(actions) ? "Check photos" : updated && !needsReview(actions) ? "Photos updated" : processingOutcome ?? (progress && !needsReview(actions) ? "Approval in progress" : reportOutcome(report.status, actions));
   const badgeStatus = outcome === "No change" ? "no_change" : processingOutcome
     ? report.applyRecovery?.activeJob?.status ?? report.applyRecovery?.attempt?.status ?? report.status : report.status;
   const when = new Date(report.createdAt).toLocaleString("en-GB", { timeZone: "Europe/London" });
@@ -144,6 +147,7 @@ function ReportCard({ report, progress, open, onToggle, detail }: { report: Repo
       <p className="text-text-secondary">
         {actionable} actionable · {blocked} blocked{handoffs ? ` · ${handoffs} tracked drafts` : ""}{removals ? ` · ${removals}` : ""}
       </p>
+      {galleries.length > 0 && <p>{updated} galleries updated · {held} protected · {galleries.length-updated-held} unchanged</p>}
       {progress && <p className="text-text-primary">{progress}</p>}
       <time className="block text-xs text-text-tertiary" dateTime={new Date(report.createdAt).toISOString()}>{when}</time>
       {outcome === "No change" ? <p className="text-text-secondary">Nothing to approve. Listings were not changed.</p> : null}
@@ -234,6 +238,15 @@ export function StockReviewsClient({ initial, query, pairing, offlineStatus, ora
   const detail = selectedResult ? <section id="stock-review-detail" tabIndex={-1} aria-label={`${selectedResult.binding.dealer.name} stock review`} className="flex h-[min(80dvh,calc(100cqh-4rem))] min-h-0 flex-col gap-4 scroll-mt-6">
     <div className="flex shrink-0 items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-widest text-neon-blue-400">Stock review</p><h2 className="text-xl font-semibold text-text-primary">{selectedResult.binding.dealer.name}</h2></div><button type="button" onClick={() => { toggle(selectedId!); document.getElementById(`review-toggle-${selectedId}`)?.focus(); }} className="min-h-11 rounded-md border border-border px-3 text-sm">Close review</button></div>
     {selectedJob && <div className="space-y-2 rounded-lg border border-border p-4 text-sm"><p className="font-semibold">{jobOutcome(selectedJob)}</p>{selectedJob.error && <ReportableError as="p" className="text-text-error">{selectedJob.error}</ReportableError>}{!selectedReport && <p>No saved review is available for this task yet. Check processing status above, or run a fresh check after a failure.</p>}</div>}
+    {photoResults(selectedReport?.plan).length > 0 && <details className="my-3 rounded border border-white/10 p-3 text-sm">
+      <summary className="cursor-pointer">Photo synchronisation ({photoResults(selectedReport?.plan).length} listings)</summary>
+      <ul>{photoResults(selectedReport?.plan).map((g,i)=><li key={i} className="mt-2">
+        <strong>{g.title}</strong> · {g.before} → {g.after} photos
+        {g.protected ? <span className="text-amber-400"> · Protected — {g.protected}</span> :
+          <span> · {g.added} added · {g.removed} removed · {g.replaced} replaced{g.mainChanged && " · Main photo changed"}{g.reordered && " · Reordered"}</span>}
+        {g.excluded > 0 && <span> · {g.excluded} above plan limit</span>}
+      </li>)}</ul>
+    </details>}
     {selectedReport?.status === "FAILED" && <PartialStockReview plan={selectedReport.plan} />}
     {selectedReport && <StockSyncReviewPanel embedded capturedAt={selectedReport.createdAt} key={selectedReport.id} reportId={selectedReport.id} dealerId={selectedReport.dealerId} status={selectedReport.status} fingerprint={selectedReport.fingerprint} failureReason={selectedReport.failureReason} applyRecovery={selectedReport.applyRecovery} actions={selectedActions}
       selectionKeys={readSelectionKeys(selectedReport.plan, selectedReport.fingerprint, selectedActions.length)}

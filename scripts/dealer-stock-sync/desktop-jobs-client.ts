@@ -86,7 +86,7 @@ export function createDesktopJobsClient(environment: DesktopEnvironment, accessT
     try { encoded = JSON.stringify(body); }
     catch { throw new DesktopJobError("invalid-request"); }
     if (Buffer.byteLength(encoded, "utf8") > MAX_REQUEST_BYTES) throw new DesktopJobError("invalid-request");
-    const limit = body.op === "step" ? DESKTOP_STEP_TIMEOUT_MS : DESKTOP_REQUEST_TIMEOUT_MS;
+    const limit = body.op === "step" || body.gallerySync ? DESKTOP_STEP_TIMEOUT_MS : DESKTOP_REQUEST_TIMEOUT_MS;
     const timeout = Math.max(1, Math.min(limit, options.timeoutMs ?? limit));
     const controller = new AbortController();
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
@@ -183,8 +183,22 @@ export function createDesktopJobsClient(environment: DesktopEnvironment, accessT
     heartbeat: (job: DesktopLease) => scheduled(async () => {
       status(await post({ op: "heartbeat", ...receipt(job) }), ["extended"]);
     }),
-    submit: (job: DesktopLease, result: unknown) => scheduled(async () =>
-      status(await post({ op: "submit", ...receipt(job), result }), ["succeeded", "failed"]) as DesktopTerminal),
+    submit: async (job: DesktopLease, result: unknown): Promise<DesktopTerminal> => {
+      const gallerySync = !!result && typeof result === "object" && "sourceResults" in result;
+      if (gallerySync) {
+        const raw = JSON.stringify(result);
+        if (Buffer.byteLength(raw) > MAX_REQUEST_BYTES - 512) {
+          const { gzipSync } = await import("node:zlib");
+          result = {compressedGallery:gzipSync(raw).toString("base64")};
+        }
+      }
+      for (let page = 0; page <= 2000; page++) {
+        const response = await scheduled(() => post({ op:"submit", ...receipt(job), result, ...(gallerySync && {gallerySync:true}) }));
+        const state = status(response, gallerySync ? ["continue","succeeded","failed"] : ["succeeded","failed"]);
+        if (state !== "continue") return state as DesktopTerminal;
+      }
+      throw new DesktopJobError("invalid-response");
+    },
     fail: (job: DesktopLease, reason: DesktopFailureReason) => scheduled(async () =>
       status(await post({ op: "fail", ...receipt(job), reason }), ["failed"]) as "failed"),
     step: (job: DesktopLease) => scheduled(async () =>

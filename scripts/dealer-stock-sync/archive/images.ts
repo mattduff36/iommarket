@@ -1,7 +1,7 @@
 import { createHash } from "crypto";
 import { mkdir, writeFile } from "fs/promises";
 import { join } from "path";
-import { FEATURED_LISTING_PHOTO_LIMIT } from "../../../lib/listings/photo-limits";
+import { DEALER_PRO_PHOTO_LIMIT } from "../../../lib/listings/photo-limits";
 import { isIgnoredImageUrl } from "../html-media";
 import { uniqueImageUrls } from "../map-listing";
 import type { ImageArchiveRecord } from "../types";
@@ -26,7 +26,7 @@ export async function archiveImages(input: {
 
   await mkdir(input.imageDir, { recursive: true });
   const records: ImageArchiveRecord[] = [];
-  const urls = uniqueImageUrls(input.imageUrls, FEATURED_LISTING_PHOTO_LIMIT);
+  const urls = uniqueImageUrls(input.imageUrls, DEALER_PRO_PHOTO_LIMIT);
   const seenChecksums = new Set<string>();
 
   for (const [index, url] of urls.entries()) {

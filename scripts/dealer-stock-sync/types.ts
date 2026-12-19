@@ -102,6 +102,7 @@ export interface CanonicalVehicle {
   description: string;
   locationName: string | null;
   detailUrl: string | null;
+  galleryComplete?: boolean;
   imageUrls: string[];
   availability: VehicleAvailability;
   sourceCreatedAt: string | null;

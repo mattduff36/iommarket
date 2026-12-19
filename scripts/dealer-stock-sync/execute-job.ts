@@ -18,6 +18,9 @@ import { persistCompleteScrape, persistFailedScrape } from "../../lib/dealer-sto
 import { getDealerStockRegistryOption } from "../../lib/dealer-stock-sync/registry-catalog";
 import { db } from "../../lib/db";
 import { getDealer } from "./registry";
+import { galleryRuns } from "../../lib/dealer-stock-sync/gallery";
+import { attachGalleries } from "../../lib/dealer-stock-sync/gallery-attach";
+import { dealerPhotoLimit } from "../../lib/listings/photo-limits";
 import { removeMissingStock } from "./auto-remove";
 import { takeDownManagedListing } from "./take-down";
 import { liveReviewEvidence } from "./live-review-evidence";
@@ -78,7 +81,7 @@ async function scrapeJob(
   guard: DealerStockSyncGuard = assertWorkerEnabled,
 ) {
   guard();
-  const fenced = <T>(work: (tx: Prisma.TransactionClient) => Promise<T>) => withLease(job, work, guard);
+  const fenced = <T>(work: (tx: Prisma.TransactionClient) => Promise<T>) => withLease(job, work, guard, 180_000);
   const binding = await db.dealerStockSourceBinding.findUnique({
     where: { id: job.bindingId },
     select: {
@@ -186,7 +189,12 @@ async function scrapeJob(
       identities: current.identities,
       listings: current.listings,
     });
-    if (await removeMissingStock(tx, current, plan, job)) {
+    for (const action of plan.actions) {
+      if (action.kind === "create") action.sourceImageUrls = action.sourceImageUrls?.slice(0, dealerPhotoLimit(current.dealer.tier));
+    }
+    const hash = galleryRuns.get(result);
+    const gallery = hash ? await attachGalleries(tx,job.id,hash,current,plan.actions) : null;
+    if (await removeMissingStock(tx, current, plan, job) || gallery?.changed) {
       const refreshed = await loadStockSyncSnapshot(job.dealerId, [], tx);
       if (!refreshed) throw new Error("Dealer changed during automatic removal");
       current = refreshed;
@@ -240,6 +248,7 @@ async function scrapeJob(
       jobId: job.id,
       patches: plan.patches,
       inventoryCount: plan.inventoryCount,
+      galleries: gallery?.summaries,
       snapshot: { ...current, identities, actions },
     });
   });

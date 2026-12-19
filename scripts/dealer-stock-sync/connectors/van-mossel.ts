@@ -11,12 +11,16 @@ const ADVERTISERS: Record<string, string> = {
 };
 
 function imageUrls(raw: Record<string, unknown>): string[] {
-  return [...new Set((Array.isArray(raw.images) ? raw.images : []).flatMap((item) => {
+  const images = new Set<string>();
+  for (const item of Array.isArray(raw.images) ? raw.images : []) {
     const image = asRecord(item);
     const srcset = asString(image?.srcset)?.split(",").at(-1)?.trim().split(/\s+/)[0];
     const url = srcset || asString(image?.src);
-    return url && new URL(url).hostname === "vanmossel.images.ilsa.cloud" ? [url] : [];
-  }))];
+    // An unrecognised entry could otherwise look like a removed photo.
+    if (!url || !/^https:\/\/(?:vanmossel|fallback)\.images\.ilsa\.cloud\//i.test(url)) return [];
+    images.add(url);
+  }
+  return [...images];
 }
 
 export function normalizeVanMossel(raw: unknown, context: ConnectorContext): CanonicalVehicle | null {
@@ -108,7 +112,7 @@ export const vanMosselConnector: StockConnector = {
           const raw = nuxtRecords(html).find((row) => row.id === vehicle.sourceVehicleId && "structuredData" in row);
           const detail = normalizeVanMossel(raw, context);
           if (!detail) throw new Error("Vehicle detail identity is missing");
-          return { ...vehicle, ...detail, detailUrl: vehicle.detailUrl, year: detail.year ?? vehicle.year,
+          return { ...vehicle, ...detail, galleryComplete: detail.imageUrls.length > 0, detailUrl: vehicle.detailUrl, year: detail.year ?? vehicle.year,
             transmission: detail.transmission ?? vehicle.transmission };
         } catch { detailMissing++; return vehicle; }
       })));

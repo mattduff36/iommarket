@@ -1,14 +1,24 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { oracleProfiles, profileForBearer } from "@/lib/dealer-stock-sync/oracle-pairing-config";
 import { oracleMessageSchema, oraclePairingStore } from "@/lib/dealer-stock-sync/oracle-pairing";
 
-const redis = vi.hoisted(() => ({ exists: vi.fn(), get: vi.fn(), eval: vi.fn() }));
-vi.mock("@upstash/redis", () => ({ Redis: class {
-  exists = redis.exists;
-  get = redis.get;
-  eval = redis.eval;
-} }));
+import {createLiveDesktopStore} from "@/lib/dealer-stock-sync/desktop-store";
+import {createLaunchStore} from "@/lib/dealer-stock-sync/desktop-launch-store";
+import {createLiveWorkerControlStore} from "@/lib/dealer-stock-sync/worker-control-store";
+
+const snapshots=vi.hoisted(()=>new Map<string,string>());
+vi.mock("@/lib/dealer-stock-sync/worker-state",async importOriginal=>{
+  const state=await importOriginal<typeof import("@/lib/dealer-stock-sync/worker-state")>();
+  return {...state,withWorkerState:async (env:string,ns:string,op:(data:Map<string,unknown>,now:number)=>unknown)=>{
+    const key=env+":"+ns;
+    const data=state.decodeState(snapshots.get(key)??state.encodeState(new Map()));
+    const result=await op(data,Date.now());
+    snapshots.set(key,state.encodeState(data));
+    return result;
+  }};
+});
+vi.mock("@upstash/redis",()=>({Redis:class{constructor(){throw new Error("Shared Redis must not be contacted");}}}));
 
 const profile = { adminId: "cadmin0000000000000000001", token: randomBytes(32).toString("base64url") };
 const second = { adminId: "cadmin0000000000000000002", token: randomBytes(32).toString("base64url") };
@@ -30,7 +40,7 @@ const production = {
   DEALER_STOCK_SYNC_PRODUCTION_ENABLED: "1", ORACLE_STOCK_PRODUCTION_ENABLED: "1",
 };
 
-afterEach(() => vi.resetAllMocks());
+afterEach(() => { snapshots.clear(); vi.resetAllMocks(); });
 
 describe("Oracle account pairing", () => {
   it("binds independent bearer credentials to the configured allowlisted admin", () => {
@@ -56,40 +66,66 @@ describe("Oracle account pairing", () => {
       { NEXT_PUBLIC_APP_URL: "https://www.itrader.im" }, { NEXT_PUBLIC_SUPABASE_URL: env.NEXT_PUBLIC_SUPABASE_URL },
     ]) expect(oracleProfiles({ ...production, ...override })).toEqual([]);
   });
-  it("keeps production requests and PKCE pointers separate from Preview", async () => {
-    const store = oraclePairingStore(profile, production);
-    redis.eval.mockResolvedValueOnce("");
-    await store.agent({ op: "poll" });
-    expect(redis.eval.mock.calls[0][1][1]).toContain(":production:");
-    redis.get.mockResolvedValueOnce("itrader:stock-desktop:preview:pending:fixture");
-    expect(await store.agent({ op: "ready", requestId: randomUUID(), code: "ABCDEFGH" })).toEqual({ ok: false });
-    expect(redis.get.mock.calls[0][0]).toContain(":production:user:");
+  it("isolates environments, profile requests and live PKCE pointers across server instances", async()=>{
+    const a=oraclePairingStore(profile,production);
+    await a.agent({op:"poll"});
+    expect(await oraclePairingStore(profile,env).available()).toBe(false);
+    expect(await oraclePairingStore(second,production).available()).toBe(false);
+    expect(await oraclePairingStore(profile,production).available()).toBe(true);
+    expect([...snapshots.values()].join("")).not.toContain(profile.token);
+    const code="ABCDEFGH";
+    const codeHash=createHash("sha256").update(code).digest("hex");
+    const store=createLiveDesktopStore(production,"production");
+    await store.savePending("pkce",{status:"pending",clientVersion:"1.1.15-linux.1",deviceName:"Oracle Stock Update VM",
+      environment:"production",userCodeHash:codeHash,adminId:null,deviceId:"dev_"+"a".repeat(22),challenge:"challenge",
+      expiresAt:new Date(Date.now()+60000).toISOString()},60);
+    expect(await store.approve(codeHash,profile.adminId,"production")).toBe("missing");
+    const invitation=a.invitation();
+    await new Promise(resolve=>setTimeout(resolve,10));
+    const poll=await a.agent({op:"poll"});
+    const requestId=("requestId" in poll && poll.requestId) || "";
+    expect(requestId).toBeTruthy();
+    expect(await a.agent({op:"ready",requestId,code:"BCDEFGHJ"})).toEqual({ok:false});
+    expect(await oraclePairingStore(second,production).agent({op:"ready",requestId,code})).toEqual({ok:false});
+    expect(await a.agent({op:"ready",requestId,code})).toEqual({ok:true});
+    expect(await invitation).toEqual({code});
+    expect(await store.approve(codeHash,second.adminId,"production")).toBe("missing");
+    expect(await store.approve(codeHash,profile.adminId,"production")).toBe("ok");
+    expect(await store.claim("pkce","challenge","hash",60,new Date(Date.now()+60000).toISOString(),new Date().toISOString())).toBe("issued");
+    const fresh=createLiveDesktopStore(production,"production");
+    expect(await fresh.readSession("hash")).toMatchObject({scopedVm:true,adminId:profile.adminId});
+    expect(await createLiveDesktopStore(env,"preview").readSession("hash")).toBeNull();
+    expect(await fresh.revokeSession("hash")).toBe("ok");
+    expect(await store.readSession("hash")).toBeNull();
   });
-  it("rejects attempts to supply another administrator or an arbitrary pairing URL", () => {
-    expect(oracleMessageSchema.safeParse({ op: "poll", adminId: second.adminId }).success).toBe(false);
-    expect(oracleMessageSchema.safeParse({ op: "ready", requestId: randomUUID(), code: "https://example.test" }).success).toBe(false);
+  it("does not allow another administrator or an arbitrary pairing URL",()=>{
+    expect(oracleMessageSchema.safeParse({op:"poll",adminId:second.adminId}).success).toBe(false);
+    expect(oracleMessageSchema.safeParse({op:"ready",requestId:randomUUID(),code:"https://example.test"}).success).toBe(false);
   });
-  it("returns a pending request only on a poll from the matching profile", async () => {
-    const requestId = randomUUID();
-    redis.eval.mockResolvedValueOnce(requestId).mockResolvedValueOnce("");
-    const a = oraclePairingStore(profile, env);
-    const b = oraclePairingStore(second, env);
-    expect(await a.agent({ op: "poll" })).toEqual({ ok: true, requestId });
-    expect(await b.agent({ op: "poll" })).toEqual({ ok: true, requestId: null });
-    expect(redis.eval.mock.calls[0][1][1]).not.toBe(redis.eval.mock.calls[1][1][1]);
-    expect(redis.eval.mock.calls[0][1][1]).not.toContain(profile.token);
-  });
-  it("returns only an invitation with a live PKCE code pointer and replaces consumed codes", async () => {
-    const store = oraclePairingStore(profile, env);
-    redis.eval.mockResolvedValueOnce(randomUUID() + ":ABCDEFGH").mockResolvedValueOnce(randomUUID() + ":BCDEFGHJ");
-    redis.exists.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
-    expect(await store.invitation()).toEqual({ code: "BCDEFGHJ" });
-    expect(redis.eval.mock.calls[1][2][1]).toMatch(/:ABCDEFGH$/);
-  });
-  it("rejects malformed or missing desktop invitation pointers before publication", async () => {
-    const store = oraclePairingStore(profile, env);
-    redis.get.mockResolvedValueOnce("itrader:stock-desktop:production:pending:fixture");
-    expect(await store.agent({ op: "ready", requestId: randomUUID(), code: "ABCDEFGH" })).toEqual({ ok: false });
-    expect(redis.eval).not.toHaveBeenCalled();
+  it("keeps commands and one-use launch tickets without creating shared limiter buckets",async()=>{
+    const store=createLiveDesktopStore(env,"preview");
+    for(const key of ["worker-heartbeat:admin","desktop-jobs:preview:admin","worker-command:admin"]) {
+      expect(await store.consumeRate(key,1,60)).toBe(true);
+      expect(await store.consumeRate(key,1,60)).toBe(true);
+    }
+    expect(snapshots.size).toBe(0);
+    expect(await store.consumeRate("begin:ip",1,60)).toBe(true);
+    expect(await store.consumeRate("begin:ip",1,60)).toBe(false);
+    const tickets=createLaunchStore(env,"preview");
+    const hash="a".repeat(64);
+    const ticket={adminId:profile.adminId,environment:"preview" as const,launchId:randomUUID(),mode:"open" as const,jobIds:[],expiresAt:Date.now()+50000};
+    expect(await tickets.put(hash,ticket)).toBe(true);
+    expect(await createLaunchStore(env,"preview").take(hash)).toEqual(ticket);
+    expect(await tickets.take(hash)).toBeNull();
+    const ctl=createLiveWorkerControlStore(env,"preview");
+    const now=Date.now(), instanceId=randomUUID(), deviceId="dev_"+"a".repeat(22);
+    const device={adminId:profile.adminId,deviceId};
+    const presence={instanceId,state:"connected" as const,activity:[],acknowledgedCommandId:null,lastSeenAt:new Date(now).toISOString(),lastSeenMs:now};
+    await ctl.recordHeartbeat({...device,presence,acknowledgedCommandId:null});
+    const command={id:randomUUID(),action:"start" as const,instanceId,jobIds:["cjob123456"]};
+    expect(await ctl.putCommand({...device,instanceId,command,nowMs:now})).toBe("ok");
+    const other=createLiveWorkerControlStore(env,"preview");
+    expect(await other.recordHeartbeat({...device,presence,acknowledgedCommandId:null})).toEqual(command);
+    expect(await other.recordHeartbeat({...device,presence,acknowledgedCommandId:command.id})).toBeNull();
   });
 });

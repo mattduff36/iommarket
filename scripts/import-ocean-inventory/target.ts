@@ -1,7 +1,7 @@
 export const IMPORT_DEALER_EMAIL = "oceanmotorvillage@itrader.im.preview";
 export const IMPORT_DEALER_NAME = "Ocean Motor Village";
 export const IMPORT_REGION_SLUG = "iom-east";
-export const EXPECTED_PRO_CAP = 100;
+export const EXPECTED_PRO_CAP = 200;
 
 export {
   PREVIEW_PROJECT_REF,

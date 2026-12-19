@@ -32,6 +32,15 @@ describe("managed ImageKit finalize route", () => {
     m.stockUpload.mockResolvedValue(false);
   });
   afterEach(() => vi.unstubAllEnvs());
+  it("allows one complete Dealer Pro gallery per minute",async()=>{
+    m.auth.mockResolvedValue({id:"user",role:"DEALER",dealerProfile:{tier:"PRO"}});
+    let count=0;
+    m.rate.mockImplementation(async (_key, config)=>({
+      allowed:++count<=config.maxRequests,remaining:0,resetAt:Date.now()+60_000,unavailable:false,
+    }));
+    for(let i=0;i<70;i++) expect((await POST(request())).status).toBe(200);
+    expect((await POST(request())).status).toBe(429);
+  });
   it("accepts a complete 20-photo batch before rate limiting further attempts", async () => {
     let count = 0;
     m.rate.mockImplementation(async (_key, config) => ({
