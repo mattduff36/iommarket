@@ -3,6 +3,8 @@ import { NextRequest } from "next/server";
 import { STAGING_ORIGIN } from "@/lib/deployment/staging-origin";
 import { STAGING_RATE_LIMIT_HEADER, verifyStagingRateLimitProof } from "@/lib/deployment/staging-rate-limit";
 import { presentHostedCheckoutUrl } from "@/lib/payments/staging-return-routing";
+import { limitWithUpstash } from "@/lib/rate-limit-upstash";
+vi.mock("@/lib/rate-limit-upstash", () => ({ limitWithUpstash: vi.fn(), resetUpstashLimitersForTests: vi.fn() }));
 import { checkRateLimit } from "@/lib/rate-limit";
 
 const { createClientMock, getUserMock, getSessionMock, findUniqueMock, requestHeaders } = vi.hoisted(() => ({
@@ -128,7 +130,7 @@ describe("staging access proxy", () => {
     requestHeaders.mockResolvedValue(new Headers({ cookie, [STAGING_RATE_LIMIT_HEADER]: proof! }));
     expect(await checkRateLimit("test", { maxRequests: 1 }, { env })).toMatchObject({ allowed: true, unavailable: false });
     requestHeaders.mockResolvedValue(new Headers({ cookie, [STAGING_RATE_LIMIT_HEADER]: "untrusted" }));
-    expect(await checkRateLimit("test", { maxRequests: 1 }, { env })).toMatchObject({ allowed: false, unavailable: true });
+    expect(await checkRateLimit("test", { maxRequests: 1 }, { env })).toMatchObject({ allowed: true, unavailable: false });
     expect(findUniqueMock).toHaveBeenCalledWith(expect.objectContaining({
       where: { authUserId: `auth-${email}` },
       select: { role: true, email: true, disabledAt: true, deletedAt: true },
@@ -153,6 +155,18 @@ describe("staging access proxy", () => {
     });
     const mismatch = await proxy(new NextRequest("https://itrader.dev/account"));
     expect(mismatch.status).toBe(307);
+  });
+
+  it("skips shared Redis for all staging and worker checks while keeping public production limits", async () => {
+    const env = { ...process.env, UPSTASH_REDIS_REST_URL: "https://example.invalid", UPSTASH_REDIS_REST_TOKEN: "test" };
+    const production = { ...env, VERCEL_ENV: "production", ITRADER_DEPLOYMENT_ROLE: "production", NEXT_PUBLIC_APP_URL: "https://itrader.im" };
+    const limit = vi.mocked(limitWithUpstash).mockClear();
+    requestHeaders.mockResolvedValue(new Headers({ host: "itrader.dev", [STAGING_RATE_LIMIT_HEADER]: "forged" }));
+    expect((await checkRateLimit("anonymous", {}, { env })).allowed).toBe(true);
+    expect((await checkRateLimit("admin", { policy: "dealer-stock-sync" }, { env: production })).allowed).toBe(true);
+    expect(limit).not.toHaveBeenCalled();
+    await checkRateLimit("anonymous", {}, { env: production });
+    expect(limit).toHaveBeenCalledTimes(1);
   });
 
   it("fails closed on signed-machine routes when staging database configuration is invalid", async () => {
