@@ -418,7 +418,7 @@ function draftSchema(catalog: DraftCatalog) {
           variant: z.string().max(60).optional(),
         })
         .strict(),
-      photos: z.array(photoSchema).max(20),
+      photos: z.array(photoSchema).max(70),
       currentStep: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
     })
     .strict()

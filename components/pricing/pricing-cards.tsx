@@ -1,3 +1,4 @@
+import { DEALER_PRO_PHOTO_LIMIT } from "@/lib/listings/photo-limits";
 import Link from "@/components/navigation/link";
 import { buttonVariants } from "@/components/ui/button-variants";
 import {
@@ -42,6 +43,7 @@ export const DEALER_STARTER_FEATURES = [
 export const DEALER_PRO_FEATURES = [
   getDealerListingCapFeature("PRO"),
   "All Starter features",
+  `Up to ${DEALER_PRO_PHOTO_LIMIT} photos per listing`,
   "Dealer dashboard",
   "Ideal for larger inventories",
   "Cancel anytime",

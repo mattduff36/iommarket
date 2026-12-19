@@ -105,6 +105,7 @@ export default async function SellDealerPage({ searchParams }: Props) {
         regions={regions}
         vehicleMakes={vehicleMakes}
         mode="dealer"
+        dealerTier={dealerProfile.tier}
         initialDraft={initialDraft}
         enforceListingNs={getPolicyFlags().enforceListingNs}
         listingFeePence={pricing.privateListingPence}

@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { DEALER_PRO_PHOTO_LIMIT } from "@/lib/listings/photo-limits";
 import type { Metadata } from "next";
 import { graceFor } from "@/lib/dealers/billing/grace";
 import { formatIsleOfManDateTime } from "@/lib/dealers/onboarding/campaign-window";
@@ -39,6 +40,7 @@ const TIER_DETAILS = {
     features: [
       getDealerListingCapFeature("PRO"),
       "All Starter features",
+      `Up to ${DEALER_PRO_PHOTO_LIMIT} photos per listing`,
       "Dealer dashboard",
       "Ideal for larger inventories",
       "Cancel anytime",

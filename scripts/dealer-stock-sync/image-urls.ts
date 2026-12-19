@@ -1,5 +1,5 @@
 import { isDealerPlaceholderImage } from "../../lib/images/dealer-placeholder";
-import { FEATURED_LISTING_PHOTO_LIMIT } from "../../lib/listings/photo-limits";
+import { DEALER_PRO_PHOTO_LIMIT } from "../../lib/listings/photo-limits";
 
 const AUTOFS_NDSTOCK = "://s3-eu-west-1.amazonaws.com/autofs/ndstock/";
 const IRELAND_NDSTOCK = "://s3-eu-west-1.amazonaws.com/nd-stock-ireland-production/ndstock/";
@@ -243,11 +243,11 @@ export function pickRecordImageUrl(record: Record<string, unknown> | null | unde
   return null;
 }
 
-export function mergeOwnerImageUrls(ownerGallery: string[], extras: string[] = [], max = FEATURED_LISTING_PHOTO_LIMIT) {
+export function mergeOwnerImageUrls(ownerGallery: string[], extras: string[] = [], max = DEALER_PRO_PHOTO_LIMIT) {
   return uniqueImageUrls([...ownerGallery, ...extras], max);
 }
 
-export function uniqueImageUrls(urls: string[], max = FEATURED_LISTING_PHOTO_LIMIT) {
+export function uniqueImageUrls(urls: string[], max = DEALER_PRO_PHOTO_LIMIT) {
   const best = new Map<string, { url: string; score: number }>();
   const order: string[] = [];
   for (const raw of urls) {

@@ -1,3 +1,4 @@
+import { listingUploadWindow } from "@/lib/listings/photo-limits";
 import { readUploadJson } from "@/lib/media/upload-request";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -42,8 +43,8 @@ export async function POST(request: NextRequest) {
     return reply(auth.body, auth.status);
   }
   const rateBody = rateLimitPublicError(await checkRateLimit(makeRateLimitKey("imagekit-finalize", user.id), {
-    // Match the intent allowance: a supported 20-photo selection must fit in one window.
-    windowMs: 60_000, maxRequests: 20, policy: "listing-image-imagekit",
+    // Match the intent allowance: a full supported selection must fit in one window.
+    windowMs: 60_000, maxRequests: listingUploadWindow(user, 20), policy: "listing-image-imagekit",
   }), "Too many upload verification attempts.");
   if (rateBody) return NextResponse.json(rateBody, { status: rateBody.code === "unavailable" ? 503 : 429,
     headers: { "Cache-Control": "no-store", "Retry-After": String(rateBody.retryAfterSeconds) } });

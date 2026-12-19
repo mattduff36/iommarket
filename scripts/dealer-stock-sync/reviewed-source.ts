@@ -1,3 +1,4 @@
+import { DEALER_PRO_PHOTO_LIMIT } from "../../lib/listings/photo-limits";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { InventoryVehicle, PlanAction, ReviewedActionEvidence } from "../../lib/dealer-stock-sync/types";
@@ -109,7 +110,7 @@ function safePhotoUrls(urls: string[], failed: string[] = []) {
       continue;
     }
   }
-  return safe.slice(0, 20);
+  return safe.slice(0, DEALER_PRO_PHOTO_LIMIT);
 }
 
 function readArchive(input: unknown): ArchiveRow[] {

@@ -51,7 +51,7 @@ export function handhDetail(html: string, vehicle: CanonicalVehicle) {
   const miles = labels.match(/([\d,]+)\s*Miles/i)?.[1];
   const description = text(main.split("<h2>DESCRIPTION</h2>")[1] ?? "").slice(0, 4_000);
   const images = [...main.matchAll(/href="(\/uploads\/[^\"]+)"/g)].map((match) => new URL(match[1]!, vehicle.detailUrl!).href);
-  return { ...vehicle, description, imageUrls: images.length ? [...new Set(images)] : vehicle.imageUrls,
+  return { ...vehicle, description, galleryComplete: images.length > 0, imageUrls: images.length ? [...new Set(images)] : vehicle.imageUrls,
     mileage: miles ? Number(miles.replaceAll(",", "")) : null,
     engineSize: Number(text(main.match(/class="cc">([\s\S]*?)<\/div>/)?.[1] ?? "").match(/[\d.]+/)?.[0]) || null };
 }

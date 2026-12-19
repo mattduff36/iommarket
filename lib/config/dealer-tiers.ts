@@ -4,7 +4,7 @@ import { getDealerTierFromProviderPlanId as getTierFromRipplePlan } from "@/lib/
 
 export const DEALER_TIER_CAPS: Record<DealerTier, number> = {
   STARTER: 30,
-  PRO: 100,
+  PRO: 200,
 };
 
 export const DEALER_TIER_LABELS: Record<DealerTier, string> = {

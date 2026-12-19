@@ -108,7 +108,7 @@ export const vanMosselConnector: StockConnector = {
           const raw = nuxtRecords(html).find((row) => row.id === vehicle.sourceVehicleId && "structuredData" in row);
           const detail = normalizeVanMossel(raw, context);
           if (!detail) throw new Error("Vehicle detail identity is missing");
-          return { ...vehicle, ...detail, detailUrl: vehicle.detailUrl, year: detail.year ?? vehicle.year,
+          return { ...vehicle, ...detail, galleryComplete: detail.imageUrls.length > 0, detailUrl: vehicle.detailUrl, year: detail.year ?? vehicle.year,
             transmission: detail.transmission ?? vehicle.transmission };
         } catch { detailMissing++; return vehicle; }
       })));

@@ -42,7 +42,7 @@ export const stockReviewCorrectionSchema = listingDetailsSchema
     sourceIdentityKey: z.string().trim().min(1).max(220),
     categorySlug: z.enum(VEHICLE_CATEGORIES),
     attributes: z.record(attributeKey, z.string().trim().min(1).max(500)),
-    photoUrls: z.array(z.string().trim().min(1).max(2000)).min(1).max(20),
+    photoUrls: z.array(z.string().trim().min(1).max(2000)).min(1).max(70),
     reason: z.string().trim().min(10).max(1000),
     confirmAvailable: z.literal(true),
   })

@@ -89,6 +89,7 @@ export async function persistCompleteScrape(
     jobId: string;
     patches: IdentityPatch[];
     snapshot: FingerprintSnapshot;
+    galleries?: import("./gallery").GallerySummary[];
     inventoryCount: number;
   },
 ) {
@@ -131,7 +132,7 @@ export async function persistCompleteScrape(
       scrapeRunId: input.scrapeRunId,
       status: "PENDING_REVIEW",
       fingerprint,
-      plan: { actions: actions satisfies PlanAction[] },
+      plan: { actions: actions satisfies PlanAction[], ...(input.galleries?.length && { galleries: input.galleries }) },
       inventoryCount: input.inventoryCount,
     },
   });

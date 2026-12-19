@@ -1,5 +1,5 @@
 import { isDealerPlaceholderImage } from "../../lib/images/dealer-placeholder";
-import { FEATURED_LISTING_PHOTO_LIMIT } from "../../lib/listings/photo-limits";
+import { DEALER_PRO_PHOTO_LIMIT } from "../../lib/listings/photo-limits";
 import { parseNextData } from "./connectors/html-extract";
 import {
   isIgnoredImageUrl,
@@ -128,7 +128,7 @@ function collectRecordImages(record: Record<string, unknown>, origin?: string | 
     found
       .map((value) => resolveMaybeUrl(value, origin) ?? normalizeImageUrl(value))
       .filter((url): url is string => Boolean(url)),
-    FEATURED_LISTING_PHOTO_LIMIT,
+    DEALER_PRO_PHOTO_LIMIT,
   );
 }
 
@@ -235,7 +235,7 @@ function extractNetDirectorUrls(html: string, origin?: string | null) {
     found
       .map((raw) => resolveMaybeUrl(raw, origin) ?? normalizeImageUrl(raw))
       .filter((url): url is string => Boolean(url)),
-    FEATURED_LISTING_PHOTO_LIMIT,
+    DEALER_PRO_PHOTO_LIMIT,
   );
 }
 
@@ -265,7 +265,7 @@ export function extractGalleryFromHtml(html: string, origin?: string | null) {
     .filter((url): url is string => Boolean(url))
     .filter((url) => !isIgnoredImageUrl(url) || isDealerPlaceholderImage(url))
     .filter((url, _index, urls) => !isDealerPlaceholderImage(url) || !urls.some(candidate => !isDealerPlaceholderImage(candidate)));
-  return uniqueImageUrls(resolved, FEATURED_LISTING_PHOTO_LIMIT);
+  return uniqueImageUrls(resolved, DEALER_PRO_PHOTO_LIMIT);
 }
 
 function decodeImageAttribute(value: string) {
@@ -289,7 +289,7 @@ function extractImageAttributes(
     const resolved = resolveMaybeUrl(raw, origin) ?? normalizeImageUrl(raw);
     if (resolved) found.push(resolved);
   }
-  return uniqueImageUrls(found, FEATURED_LISTING_PHOTO_LIMIT);
+  return uniqueImageUrls(found, DEALER_PRO_PHOTO_LIMIT);
 }
 
 export function extractBccGalleryFromHtml(html: string, origin: string | null) {
@@ -368,7 +368,7 @@ function extractSnccGalleryFromHtml(html: string) {
       // Invalid owner-gallery URLs remain unavailable for review.
     }
   }
-  return uniqueImageUrls(found, FEATURED_LISTING_PHOTO_LIMIT);
+  return uniqueImageUrls(found, DEALER_PRO_PHOTO_LIMIT);
 }
 
 export function extractSwiftGalleryFromHtml(html: string, origin?: string | null) {
@@ -400,7 +400,7 @@ export function extractSwiftGalleryFromHtml(html: string, origin?: string | null
     .filter((url) => !isIgnoredImageUrl(url) || isDealerPlaceholderImage(url))
     .filter((url, _index, urls) => !isDealerPlaceholderImage(url) || !urls.some(candidate => !isDealerPlaceholderImage(candidate)));
 
-  return uniqueImageUrls(resolved, FEATURED_LISTING_PHOTO_LIMIT);
+  return uniqueImageUrls(resolved, DEALER_PRO_PHOTO_LIMIT);
 }
 
 export function extractWebsiteDetailImages(
@@ -420,7 +420,7 @@ export function extractWebsiteDetailImages(
       // Use only observed owner-gallery URLs; never manufacture a larger variant.
       if (!photos.has(match[2]) || match[1].toLowerCase() === "full") photos.set(match[2], url);
     }
-    return uniqueImageUrls([...photos.values()], FEATURED_LISTING_PHOTO_LIMIT);
+    return uniqueImageUrls([...photos.values()], DEALER_PRO_PHOTO_LIMIT);
   }
   if (options.dealerKey === "skillannaylor-car-company") {
     return extractSnccGalleryFromHtml(html);

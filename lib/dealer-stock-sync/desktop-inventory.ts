@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { FEATURED_LISTING_PHOTO_LIMIT } from "@/lib/listings/photo-limits";
+import { DEALER_PRO_PHOTO_LIMIT } from "@/lib/listings/photo-limits";
 import { scrapeFailureReason, type SourceCompleteness } from "@/lib/dealer-stock-sync/completeness";
 import {
   assertDesktopSourceUrl,
@@ -94,7 +94,8 @@ const vehicleSchema = z.object({
   description: z.string().max(4_000),
   locationName: optionalLabel(120),
   detailUrl: z.string().max(2048).nullable(),
-  imageUrls: z.array(z.string().min(1).max(2048)).max(FEATURED_LISTING_PHOTO_LIMIT),
+  galleryComplete: z.boolean().optional(),
+  imageUrls: z.array(z.string().min(1).max(2048)).max(DEALER_PRO_PHOTO_LIMIT),
   availability: z.enum(AVAILABILITY),
   sourceCreatedAt: instant.nullable(),
   sourceUpdatedAt: instant.nullable(),
@@ -158,7 +159,7 @@ function assertBounded(input: unknown) {
   } catch {
     reject("Submission is not bounded JSON.");
   }
-  if (!encoded || Buffer.byteLength(encoded, "utf8") > MAX_JSON_BYTES) reject("Submission exceeds 2MiB.");
+  if (!encoded || Buffer.byteLength(encoded, "utf8") > 36 * 1024 * 1024) reject("Submission exceeds 36MiB.");
 }
 
 function assertWindow(startedAt: string, finishedAt: string) {

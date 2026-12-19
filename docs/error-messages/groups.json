@@ -76,12 +76,12 @@
   },
   "family_counts": {
     "public-sink": 1219,
-    "raw-message": 171,
+    "raw-message": 170,
     "fragment": 588,
-    "static-literal": 306,
+    "static-literal": 305,
     "thrown": 891,
-    "monitoring": 80,
-    "rate-limit": 13,
+    "monitoring": 81,
+    "rate-limit": 14,
     "field-errors": 101
   },
   "groups": [
@@ -436,13 +436,6 @@
       "classification": "internal-only"
     },
     {
-      "id": "internal-only:ast-no-public-sink:uploads-b-public-boundary:static-literal",
-      "count": 11,
-      "example": "app/api/listing-images/finalize/route.ts:46",
-      "rule_id": "ast-no-public-sink",
-      "classification": "internal-only"
-    },
-    {
       "id": "displayed:ast-value-reaches-return:deferred-c:public-sink",
       "count": 10,
       "example": "actions/dealer-onboarding.ts:50",
@@ -455,6 +448,13 @@
       "example": "actions/listings.ts:297",
       "rule_id": "exact-source-repeat",
       "classification": "duplicate"
+    },
+    {
+      "id": "internal-only:ast-no-public-sink:uploads-b-public-boundary:static-literal",
+      "count": 10,
+      "example": "app/api/listing-images/finalize/route.ts:46",
+      "rule_id": "ast-no-public-sink",
+      "classification": "internal-only"
     },
     {
       "id": "duplicate:exact-source-repeat:deferred-c-payment-internals:public-sink",
@@ -765,13 +765,6 @@
       "classification": "duplicate"
     },
     {
-      "id": "duplicate:exact-source-repeat:uploads-b-public-boundary:raw-message",
-      "count": 3,
-      "example": "app/api/listing-images/finalize/route.ts:69",
-      "rule_id": "exact-source-repeat",
-      "classification": "duplicate"
-    },
-    {
       "id": "internal-only:ast-diagnostic-text:deferred-c:monitoring",
       "count": 3,
       "example": "components/layout/site-header.tsx:117",
@@ -789,6 +782,13 @@
       "id": "internal-only:ast-no-public-sink:payments-b-public-boundary:raw-message",
       "count": 3,
       "example": "actions/payments.ts:426",
+      "rule_id": "ast-no-public-sink",
+      "classification": "internal-only"
+    },
+    {
+      "id": "internal-only:ast-no-public-sink:uploads-b-public-boundary:rate-limit",
+      "count": 3,
+      "example": "app/api/listing-images/finalize/route.ts:65",
       "rule_id": "ast-no-public-sink",
       "classification": "internal-only"
     },
@@ -863,6 +863,13 @@
       "classification": "duplicate"
     },
     {
+      "id": "duplicate:exact-source-repeat:uploads-b-public-boundary:raw-message",
+      "count": 2,
+      "example": "app/api/listing-images/finalize/route.ts:69",
+      "rule_id": "exact-source-repeat",
+      "classification": "duplicate"
+    },
+    {
       "id": "duplicate:exact-source-repeat:uploads-b-public-boundary:static-literal",
       "count": 2,
       "example": "app/api/listing-images/imagekit-upload/route.ts:29",
@@ -887,13 +894,6 @@
       "id": "internal-only:ast-no-public-sink:payments-b-public-boundary:thrown",
       "count": 2,
       "example": "actions/payments.ts:643",
-      "rule_id": "ast-no-public-sink",
-      "classification": "internal-only"
-    },
-    {
-      "id": "internal-only:ast-no-public-sink:uploads-b-public-boundary:rate-limit",
-      "count": 2,
-      "example": "app/api/listing-images/finalize/route.ts:65",
       "rule_id": "ast-no-public-sink",
       "classification": "internal-only"
     },
@@ -1048,6 +1048,13 @@
       "id": "duplicate:exact-source-repeat:listings-b-public-boundary:thrown",
       "count": 1,
       "example": "actions/listings.ts:754",
+      "rule_id": "exact-source-repeat",
+      "classification": "duplicate"
+    },
+    {
+      "id": "duplicate:exact-source-repeat:uploads-b-public-boundary:monitoring",
+      "count": 1,
+      "example": "app/api/listing-images/imagekit-upload/route.ts:47",
       "rule_id": "exact-source-repeat",
       "classification": "duplicate"
     },

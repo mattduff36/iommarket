@@ -8,7 +8,7 @@ import {
   contactSellerSchema,
   syncListingImagesSchema,
 } from "@/lib/validations/listing";
-import { FEATURED_LISTING_PHOTO_LIMIT } from "@/lib/listings/photo-limits";
+import { DEALER_PRO_PHOTO_LIMIT } from "@/lib/listings/photo-limits";
 import { flattenZodFieldErrors } from "@/lib/forms/action-error";
 import { EMAIL_INVALID_MESSAGE } from "@/lib/validations/email";
 
@@ -230,10 +230,10 @@ describe("syncListingImagesSchema", () => {
       { ...validPayload, photos: [{ imageId: "image-1", focalX: -0.1, focalY: 0.5 }] },
     ],
     [
-      "more than the featured photo cap",
+      "more than the maximum supported Dealer Pro photo count",
       {
         ...validPayload,
-        photos: Array.from({ length: FEATURED_LISTING_PHOTO_LIMIT + 1 }, (_, index) => ({
+        photos: Array.from({ length: DEALER_PRO_PHOTO_LIMIT + 1 }, (_, index) => ({
           imageId: `image-${index}`,
         })),
       },

@@ -1,3 +1,4 @@
+import { DEALER_PRO_PHOTO_LIMIT } from "../../lib/listings/photo-limits";
 import type { InventoryVehicle } from "../../lib/dealer-stock-sync/types";
 import { identityFor } from "./identity";
 import { hasSourceTransmissionConflict, mapReconciledVehicle } from "./map-listing";
@@ -22,7 +23,7 @@ export function inventoryFromReconciled(reconciled: ReconciledVehicle[]): Invent
       categorySlug: mapped.listing?.categorySlug ?? null,
       attributes: mapped.listing?.attributes ?? null,
       ownedImages: [],
-      sourceImageUrls: [...new Set(item.vehicle.imageUrls)].slice(0, 20),
+      sourceImageUrls: [...new Set(item.vehicle.imageUrls)].slice(0, DEALER_PRO_PHOTO_LIMIT),
       sourceUrl: item.vehicle.detailUrl,
       remoteImageCount: item.vehicle.imageUrls.length,
     };

@@ -1,3 +1,5 @@
+import { revalidatePath } from "next/cache";
+import { stageGallery } from "./gallery";
 import { db } from "@/lib/db";
 import { assertDealerStockSyncEnvironment } from "@/lib/deployment/dealer-stock-sync";
 import type {
@@ -113,7 +115,13 @@ export function createDesktopJobDependencies(
     consumeRate: (bucket, limit, windowSeconds) => desktop.store.consumeRate(bucket, limit, windowSeconds),
     randomBytes: defaultJobRandomBytes,
     leaseOneJob,
-    runLeasedJob: (lease, scrape, _upload, guard) => runLeasedJob(lease, scrape, undefined, guard),
+    runLeasedJob: async (lease, scrape, _upload, guard) => {
+      await runLeasedJob(lease, scrape, undefined, guard);
+      revalidatePath("/");
+      revalidatePath("/admin/stock-reviews");
+      revalidatePath("/(public)/listings/[id]", "page");
+      revalidatePath("/(public)/dealers/[slug]", "page");
+    },
     jobs: {
       findById: findJob,
       async ownedStatuses(adminId, ids) {
@@ -132,6 +140,7 @@ export function createDesktopJobDependencies(
     reports: { findById: findReport },
     readiness: databaseReady,
     failScrape: failLeasedScrape,
+    stageGallery,
     applyStep: runDesktopApplyStep,
   };
 }

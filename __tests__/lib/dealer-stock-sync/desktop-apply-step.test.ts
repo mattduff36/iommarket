@@ -93,7 +93,7 @@ function fixture(actions: CreatePlanAction[] = [action("vehicle-one", 2)]) {
   mocks.run.mockImplementation(async (_lease: unknown, _scrape: unknown, upload: typeof uploadPreviewPackImages) => {
     for (const item of actions) {
       state.received.push(await upload({ dealerKey: "mikes-motors", identityKey: item.sourceIdentityKey,
-        attemptId: "executor-attempt", sources: item.sourceImageUrls!.slice(0, 20).map((url, order) => ({ url, order, localPath: null })) }));
+        attemptId: "executor-attempt", sources: item.sourceImageUrls!.slice(0, 70).map((url, order) => ({ url, order, localPath: null })) }));
     }
     state.job.status = "SUCCEEDED";
     state.job.leaseExpiresAt = null;
@@ -133,17 +133,17 @@ describe("bounded desktop APPLY staging", () => {
     expect(JSON.stringify(api.state.job.payload)).not.toMatch(/accessToken|DATABASE_URL|PRIVATE_KEY/);
   });
 
-  it("stages eight photos per vehicle at most, then commits the entire report once without more downloads", async () => {
+  it("stages the complete approved gallery beyond eight photos, then commits the entire report once without more downloads", async () => {
     const api = fixture([action("first", 10), action("second", 2)]);
-    for (let index = 0; index < 10; index += 1) {
+    for (let index = 0; index < 12; index += 1) {
       expect(await api.step()).toEqual({ outcome: "continue" });
       expect(mocks.upload).toHaveBeenCalledTimes(index + 1);
       expect(mocks.run).not.toHaveBeenCalled();
     }
     expect(await api.step()).toEqual({ outcome: "succeeded" });
-    expect(mocks.download).toHaveBeenCalledTimes(10);
+    expect(mocks.download).toHaveBeenCalledTimes(12);
     expect(mocks.run).toHaveBeenCalledOnce();
-    expect(api.state.received.map(images => images.length)).toEqual([8, 2]);
+    expect(api.state.received.map(images => images.length)).toEqual([10, 2]);
     expect(mocks.run.mock.calls[0]?.[4]).toEqual(expect.any(Function));
     expect(mocks.run.mock.calls[0]?.[5]).toEqual({ applyTransactionTimeoutMs: 180_000 });
     await mocks.run.mock.calls[0]![4]!(api.progress().photos.map(photo => photo.image));

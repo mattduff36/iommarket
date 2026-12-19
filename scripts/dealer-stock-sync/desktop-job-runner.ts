@@ -1,3 +1,4 @@
+import { DEALER_PRO_PHOTO_LIMIT } from "../../lib/listings/photo-limits";
 import { DesktopJobError, type DesktopJobsClient, type DesktopLease } from "./desktop-jobs-client";
 import type { CanonicalVehicle, PipelineResult } from "./types";
 
@@ -8,7 +9,7 @@ export interface DesktopEvent {
   jobId?: string;
 }
 const VEHICLE_FIELDS = [
-  "condition",
+  "condition", "galleryComplete",
   "dealerKey", "sourceKey", "platform", "sourceVehicleId", "registration", "vin", "stockReference",
   "make", "model", "derivative", "year", "firstRegistrationDate", "mileage", "pricePence", "isPoa",
   "fuel", "transmission", "bodyType", "colour", "doors", "seats", "engineSize", "enginePower", "vehicleType",
@@ -29,7 +30,7 @@ export function desktopScrapeSubmission(result: PipelineResult) {
     paginationIssue: source.paginationIssue, detailMissing: source.detailMissing, paginationUncertain: source.paginationUncertain,
     vehicles: source.vehicles.map(vehicle => ({
       ...Object.fromEntries(VEHICLE_FIELDS.map(key => [key, vehicle[key]])),
-      imageUrls: [...new Set(vehicle.imageUrls)].slice(0, 20),
+      imageUrls: [...new Set(vehicle.imageUrls)].slice(0, DEALER_PRO_PHOTO_LIMIT),
       provenance: {
         startUrl: vehicle.provenance.startUrl,
         sourceKeys: [...vehicle.provenance.sourceKeys],
@@ -38,7 +39,8 @@ export function desktopScrapeSubmission(result: PipelineResult) {
     })),
   }));
   const submission = { sourceResults, scrapeStartedAt: result.scrapeStartedAt, scrapeFinishedAt: result.scrapeFinishedAt };
-  if (Buffer.byteLength(JSON.stringify(submission), "utf8") > 2 * 1024 * 1024 - 512) {
+  if (Buffer.byteLength(JSON.stringify(submission), "utf8") > 36 * 1024 * 1024 ||
+      result.sourceResults.some(source => source.vehicles.some(v => v.description?.length > 4000))) {
     throw new DesktopJobError("invalid-request");
   }
   return submission;

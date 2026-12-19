@@ -19,6 +19,32 @@ import { extractDetailSpecs, extractDwDetailImages } from "./named-html-more";
 import type { CanonicalVehicle, ConnectorKey, SourceListResult } from "../types";
 import { PublicReadStatusError, retryPublicRead } from "../public-read-retry";
 
+/** AutoWeb loads the actual vehicle photos after rendering the cover. */
+export async function bccPhotos(html:string, detailUrl:string, fetchImpl:typeof fetch = fetch) {
+  const id = html.match(/\/media\/mediagallery[\s\S]{0,180}?\bvid:\s*(\d+)/)?.[1];
+  const expected = Number(html.match(/vehicle_images_counter[^>]*>[\s\S]{0,160}?\bx\s*(\d+)/i)?.[1]);
+  const page = new URL(detailUrl);
+  if (!id || !page.pathname.endsWith("/"+id) || !["www.bcccars.im","bcccars.im"].includes(page.hostname) ||
+      page.protocol!=="https:" || !expected) return [];
+  try {
+    const response = await fetchImpl(new URL("/media/mediagallery?vid="+id+"&mimetypes=all&preset=0",page).href,
+      { headers:{"X-Requested-With":"XMLHttpRequest"},redirect:"error",signal:AbortSignal.timeout(12000) });
+    if (!response.ok) return [];
+    const {gallery} = await response.json() as {gallery:{type:string;url:string}[]};
+    const urls = gallery.filter(item=>item.type==="image").map(item=>item.url);
+    if (new Set(urls).size !== expected || urls.length !== expected ||
+        !urls.every(url=>/^\/media\/images\/\d+\/p0\.[^/?#]+\.(?:jpe?g|png|webp)$/i.test(url))) return [];
+    return urls.map(url=>new URL(url,page).href);
+  } catch { return []; }
+}
+
+export function manxPhotos(html:string, dealer:string) {
+  const prefix = dealer === "manx-car-warehouse" ? "130519" : "129757";
+  const anchors = html.match(/<a\b[^>]*data-fancybox=["']gallery1["'][^>]*>/gi) ?? [];
+  const urls = anchors.map(a=>a.match(/data-src=["']([^"']+)["']/i)?.[1] ?? "");
+  return urls.every(url=>url.startsWith("https://smgmedia.blob.core.windows.net/images/"+prefix+"/")) ? mergeOwnerImageUrls(urls) : [];
+}
+
 const PUBLIC_BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
 
@@ -266,7 +292,10 @@ export function createWebsiteConnector(input: {
           const description = context.source.connectorKey === "click-dealer" && vehicle.description.length > detailDescription.length
             ? vehicle.description.slice(0, 4000) : detailDescription || vehicle.description;
           const dwGallery = context.dealer.key === "dw-cars" ? extractDwDetailImages(html, origin) : [];
-          const detailImages = dwGallery.length > 0
+          const manx = ["manx-car-store","manx-car-warehouse"].includes(context.dealer.key);
+          const bcc = context.dealer.key === "bcc-cars";
+          const ownerPhotos = manx ? manxPhotos(html,context.dealer.key) : bcc ? await bccPhotos(html,vehicle.detailUrl,context.fetchImpl) : [];
+          const detailImages = ownerPhotos.length ? ownerPhotos : dwGallery.length > 0
             ? dwGallery
             : extractWebsiteDetailImages(html, origin, {
               dealerKey: context.dealer.key,
@@ -276,13 +305,16 @@ export function createWebsiteConnector(input: {
             dwGallery.length > 0 ||
             context.dealer.key === "swift-motors" ||
             (isNextInventoryDetailUrl(vehicle.detailUrl) && html.includes("__NEXT_DATA__"));
+          const verifiedGallery = detailImages.length > 0 && (ownerPhotos.length > 0 || scopedGallery ||
+            (context.dealer.key === "bvs-vehicles" && detailImages.every(url=>new URL(url).hostname === "img.cdn.dragon2000.net")) ||
+            ["franklins", "mikes-motors", "skillannaylor-car-company", "select-car-sales"].includes(context.dealer.key));
           vehicles.push({
             ...vehicle,
             description,
             vehicleType: overview?.vehicleType ?? vehicle.vehicleType,
-            imageUrls: context.dealer.key === "mikes-motors" ? detailImages : scopedGallery
-              ? mergeOwnerImageUrls(detailImages, vehicle.imageUrls)
-              : mergeOwnerImageUrls(vehicle.imageUrls, detailImages),
+            galleryComplete: verifiedGallery && /<\/html>/i.test(html),
+            imageUrls: verifiedGallery || context.dealer.key === "mikes-motors" ? detailImages :
+              mergeOwnerImageUrls(vehicle.imageUrls, detailImages),
             mileage: vehicle.mileage ?? specs.mileage,
             year: vehicle.year ?? specs.year,
             registration: vehicle.registration ?? specs.registration ?? null,

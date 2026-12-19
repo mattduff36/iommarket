@@ -5,7 +5,7 @@ import {
   MODERATION_TAXONOMY_VERSION,
   validateModerationReason,
 } from "@/lib/listings/moderation-reasons";
-import { FEATURED_LISTING_PHOTO_LIMIT } from "@/lib/listings/photo-limits";
+import { DEALER_PRO_PHOTO_LIMIT } from "@/lib/listings/photo-limits";
 
 export const vehicleCatalogueSelectionSchema = z.object({
   makeMode: z.enum(["catalogue", "manual"]),
@@ -110,7 +110,7 @@ const listingPhotoMutationItemSchema = z
 
 export const syncListingImagesSchema = z
   .object({
-    photos: z.array(listingPhotoMutationItemSchema).max(FEATURED_LISTING_PHOTO_LIMIT),
+    photos: z.array(listingPhotoMutationItemSchema).max(DEALER_PRO_PHOTO_LIMIT),
     basePhotoRevision: z.number().int().min(0),
     mutationId: z.string().trim().min(1).max(100),
   })

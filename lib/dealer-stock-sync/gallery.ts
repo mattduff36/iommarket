@@ -1,0 +1,170 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { ListingImage, Prisma } from "@prisma/client";
+import { isDealerPlaceholderImage } from "@/lib/images/dealer-placeholder";
+import { db } from "@/lib/db";
+import { downloadSafeRemoteImage } from "@/lib/images/safe-remote-image";
+import { dealerPhotoLimit } from "@/lib/listings/photo-limits";
+import { downloadManagedImageKitBytes } from "@/lib/media/managed-io";
+import { stripListingImageMetadata } from "@/lib/media/strip-metadata";
+import { uploadManagedImport } from "@/lib/media/managed-import";
+import { previewImagePublicId } from "@/lib/preview-packs/upload";
+import { inventoryFromReconciled } from "@/scripts/dealer-stock-sync/to-inventory";
+import type { PipelineResult } from "@/scripts/dealer-stock-sync/types";
+import { buildStockSyncPlan } from "./plan";
+import { loadStockSyncSnapshot } from "./snapshot";
+import { dealerSyncBlockReason } from "./eligibility";
+import type { DesktopJobRecord } from "./desktop-jobs";
+import type { PlanAction, SyncListing } from "./types";
+
+type Import = Awaited<ReturnType<typeof uploadManagedImport>>;
+export type Photo = { url: string; digest: string; publicId: string };
+export type Gallery = {
+  id: string; key: string; revision: number; title: string; original: string[];
+  photos: Photo[]; uploads: Import[]; protected?: string; excluded: number;
+};
+export type GallerySummary = {
+  title: string; before: number; after: number; added: number; removed: number;
+  replaced: number; reordered: boolean; mainChanged: boolean; protected?: string; excluded: number;
+};
+
+export function summarizeGallery(g: Gallery): GallerySummary {
+  const next = g.protected ? g.original : g.photos.map(p => p.publicId);
+  const added = next.filter(id => !g.original.includes(id)).length;
+  const removed = g.original.filter(id => !next.includes(id)).length;
+  const replaced = Math.min(added, removed);
+  const common = next.filter(id => g.original.includes(id));
+  return { title: g.title, before: g.original.length, after: next.length,
+    added: added - replaced, removed: removed - replaced, replaced,
+    reordered: g.original.filter(id => next.includes(id)).some((id,i) => common[i] !== id),
+    mainChanged: next[0] !== g.original[0], excluded: g.excluded,
+    ...(g.protected && { protected: g.protected }) };
+}
+
+export function matchedListing(action: PlanAction, row?: SyncListing) {
+  return !!row && row.status === "LIVE" && !row.openRevision && !row.stockReviewHeld && !row.soldAt &&
+    row.reviewSourceIdentity === action.sourceIdentityKey &&
+    (action.kind === "unchanged" || action.kind === "update" ||
+      (action.kind === "conflict" && ["absent-baseline","dealer-edited"].includes(action.reason)));
+}
+
+export function managedGallery(images: Pick<ListingImage,"publicId"|"uploadIntentId"|"focalX"|"focalY">[],
+  registry: string, key: string, revision: number, saved?: { revision: number; photos: Photo[] }) {
+  if (images.some(i => i.uploadIntentId || i.focalX != null || i.focalY != null)) return false;
+  if (saved) return saved.revision === revision && saved.photos.length === images.length &&
+    saved.photos.every((p,i) => images[i].publicId === p.publicId);
+  const prefix = previewImagePublicId(registry,key,"initial",0).split("/initial/")[0] + "/";
+  return revision === 0 && images.every(i => i.publicId.startsWith(prefix) ||
+    (/^iommarket\/listings\/import\/production-dealers-[^/]+\//.test(i.publicId) && i.publicId.split("/")[4] === registry));
+}
+
+export async function collectGallery(g: Gallery, urls: string[], previous: Photo[], registry: string,
+  jobId: string, guard: () => void, download = downloadSafeRemoteImage, upload = uploadManagedImport, legacy: ListingImage[] = []) {
+  const seen = new Set<string>();
+  const attempt = jobId + "-" + randomUUID();
+  const deadline = Date.now() + 150_000;
+  try {
+    for (let i = 0; i < urls.length; i += 5) {
+      guard();
+      if (Date.now() > deadline) throw new Error("Gallery deadline");
+      const files = await Promise.all(urls.slice(i,i+5).map(async url => {
+        if (isDealerPlaceholderImage(url) || /placeholder|no[-_]?image|coming[-_]?soon|no[-_]?photo/i.test(url)) throw new Error("Placeholder");
+        const file = await download({ url });
+        return { url, file, digest: createHash("sha256").update(file.bytes).digest("hex") };
+      }));
+      const unique = files.filter(({digest}) => !seen.has(digest) && seen.add(digest));
+      const next = await Promise.allSettled(unique.map(async ({file,url,digest}, offset) => {
+        const old = previous.find(p => p.digest === digest);
+        if (old) return { url, digest, publicId: old.publicId };
+        // Bootstrap older stock only after matching the actual stored bytes, never the count or filename.
+        if (legacy.length) {
+          const cleaned = await stripListingImageMetadata({ bytes:file.bytes, format:file.contentType?.replace("image/","").replace("jpeg","jpg") ?? null, purpose:"dealer-import" });
+          const candidates = legacy.filter(img=>img.imageKitFilePath && img.bytes === cleaned.bytesLength);
+          for (const image of candidates.slice(0,3)) {
+            const stored = await downloadManagedImageKitBytes({filePath:image.imageKitFilePath!}).catch(()=>null);
+            if (stored?.equals(cleaned.bytes)) return { url, digest, publicId:image.publicId };
+          }
+        }
+        guard();
+        const order = g.photos.length + offset;
+        const publicId = previewImagePublicId(registry,g.key,attempt,order);
+        const uploaded = await upload({ publicId, bytes:file.bytes, contentType:file.contentType ?? "", order });
+        g.uploads.push(uploaded);
+        return { url, digest, publicId };
+      }));
+      for (const item of next) {
+        if (item.status === "rejected") throw item.reason;
+        g.photos.push(item.value);
+      }
+    }
+    if (!g.photos.length) g.protected = "Empty gallery";
+  } catch {
+    // Unattached managed imports retain their durable cleanup receipts.
+    g.protected = "Photo download or upload failed";
+    g.photos = []; g.uploads = [];
+  }
+  return g;
+}
+
+export const galleryStage = "stock-gallery-stage";
+export const baselineKey = (id:string) => "stock-gallery:" + id;
+export const galleryRuns = new WeakMap<PipelineResult, string>();
+
+// The worker supplies only source evidence. All gallery identities, receipts and cursors are server-owned.
+export async function stageGallery(job: DesktopJobRecord, owner: string, result: PipelineResult, guard: () => void) {
+  const registry = result.dealer.key;
+  const vehicles = inventoryFromReconciled(result.reconciled);
+  if (!result.canArchive || !vehicles.length || result.reconciled.some(r => r.identityConflict) ||
+      vehicles.some(v => !v.sourceIdentityKey) || new Set(vehicles.map(v=>v.sourceIdentityKey)).size !== vehicles.length) return false;
+  const payload = job.payload as { gallery?: { hash:string; offset:number } };
+  const hash = createHash("sha256").update(JSON.stringify(result.sourceResults)).digest("hex");
+  const offset = payload.gallery?.hash === hash ? payload.gallery.offset : 0;
+  const snapshot = await loadStockSyncSnapshot(job.dealerId, []);
+  if (!snapshot || snapshot.binding.id !== job.bindingId || !snapshot.binding.verifiedAt ||
+      snapshot.binding.registryKey !== registry || dealerSyncBlockReason({...snapshot.dealer, role:snapshot.dealer.role as "DEALER"})) return false;
+  const plan = buildStockSyncPlan({ scrapeRunId:job.id, registryKey:registry, regionId:snapshot.dealer.regionId,
+    vehicles, identities:snapshot.identities, listings:snapshot.listings });
+  const limit = dealerPhotoLimit(snapshot.dealer.tier);
+  let cursor = offset;
+  const rows: Gallery[] = [];
+  const started = Date.now();
+  let budget = 24;
+  while (cursor < vehicles.length && budget > 0 && rows.length < 8) {
+    const index = cursor++;
+    const vehicle = vehicles[index];
+    const source = result.reconciled[index].vehicle;
+    const key = vehicle.sourceIdentityKey!;
+    const action = plan.actions.find(a=>a.sourceIdentityKey === key);
+    const listing = snapshot.listings.find(l=>l.id === action?.listingId);
+    if (!listing || !action || !matchedListing(action, listing) || vehicle.availability === "sold") continue;
+    const id = listing.id;
+    const [images, audit] = await Promise.all([
+      db.listingImage.findMany({where:{listingId:id},orderBy:{order:"asc"}}),
+      db.dealerStockSyncAudit.findFirst({where:{action:baselineKey(id)}, orderBy:{createdAt:"desc"},select:{after:true}}),
+    ]);
+    const old = audit?.after as {revision:number;photos:Photo[]} | undefined;
+    const urls = (vehicle.sourceImageUrls ?? []).slice(0,limit);
+    const g: Gallery = {id,key,revision:listing.photoRevision,title:listing.title ?? key,
+      original:images.map(i=>i.publicId),photos:[],uploads:[],excluded:Math.max(0,source.imageUrls.length-limit)};
+    if (!managedGallery(images,registry,key,g.revision,old)) g.protected = "Manual photos or unknown ownership";
+    else if (!source.galleryComplete || !urls.length || !vehicle.sourceUrl) g.protected = "Incomplete or empty gallery";
+    else if (images.length > limit) g.protected = "Existing gallery above plan limit";
+    else {
+      budget -= urls.length;
+      await collectGallery(g,urls,old?.photos ?? [],registry,job.id,guard,undefined,undefined,old ? [] : images);
+      if (new Set(g.photos.map(p=>p.publicId)).size !== g.photos.length) g.protected = "Ambiguous duplicates";
+    }
+    rows.push(g);
+    if (budget <= 12 || g.uploads.length || Date.now()-started > 10_000) break;
+  }
+  guard();
+  await db.$transaction(async tx => {
+    const changed = await tx.dealerStockSyncJob.updateMany({where:{id:job.id,status:"LEASED",leaseOwner:owner,leaseExpiresAt:{gt:new Date()}},
+      data:{payload:{...payload,gallery:{hash,offset:cursor}} as Prisma.InputJsonValue}});
+    if (changed.count !== 1) throw new Error("Gallery lease lost");
+    if (rows.length) await tx.dealerStockSyncAudit.create({ data:{jobId:job.id,action:galleryStage,
+      before:{hash,offset},after:rows as unknown as Prisma.InputJsonValue} });
+  });
+  if (cursor < vehicles.length) return true;
+  galleryRuns.set(result,hash);
+  return false;
+}

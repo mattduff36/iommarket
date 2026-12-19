@@ -20,8 +20,13 @@ const noChangeAction = z.union([
 ]);
 const noChangePlan = z.object({ actions: z.array(noChangeAction), pendingReviewActions: z.array(noChangeAction).optional() });
 
+export function photoResults(plan: unknown) {
+  return plan && typeof plan === "object" && "galleries" in plan && Array.isArray(plan.galleries)
+    ? plan.galleries.filter(g=>g && typeof g.title==="string" && typeof g.before==="number" && typeof g.after==="number") as import("./gallery").GallerySummary[] : [];
+}
+
 export function isGenuineNoChangeReview(status: string, plan: unknown): boolean {
-  return !readQueuedReviewBatches(plan).length && ["PENDING_REVIEW", "SUPERSEDED", "REJECTED"].includes(status) && noChangePlan.safeParse(plan).success;
+  return !photoResults(plan).some(g=>g.protected) && !readQueuedReviewBatches(plan).length && ["PENDING_REVIEW", "SUPERSEDED", "REJECTED"].includes(status) && noChangePlan.safeParse(plan).success;
 }
 
 function hasPendingSelection(plan: unknown) {

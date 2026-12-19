@@ -174,13 +174,13 @@ describe("import ocean inventory mapper", () => {
     expect(buildTitle(vehicle()).length).toBeGreaterThanOrEqual(5);
   });
 
-  it("dedupes image URLs and caps at 20", () => {
+  it("dedupes image URLs and caps at 70", () => {
     const urls = [
-      ...Array.from({ length: 25 }, (_, index) => `https://cdn.example.com/${index}.jpg`),
+      ...Array.from({ length: 75 }, (_, index) => `https://cdn.example.com/${index}.jpg`),
       "https://cdn.example.com/0.jpg",
       "//cdn.example.com/1.jpg",
     ];
-    expect(uniqueImageUrls(urls)).toHaveLength(20);
+    expect(uniqueImageUrls(urls)).toHaveLength(70);
   });
 });
 
@@ -537,7 +537,7 @@ describe("import ocean inventory target", () => {
   it("refuses production and keeps the Ocean Motor Village import identity", () => {
     expect(IMPORT_DEALER_EMAIL).toBe("oceanmotorvillage@itrader.im.preview");
     expect(IMPORT_DEALER_NAME).toBe("Ocean Motor Village");
-    expect(EXPECTED_PRO_CAP).toBe(100);
+    expect(EXPECTED_PRO_CAP).toBe(200);
     expect(() =>
       assertPreviewImportTarget({
         databaseUrl: "postgresql://postgres:x@db.snlqivvogfqesxpbjiei.supabase.co:5432/postgres",

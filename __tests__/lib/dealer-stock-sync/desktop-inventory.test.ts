@@ -158,7 +158,7 @@ describe("parseDesktopScrapeSubmission", () => {
       /Invalid desktop submission/,
     );
     expect(() => parseDesktopScrapeSubmission("mikes-motors", replace({
-      imageUrls: Array.from({ length: 21 }, (_, index) => `${CDN}?n=${index}`),
+      imageUrls: Array.from({ length: 71 }, (_, index) => `${CDN}?n=${index}`),
     }))).toThrow(/Invalid desktop submission/);
     expect(() => parseDesktopScrapeSubmission("mikes-motors", replace({ description: "x".repeat(4001) }))).toThrow(
       /Invalid desktop submission/,

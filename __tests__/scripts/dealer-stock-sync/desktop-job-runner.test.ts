@@ -67,24 +67,24 @@ describe("desktop raw submission", () => {
     expect(accepted.reconciled).toHaveLength(1);
     expect(accepted.canArchive).toBe(true);
   });
-  it("caps source photos at twenty without deleting vehicles or inventing completeness", () => {
+  it("caps source photos at seventy without deleting vehicles or inventing completeness", () => {
     const result = pipeline();
     const source = result.sourceResults[0];
-    source.vehicles[0].imageUrls = Array.from({ length: 30 }, (_, i) => "https://images.clickdealer.co.uk/vehicles/8324/8324646/full/" + i + ".jpg");
+    source.vehicles[0].imageUrls = Array.from({ length: 71 }, (_, i) => "https://images.clickdealer.co.uk/vehicles/8324/8324646/full/" + i + ".jpg");
     delete source.detailMissing; delete source.paginationUncertain;
     const body = desktopScrapeSubmission(result);
     expect(body.sourceResults[0].vehicles).toHaveLength(1);
-    expect(body.sourceResults[0].vehicles[0].imageUrls).toHaveLength(20);
+    expect(body.sourceResults[0].vehicles[0].imageUrls).toHaveLength(70);
     expect(body.sourceResults[0].detailMissing).toBeUndefined();
     expect(body.sourceResults[0].paginationUncertain).toBeUndefined();
     expect(parseDesktopScrapeSubmission("mikes-motors", body).canArchive).toBe(false);
   });
   it("deduplicates repeated gallery photos before the photo limit and server validation", () => {
     const result = pipeline();
-    const photos = Array.from({ length: 21 }, (_, i) => `https://images.clickdealer.co.uk/vehicles/8324/8324646/full/${i}.jpg`);
+    const photos = Array.from({ length: 71 }, (_, i) => `https://images.clickdealer.co.uk/vehicles/8324/8324646/full/${i}.jpg`);
     result.sourceResults[0].vehicles[0].imageUrls = [photos[0], ...photos];
     const body = desktopScrapeSubmission(result);
-    expect(body.sourceResults[0].vehicles[0].imageUrls).toEqual(photos.slice(0, 20));
+    expect(body.sourceResults[0].vehicles[0].imageUrls).toEqual(photos.slice(0, 70));
     expect(() => parseDesktopScrapeSubmission("mikes-motors", body)).not.toThrow();
   });
   it("rejects oversize inventory or body and retains missing-photo evidence", () => {

@@ -326,6 +326,21 @@ describe("desktop jobs client bounds, deadlines, pacing, and stop", () => {
     expect(calls).toBe(1);
   });
 
+  it("transfers a 200 by 70 photo scan within the request ceiling and continues staging", async () => {
+    let count=0;
+    const {fetcher,calls}=mockFetch(()=>httpResponse({body:{status:++count===1?"continue":"succeeded"}}));
+    const {client}=clientFor(fetcher);
+    const result={sourceResults:Array.from({length:200},(_,i)=>({imageUrls:Array.from({length:70},(_,j)=>
+      "https://images.example.com/" + "stock/".repeat(25) + i + "/" + j + ".jpg")}))};
+    expect(JSON.stringify(result).length).toBeGreaterThan(2*1024*1024);
+    await expect(client.submit(JOB,result)).resolves.toBe("succeeded");
+    expect(count).toBe(2);
+    const raw=String(calls[0].init.body);
+    expect(Buffer.byteLength(raw)).toBeLessThan(2*1024*1024);
+    const {gunzipSync}=await import("node:zlib");
+    expect(JSON.parse(gunzipSync(Buffer.from(JSON.parse(raw).result.compressedGallery,"base64")).toString())).toEqual(result);
+  });
+
   it("sends a 2MiB submit body and does not send or retry a larger one", async () => {
     const envelope = JSON.stringify({ op: "submit", jobId: JOB.id, leaseToken: LEASE, result: "" });
     const room = (2 * 1024 * 1024) - Buffer.byteLength(envelope);
