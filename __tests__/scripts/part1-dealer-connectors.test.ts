@@ -90,10 +90,18 @@ describe("confirmed dealer public stock sources", () => {
     expect(clean.condition).toBe("USED");
     expect(clean.imageUrls).toHaveLength(1);
   });
-  it("allows only the observed Van Mossel photo CDN", () => {
+  it("accepts the alternate Van Mossel image host but never treats a partial gallery as complete", () => {
+    const url = "https://fallback.images.ilsa.cloud/a7584c43-140e-4fd9-a6b6-45529a03af30.webp";
+    const images = [{ srcset: url + " 1440w" }];
+    expect(normalizeVanMossel({ ...detail, images }, context())?.imageUrls).toEqual([url]);
+    expect(normalizeVanMossel({ ...detail, images: [...images, { src: "https://other.ilsa.cloud/photo.webp" }] }, context())?.imageUrls).toEqual([]);
+  });
+  it("allows only the observed Van Mossel photo CDNs", () => {
     const rules = desktopImageUrlRules("isle-of-man-motorcycles", "van-mossel", context().source.startUrl);
     expect(assertDesktopSourceUrl("https://vanmossel.images.ilsa.cloud/photo.webp", rules)).toContain("photo.webp");
+    expect(assertDesktopSourceUrl("https://fallback.images.ilsa.cloud/photo.webp", rules)).toContain("photo.webp");
     expect(() => assertDesktopSourceUrl("https://other.ilsa.cloud/photo.webp", rules)).toThrow();
+    expect(() => assertDesktopSourceUrl("https://fallback.images.ilsa.cloud/photo.webp", desktopImageUrlRules("franklins", "click-dealer", null))).toThrow();
   });
   it("preserves NEW across the desktop submission boundary and bounds verbose paint descriptions", () => {
     const ctx = context();
