@@ -1,3 +1,4 @@
+import { photoFailure } from "./photo-failure";
 import type { Prisma } from "@prisma/client";
 import { claimManagedImportsForAttachment } from "@/lib/media/managed-import";
 import { assertManagedMediaMutation } from "@/lib/media/managed-policy";
@@ -36,7 +37,7 @@ export async function saveGalleries(tx:Prisma.TransactionClient,jobId:string,sna
       await tx.$executeRaw`ROLLBACK TO SAVEPOINT gallery_write`;
       await tx.$executeRaw`RELEASE SAVEPOINT gallery_write`;
       if((error as {code?:string})?.code==="P2034")throw error;
-      if(batch.length===1)return {changed:false,summaries:[summarizeGallery({...batch[0],protected:"Gallery save failed",partial:false})]};
+      if(batch.length===1)return {changed:false,summaries:[summarizeGallery({...batch[0],protected:"Gallery save failed",issues:[photoFailure("save",error)],partial:false})]};
       const mid=Math.floor(batch.length/2);
       const left=await attempt(batch.slice(0,mid)),right=await attempt(batch.slice(mid));
       return {changed:left.changed||right.changed,summaries:[...left.summaries,...right.summaries]};

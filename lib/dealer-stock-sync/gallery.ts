@@ -1,3 +1,4 @@
+import { photoFailure, photoIssue } from "./photo-failure";
 import { createHash, randomUUID } from "node:crypto";
 import type { ListingImage, Prisma } from "@prisma/client";
 import { isDealerPlaceholderImage } from "@/lib/images/dealer-placeholder";
@@ -21,12 +22,12 @@ export type Photo = { url: string; digest: string; publicId: string };
 export type Gallery = {
   id: string; key: string; revision: number; title: string; original: string[];
   urls?: string[]; sourceUrl?: string; complete?: boolean; partial?: boolean; paused?: boolean;
-  photos: Photo[]; uploads: Import[]; protected?: string; excluded: number;
+  photos: Photo[]; uploads: Import[]; protected?: string; issues?: string[]; excluded: number;
 };
 export type GallerySummary = {
   stageId?:string; listingId?: string; revision?: number; paused?: boolean; resolution?: string; sourceCount?: number;
   title: string; before: number; after: number; added: number; removed: number;
-  replaced: number; reordered: boolean; mainChanged: boolean; protected?: string; excluded: number;
+  replaced: number; reordered: boolean; mainChanged: boolean; protected?: string; issues?: string[]; excluded: number;
 };
 
 export function summarizeGallery(g: Gallery): GallerySummary {
@@ -40,7 +41,8 @@ export function summarizeGallery(g: Gallery): GallerySummary {
     added: added - replaced, removed: removed - replaced, replaced,
     reordered: g.original.filter(id => next.includes(id)).some((id,i) => common[i] !== id),
     mainChanged: next[0] !== g.original[0], excluded: g.excluded,
-    ...(g.protected && { protected: g.protected }) };
+    ...(g.protected && { protected: g.protected }),
+    ...(g.protected && g.issues?.length ? {issues:g.issues} : {}) };
 }
 
 export function matchedListing(action: PlanAction, row?: SyncListing) {
@@ -103,6 +105,11 @@ export async function indexLegacyPhotos(images: Pick<ListingImage,"publicId"|"im
 export async function collectGallery(g: Gallery, urls: string[], previous: Photo[], registry: string,
   jobId: string, guard: () => void, download = downloadSafeRemoteImage, upload = uploadManagedImport, legacy: ListingImage[] = [], limit = 70) {
   const seen = new Set<string>();
+  delete g.issues;
+  function failed(stage:"download"|"upload",error:unknown,index:number){
+    (g.issues??=[]).push(photoIssue(stage,error,urls[index],index+1));
+    g.protected="Photo transfer failed";
+  }
   const attempt = jobId + "-" + randomUUID();
   const deadline = Date.now() + 150_000;
   try {
@@ -110,17 +117,19 @@ export async function collectGallery(g: Gallery, urls: string[], previous: Photo
     for (let i = 0; i < urls.length; i += 5) {
       guard();
       if (Date.now() > deadline) throw new Error("Gallery deadline");
-      const files = await Promise.allSettled(urls.slice(i,i+5).map(async url => {
+      const files = await Promise.allSettled(urls.slice(i,i+5).map(async (url,offset) => {
         if (isDealerPlaceholderImage(url) || /placeholder|no[-_]?image|coming[-_]?soon|no[-_]?photo/i.test(url)) throw new Error("Placeholder");
         const file = await download({ url }).catch(() => {
           guard();
           if (Date.now()>deadline) throw new Error("Gallery deadline");
           return download({url});
         });
-        return { url, file, digest: createHash("sha256").update(file.bytes).digest("hex") };
+        return { url, index:i+offset, file, digest: createHash("sha256").update(file.bytes).digest("hex") };
       }));
       guard();
-      if(files.some(f=>f.status==="rejected")) g.protected="Photo download or upload failed";
+      files.forEach((file,offset)=>{
+        if(file.status==="rejected")failed("download",file.reason,i+offset);
+      });
       const unique = files.flatMap(f=>f.status==="fulfilled"?[f.value]:[]).filter(({digest}) => !seen.has(digest) && seen.add(digest));
       const next = await Promise.allSettled(unique.map(async ({file,url,digest}, offset) => {
         const old = previous.find(p => p.digest === digest);
@@ -143,8 +152,8 @@ export async function collectGallery(g: Gallery, urls: string[], previous: Photo
         g.uploads.push(uploaded);
         return { url, digest, publicId };
       }));
-      for (const item of next) {
-        if (item.status === "rejected") { g.protected="Photo download or upload failed"; continue; }
+      for (const [offset,item] of next.entries()) {
+        if (item.status === "rejected") { failed("upload",item.reason,unique[offset].index); continue; }
         g.photos.push(item.value);
       }
     }
@@ -163,10 +172,11 @@ export async function collectGallery(g: Gallery, urls: string[], previous: Photo
       } else {g.photos=[];g.uploads=[];}
     }
     g.uploads=g.uploads.filter(u=>g.photos.some(p=>p.publicId===u.publicId)).map(u=>({...u,order:g.photos.findIndex(p=>p.publicId===u.publicId)}));
-  } catch {
+  } catch (error) {
     guard();
     // Unattached managed imports retain their durable cleanup receipts.
-    g.protected = "Photo download or upload failed";
+    g.protected = "Photo processing failed";
+    g.issues = [photoFailure("download",error)];
     g.photos = []; g.uploads = [];
   }
   return g;
@@ -225,10 +235,11 @@ export async function stageGallery(job: DesktopJobRecord, owner: string, result:
     }
     if ((pause?.after as {paused?:boolean}|undefined)?.paused) {g.paused=true;rows.push(g);continue;}
     if (!managed) g.protected = "Manual photos or unknown ownership";
-    else if (!urls.length || !vehicle.sourceUrl) g.protected = "Incomplete or empty gallery";
+    else if (!urls.length) g.protected = "Empty gallery. The dealer supplied no photo links.";
+    else if (!vehicle.sourceUrl) g.protected = "Incomplete gallery. The vehicle page could not be verified.";
     else if (images.length > limit) g.protected = "Existing gallery above plan limit";
     else {
-      if(!source.galleryComplete) g.protected="Incomplete or empty gallery";
+      if(!source.galleryComplete) g.protected="Incomplete gallery. The dealer page did not confirm the full photo list.";
       budget -= urls.length;
       await collectGallery(g,urls,old?.photos ?? [],registry,job.id,guard,undefined,undefined,old ? [] : images,limit);
       if (new Set(g.photos.map(p=>p.publicId)).size !== g.photos.length) g.protected = "Ambiguous duplicates";

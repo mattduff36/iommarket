@@ -1,6 +1,7 @@
 /* @vitest-environment node */
 import { bccPhotos, manxPhotos } from "@/scripts/dealer-stock-sync/connectors/website-source";
 import { syncListingImagesSchema } from "@/lib/validations/listing";
+import { RemoteImageUnavailableError } from "@/lib/images/remote-image-error";
 import { describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { matchesRepairRecord, indexLegacyPhotos, collectGallery, managedGallery, matchedListing, summarizeGallery, type Gallery } from "@/lib/dealer-stock-sync/gallery";
@@ -24,6 +25,25 @@ function remote() {
   return {scan,download,upload};
 }
 describe("automatic gallery reconciliation",()=>{
+  it("identifies failed source positions and strips signed URL parameters",async()=>{
+    const {scan,download}=remote();
+    download.mockImplementation(async ({url})=>{
+      if(url.includes("private"))throw new RemoteImageUnavailableError(404);
+      return {bytes:Buffer.from(url),contentType:"image/jpeg"};
+    });
+    const result=await scan([first,first,second+"?private=secret"]);
+    const summary=summarizeGallery(result);
+    expect(summary.issues?.[0]).toMatch(/Photo 3 .*b.jpg.*404/);
+    expect(JSON.stringify(summary)).not.toMatch(/secret|https:/);
+  });
+  it("reports the original position for a rejected upload after deduplication",async()=>{
+    const {scan,upload}=remote();
+    upload.mockImplementationOnce(async()=>{throw new Error("private stack")});
+    upload.mockRejectedValueOnce(new Error("ImageKit upload did not produce the expected file (429)."));
+    const result=await scan([first,first,second]);
+    expect(result.issues?.[1]).toMatch(/Photo 3 .*ImageKit.*429/);
+    expect(result.issues?.join(" ")).not.toContain("private stack");
+  });
   it("retries a transient source failure without duplicating uploads",async()=>{
     const {scan,download,upload}=remote();
     download.mockRejectedValueOnce(Error("timeout"));

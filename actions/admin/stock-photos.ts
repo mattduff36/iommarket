@@ -35,6 +35,7 @@ export async function reviewStockPhotos(input:unknown){
   const id=g.listingId;
   const write=["retry","append","replace"].includes(operation);
   let prepared:Gallery|undefined;
+  let failure:string[]|undefined;
   if(write||operation==="compare"){
    if(!id||!g.stageId||g.revision===undefined||g.paused)return {error:"Run a new scan to collect current photo evidence."};
    const stage=await db.dealerStockSyncAudit.findFirst({where:{id:g.stageId,jobId:report.scrapeRunId,action:galleryStage},select:{after:true}});
@@ -59,8 +60,11 @@ export async function reviewStockPhotos(input:unknown){
     protected:!source.complete||operation==="append"?"Incomplete or empty gallery":undefined};
    await collectGallery(prepared,source.urls.slice(0,limit),replace?[]:saved??[],report.binding.registryKey,report.scrapeRunId,()=>{},undefined,undefined,
      replace||saved?[]:images,limit);
-   if(replace&&prepared.protected)return {error:"Replacement incomplete. Current gallery kept."};
-   if(prepared.protected&&!prepared.partial)return {error:"No safe additions. Current gallery kept. Run a fresh scan if the source changed."};
+   if(prepared.protected&&(replace||!prepared.partial)){
+     // An unsuccessful retry may still supply better evidence for a saved review.
+     // Never submit a partial replacement to the gallery writer.
+     failure=prepared.issues?.length?prepared.issues:[prepared.protected];
+   }
   }
   return await db.$transaction(async tx=>{
    await tx.$queryRaw`SELECT id FROM "DealerStockSyncReport" WHERE id=${reportId} FOR UPDATE`;
@@ -78,13 +82,17 @@ export async function reviewStockPhotos(input:unknown){
     if(!snapshot||!snapshot.binding.enabled||!snapshot.binding.verifiedAt||snapshot.binding.id!==report.bindingId||
        dealerSyncBlockReason({...snapshot.dealer,role:snapshot.dealer.role as "DEALER"})||
        !snapshot.listings.some(l=>l.id===id&&l.photoRevision===g.revision&&l.status==="LIVE"))return stale;
-    if(prepared){
+    if(failure){
+     g.issues=failure;
+    }else if(prepared){
      if(dealerPhotoLimit(snapshot.dealer.tier)<prepared.photos.length)return stale;
      if(report.status==="PENDING_REVIEW"&&!matchesStockFingerprint(snapshot,fingerprint))return stale;
      const result=await saveGalleries(tx,report.scrapeRunId,snapshot,actions,[prepared]);
      const summary=result.summaries[0];
-     if(summary.protected&&!result.changed)return {error:"Gallery could not be updated. Existing photos kept."};
-     summaries[index]={...summary,stageId:g.stageId};
+     if(summary.protected&&!result.changed){
+       failure=summary.issues??[summary.protected];
+       g.issues=failure;
+     }else summaries[index]={...summary,stageId:g.stageId};
      if(result.changed&&report.status==="PENDING_REVIEW"){
        const next=await loadStockSyncSnapshot(report.dealerId,actions,tx);
        if(!next)throw Error("Snapshot unavailable");
@@ -98,11 +106,13 @@ export async function reviewStockPhotos(input:unknown){
    }
    if(!summaries[index].protected||!prepared){
      delete summaries[index].protected;
+     delete summaries[index].issues;
      summaries[index].resolution=operation;
    }
    const plan={...planAfterCorrection(fresh.plan,actions),galleries:summaries};
    await tx.dealerStockSyncReport.update({where:{id:reportId},data:{fingerprint,plan:plan as unknown as Prisma.InputJsonValue}});
    await tx.dealerStockSyncAudit.create({data:{reportId,actorId:admin.id,action:"photo-review-"+operation,before:{index},after:{count:summaries[index].after}}});
+   if(failure)return {error:failure[0],recorded:true};
    return {message:summaries[index].protected?"Available photos added. Current photos kept. Review still needed.":"Photo review saved."};
   },{isolationLevel:"Serializable",timeout:20000});
  }catch{return {error:"Could not save the photo review. Refresh and retry."};}

@@ -124,7 +124,13 @@ function dealerGroups(outstanding: ReportRow[], recentReports: ReportRow[], jobs
   return [...groups.values()].sort((left, right) => left.name.localeCompare(right.name));
 }
 
+function onlyPhotoWork(status:string,plan:unknown,counts?:number[]) {
+  return !!counts?.[3] && counts.every((n,i)=>i===3||!n) &&
+    ["APPLIED","REJECTED","PENDING_REVIEW"].includes(status) && !readQueuedReviewBatches(plan).length;
+}
+
 function ReportCard({ report, progress, open, onToggle, detail, bulk, counts }: { bulk?:ReactNode; counts?:number[]; report: ReportRow; progress?: string; open: boolean; onToggle: () => void; detail?: ReactNode }) {
+  const photosOnly=onlyPhotoWork(report.status,report.plan,counts);
   const galleries = photoResults(report.plan);
   const updated = galleries.filter(g=>g.added || g.removed || g.replaced || g.reordered).length;
   const held = galleries.filter(g=>g.protected).length;
@@ -143,20 +149,20 @@ function ReportCard({ report, progress, open, onToggle, detail, bulk, counts }: 
       <div className="flex flex-wrap items-center gap-x-3">
         <h2 className="text-lg font-semibold text-text-primary">{report.binding.dealer.name}</h2>
         <p className="text-xs text-text-secondary">
-          {outcome!=="Check photos"&&<><span className={STOCK_STATUS_BADGE + " " + stockStatusColour(badgeStatus)}>{outcome}</span> · </>}{visibleCount} vehicles
+          {!photosOnly&&outcome!=="Check photos"&&<><span className={STOCK_STATUS_BADGE + " " + stockStatusColour(badgeStatus)}>{outcome}</span> · </>}{visibleCount} vehicles
         </p>
         <time className="text-xs text-text-tertiary" dateTime={new Date(report.createdAt).toISOString()}>{when}</time>
       <button type="button" id={`review-toggle-${report.id}`} aria-label={open?"Close dealer stock review":"Open dealer stock review"} aria-expanded={open} aria-controls={open ? "stock-review-detail" : undefined} onClick={onToggle} className="ml-auto min-h-9 cursor-pointer pointer-coarse:min-h-11 text-left font-medium text-neon-blue-400 after:absolute after:inset-0 after:rounded-lg hover:underline">
         {open ? "Close ×" : "Review ›"}
       </button>
       </div>
-      {removals&&<p>{removals}</p>}
+      {!photosOnly&&removals&&<p>{removals}</p>}
       {galleries.length>0&&<p className="text-xs text-text-secondary">{updated} galleries updated · {galleries.filter(g=>!g.protected&&!g.added&&!g.removed&&!g.replaced&&!g.reordered).length} unchanged</p>}
       {counts?.some(Boolean)&&<div className="my-2"><ResultBadges counts={counts} select={i=>{if(!open)onToggle();jumpToGroup(i);}} /></div>}
       {progress && <p className="text-text-primary">{progress}</p>}
       {outcome === "No change" ? <p className="text-text-secondary">Nothing to approve. Listings were not changed.</p> : null}
       {report.status === "APPROVED" ? <p className="text-text-secondary">{report.applyRecovery?.retryable ? "Open this review to retry the approved changes or run a fresh check." : report.applyRecovery?.activeJob ? "This dealer has a stock task queued or processing." : "Open this review to check processing status or run a fresh check."}</p> : null}
-      {report.status === "APPLIED" ? <p className="text-text-secondary">Listings from this approved plan were applied.</p> : null}
+      {!photosOnly&&report.status === "APPLIED" ? <p className="text-text-secondary">Listings from this approved plan were applied.</p> : null}
       {report.status === "FAILED" && report.failureReason ? <p className="text-text-secondary">{stockSyncReason(report.failureReason)}</p> : null}
       {warning?.coverageWarning ? <p className="text-text-secondary">{warning.coverageWarning}</p> : null}
       {warning?.capacityWarning ? <p className="text-text-secondary">{warning.capacityWarning}</p> : null}
@@ -249,13 +255,14 @@ export function StockReviewsClient({ initial, query, pairing, offlineStatus, ora
   const selectedJob = visibleJobs.find(job => `job:${job.id}` === selectedId && historyEntries.some(entry => entry.id === job.id && entry.state === historyView));
   const selectedReport = [...outstanding, ...recentReports].find(report => report.id === (selectedJob ? selectedJob.reportId ?? selectedJob.report?.id ?? reportsByRun.get(selectedJob.id)?.id : selectedId) && historyEntries.some(entry => entry.id === report.id && entry.state === historyView));
   const selectedResult = selectedJob ?? selectedReport;
+  const photosOnly=selectedReport&&onlyPhotoWork(selectedReport.status,selectedReport.plan,counts.get(selectedReport.id));
   const selectedActions = actionsOf(selectedReport?.plan);
-  const detail = selectedResult ? <section id="stock-review-detail" tabIndex={-1} aria-label={`${selectedResult.binding.dealer.name} stock review`} className="flex h-[min(80dvh,calc(100cqh-4rem))] min-h-0 flex-col gap-4 scroll-mt-6">
+  const detail = selectedResult ? <section id="stock-review-detail" tabIndex={-1} aria-label={`${selectedResult.binding.dealer.name} stock review`} className={"flex min-h-0 flex-col gap-4 scroll-mt-6 "+(photosOnly?"max-h-[80dvh]":"h-[min(80dvh,calc(100cqh-4rem))]")}>
     <div className="flex shrink-0 items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-widest text-neon-blue-400">Stock review</p><h2 className="text-xl font-semibold text-text-primary"><Link href={`/admin/dealers/${selectedResult.binding.dealer.id}/stock-sync`} className="hover:underline">{selectedResult.binding.dealer.name}</Link></h2></div><button type="button" onClick={() => { toggle(selectedId!); document.getElementById(`review-toggle-${selectedId}`)?.focus(); }} className="min-h-11 rounded-md border border-border px-3 text-sm">Close review</button></div>
     {selectedJob && <div className="space-y-2 rounded-lg border border-border p-4 text-sm"><p className="font-semibold">{jobOutcome(selectedJob)}</p>{selectedJob.error && <ReportableError as="p" className="text-text-error">{selectedJob.error}</ReportableError>}{!selectedReport && <p>No saved review is available for this task yet. Check processing status above, or run a fresh check after a failure.</p>}</div>}
-    {selectedReport&&photoResults(selectedReport.plan).length>0&&<PhotoReview key={selectedReport.id} rows={photoResults(selectedReport.plan)} reportId={selectedReport.id} editable={!connectionLost&&["PENDING_REVIEW","APPLIED","REJECTED"].includes(selectedReport.status)}/>}
+    {selectedReport&&photoResults(selectedReport.plan).length>0&&<PhotoReview expanded={photosOnly} key={`photos:${selectedReport.id}`} rows={photoResults(selectedReport.plan)} reportId={selectedReport.id} editable={!connectionLost&&["PENDING_REVIEW","APPLIED","REJECTED"].includes(selectedReport.status)}/>}
     {selectedReport?.status === "FAILED" && <PartialStockReview plan={selectedReport.plan} />}
-    {selectedReport && <StockSyncReviewPanel embedded capturedAt={selectedReport.createdAt} key={selectedReport.id} reportId={selectedReport.id} dealerId={selectedReport.dealerId} status={selectedReport.status} fingerprint={selectedReport.fingerprint} failureReason={selectedReport.failureReason} applyRecovery={selectedReport.applyRecovery} actions={selectedActions}
+    {selectedReport && !photosOnly && <StockSyncReviewPanel embedded capturedAt={selectedReport.createdAt} key={`stock:${selectedReport.id}`} reportId={selectedReport.id} dealerId={selectedReport.dealerId} status={selectedReport.status} fingerprint={selectedReport.fingerprint} failureReason={selectedReport.failureReason} applyRecovery={selectedReport.applyRecovery} actions={selectedActions}
       selectionKeys={readSelectionKeys(selectedReport.plan, selectedReport.fingerprint, selectedActions.length)}
       queuedReviewBatches={readQueuedReviewBatches(selectedReport.plan).map(batch => ({ ...batch, status: snapshot.batchStatuses?.[batch.reportId] }))}
       pendingActions={actionsOf(selectedReport.plan, "pendingReviewActions")} />}

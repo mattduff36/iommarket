@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StockReviewSnapshot } from "@/app/(admin)/admin/stock-reviews/snapshot-loader";
 const mocks = vi.hoisted(() => ({ refresh: vi.fn(), dashboard: vi.fn(), command: vi.fn(), fetch: vi.fn() }));
+const photoAction=vi.hoisted(()=>vi.fn());
+vi.mock("@/actions/admin/stock-photos",()=>({reviewStockPhotos:photoAction}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock("@/app/(admin)/admin/stock-reviews/worker-actions", () => ({ getWorkerDashboard: mocks.dashboard, commandWorker: mocks.command }));
 vi.mock("@/app/(admin)/admin/stock-reviews/worker-pairing", () => ({ StockWorkerPairing: () => null }));
@@ -25,6 +27,41 @@ beforeEach(() => { vi.useFakeTimers(); vi.clearAllMocks(); vi.stubGlobal("fetch"
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 const tick = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(15_000); }); };
 describe("stock page retained snapshot", () => {
+  it("keeps one open photo panel through repeated refreshes and uses the saved gallery index",async()=>{
+    const initial=snapshot();
+    const ok={title:"Successful update",before:1,after:2,added:1};
+    const issue={title:"Missing photo",before:1,after:1,added:0,protected:"Photo transfer failed",issues:["Photo 3 · Missing (404)"],stageId:"batch",sourceCount:2};
+    initial.outstanding[0].plan={actions:[],galleries:[ok,issue]};
+    mocks.fetch.mockResolvedValue({ok:true,json:async()=>structuredClone(initial)});
+    render(<StockReviewsClient initial={initial} query={{report:"report"}} />);
+    for(let i=0;i<5;i++){
+      await tick();
+      expect(document.querySelectorAll("details[data-stock-kind=photos]")).toHaveLength(1);
+      expect(document.querySelector("details[data-stock-kind=photos]")).toHaveAttribute("open");
+      expect(screen.queryByText("Successful update")).toBeNull();
+      expect(screen.getByText("Photo 3 · Missing (404)")).toBeVisible();
+    }
+    photoAction.mockResolvedValue({message:"Kept"});
+    await act(async()=>{fireEvent.click(screen.getByRole("button",{name:"Keep current photos"}));});
+    expect(photoAction).toHaveBeenCalledWith({reportId:"report",index:1,operation:"keep"});
+  });
+  it("shows the outstanding photo instead of a previously applied stock change",()=>{
+    const initial=snapshot();
+    initial.outstanding[0].status="APPLIED";
+    initial.outstanding[0].plan={actions:[{kind:"update",listingId:"old",displayTitle:"Kona",sourceIdentityKey:"source"}],
+      galleries:[{title:"i30",before:7,after:7,protected:"Incomplete gallery",added:0}]};
+    render(<StockReviewsClient initial={initial} query={{report:"report"}}/>);
+    expect(screen.queryByText(/applied/i)).toBeNull();
+    expect(screen.queryByText(/1 actionable/)).toBeNull();
+    expect(screen.getByText("i30")).toBeVisible();
+    expect(screen.getByRole("button",{name:"Keep current photos"})).toBeEnabled();
+  });
+  it("omits photo controls entirely for a successfully updated gallery",()=>{
+    const initial=snapshot();
+    initial.outstanding[0].plan={actions:[],galleries:[{title:"Done",before:0,after:3,added:3}]};
+    render(<StockReviewsClient initial={initial} query={{report:"report"}}/>);
+    expect(screen.queryByText(/Photo synchronisation/)).toBeNull();
+  });
   it("separates failed scans and falls back to Needs attention when the last error is gone",()=>{
     const initial=snapshot();
     initial.outstanding[0].status="FAILED";
