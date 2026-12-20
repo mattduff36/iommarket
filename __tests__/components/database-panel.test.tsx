@@ -29,6 +29,7 @@ describe("preview mirror panel", () => {
     expect(screen.getByText(/replaces all preview data, including every account/i)).toBeInTheDocument();
     expect(screen.getByText(/all users will be signed out/i)).toBeInTheDocument();
     expect(screen.getByText(/Last successful refresh/)).toBeInTheDocument();
+    expect(screen.getByText(/keeps one backup of staging/i)).toBeInTheDocument();
     expect(screen.getByText("Manual only")).toBeInTheDocument();
     expect(screen.getByText(/no upcoming automatic refresh/i)).toBeInTheDocument();
     expect(screen.queryByText(/Next automatic refresh/)).not.toBeInTheDocument();

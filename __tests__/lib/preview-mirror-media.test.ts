@@ -14,17 +14,22 @@ const env = {
   IMAGEKIT_PRIVATE_KEY:"mock", IMAGEKIT_URL_ENDPOINT:"https://ik.imagekit.io/itraderim",
 } as NodeJS.ProcessEnv;
 const queued = () => mediaPlan([],source,[],"a",["a"]).pending;
-const ready = () => mediaPlan(queued(),[],[],"d",["d","c","b"]).eligible;
+const ready = () => mediaPlan(queued(),[],[],"b",["b"]).eligible;
 const asset = {fileId,filePath,isPrivateFile:true,size:123,updatedAt:"2020-01-01T00:00:00Z",versionInfo:{name:"Version 1"}};
 
 describe("post-refresh media retirement",()=>{
-  it("waits until the backup holding the file rolls off and renews protection on reuse",()=>{
-    expect(mediaPlan(queued(),[],[],"c",["c","b","a"]).eligible).toEqual([]);
+  it("protects the single retained backup and renews protection on reuse",()=>{
+    expect(mediaPlan(queued(),[],[],"a",["a"]).eligible).toEqual([]);
     expect(ready()).toHaveLength(1);
-    const reused=mediaPlan(queued(),table([{ value:"imagekit-private:"+filePath }],"SiteSetting"),[],"b",["b","a"]);
-    expect(mediaPlan(reused.pending,[],[],"d",["d","c","b"]).eligible).toEqual([]);
-    expect(mediaPlan(queued(),[],source,"d",["d","c","b"]).eligible).toEqual([]);
-    expect(mediaPlan(queued(),[],[],"d",["d"]).eligible).toEqual([]);
+    const reused=mediaPlan(queued(),table([{ value:"imagekit-private:"+filePath }],"SiteSetting"),[],"b",["b"]);
+    expect(reused.eligible).toEqual([]);
+    expect(reused.pending[0].heldBy).toBe("b");
+    expect(mediaPlan(queued(),[],source,"b",["b"]).eligible).toEqual([]);
+  });
+  it("defers cleanup if the retained backup does not match the committed refresh",()=>{
+    for (const ids of [[],["other"],["b","a"],["b","a","older"]]) {
+      expect(mediaPlan(queued(),[],[],"b",ids).eligible).toEqual([]);
+    }
   });
   it("excludes shared originals and refuses work during scrapes",()=>{
     for (const path of [filePath.replace("staging","production"),"/iommarket-migration/image/1.jpg"]) {

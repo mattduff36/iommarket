@@ -134,7 +134,8 @@ export async function mirrorWithClients(input: Input, sourceClient: PoolClient, 
     const copiedRows = data.reduce((n, t) => n + t.rows.length, 0);
     await destination.query("INSERT INTO preview_mirror.runs(id,trigger_kind,actor_id,copied_tables,copied_rows,verification,backup) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7)", [runId, input.trigger, input.actorId ?? null, names.length, copiedRows, JSON.stringify(verification), backup]);
     await destination.query("UPDATE preview_mirror.state SET generation_id=$1,last_success_at=now(),last_error=NULL WHERE id=1", [runId]);
-    await destination.query("DELETE FROM preview_mirror.runs WHERE id NOT IN (SELECT id FROM preview_mirror.runs ORDER BY completed_at DESC LIMIT 3)");
+    // Keep this transaction's verified recovery point even if timestamps tie.
+    await destination.query("DELETE FROM preview_mirror.runs WHERE id <> $1::uuid", [runId]);
     const retained = await destination.query<{id:string}>("SELECT id::text FROM preview_mirror.runs");
     const plan = mediaPlan(state.media_queue ?? [],backupData,data,runId,retained.rows.map(r=>r.id));
     await destination.query("UPDATE preview_mirror.state SET media_queue=$1::jsonb,media_summary=$2::jsonb WHERE id=1",

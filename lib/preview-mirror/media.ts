@@ -58,7 +58,7 @@ export function mediaPlan(previous: Candidate[], backup: TableData[], source: Ta
     }
   }
   const pending = Array.from(queue.values());
-  const safe = retained.includes(run) && new Set(retained).size === 3 && !stockActive(source) && !stockActive(backup);
+  const safe = retained.length === 1 && retained[0] === run && !stockActive(source) && !stockActive(backup);
   const eligible = safe ? pending.filter(item => !retained.includes(item.heldBy) && !referenced(item,current)) : [];
   return { pending, eligible };
 }

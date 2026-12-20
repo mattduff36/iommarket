@@ -60,7 +60,7 @@ export function DatabasePanel({ initialStatus, initialStatusError }: { initialSt
           <div><dt className="text-text-secondary">Last successful refresh</dt><dd className="mt-1 font-medium">{dateLabel(status?.lastSuccessAt ?? null, Boolean(status))}</dd></div>
           <div><dt className="text-text-secondary">Automatic refresh</dt><dd className="mt-1 font-medium">Manual only</dd></div>
         </dl>
-        <p className="mt-3 text-sm text-text-secondary">After each successful refresh, unused staging photos are removed once they are no longer needed by either site or the three retained backups. Shared production files are kept.</p>
+        <p className="mt-3 text-sm text-text-secondary">Each successful refresh keeps one backup of staging as it was just before the refresh. Cleanup keeps photos used by either site or that backup.</p>
         {status?.media && <p className="mt-2 text-sm">
           Last ImageKit cleanup removed {status.media.removed} files and freed {(status.media.bytes / 1048576).toFixed(1)} MB.
           {" "}{status.media.held} protected. {status.media.deferred} deferred until a later refresh.
