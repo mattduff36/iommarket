@@ -1,5 +1,6 @@
 "use server";
 
+import {listingPhotoDeliveryUrl} from "@/lib/images/delivery-widths";
 import {z} from "zod";
 import type {Prisma} from "@prisma/client";
 import {requireRole} from "@/lib/auth";
@@ -42,7 +43,7 @@ export async function reviewStockPhotos(input:unknown){
    const source=(stage?.after as unknown as Gallery[]|undefined)?.find(row=>row.id===id);
    if(!source?.urls)return stale;
    const images=await db.listingImage.findMany({where:{listingId:id,listing:{dealerId:report.dealerId}},orderBy:{order:"asc"}});
-   if(operation==="compare")return {comparison:{current:images.map(i=>i.url).filter(safe),dealer:source.urls.filter(safe),
+   if(operation==="compare")return {comparison:{current:images.map(i=>listingPhotoDeliveryUrl({id:i.id},"gallery","fit",640)),dealer:source.urls.filter(safe),
      complete:!!source.complete,link:source.sourceUrl&&safe(source.sourceUrl)?source.sourceUrl:null}};
    if(!source.urls.length||!source.sourceUrl)return {error:"No usable source gallery. Run a new dealer scan."};
    const replace=operation==="replace";

@@ -8,6 +8,14 @@ import type {GallerySummary} from "@/lib/dealer-stock-sync/gallery";
 import {useStockSnapshotRefresh} from "./use-stock-snapshot";
 
 type Comparison={current:string[];dealer:string[];link:string|null;complete?:boolean};
+function ComparisonPhoto({url,number}:{url:string;number:number}){
+ const [failed,setFailed]=useState(false);
+ return <div className="mt-1 flex aspect-[4/3] w-full items-center justify-center rounded bg-surface">
+  {failed?<span className="text-center text-amber-400">Photo {number} unavailable</span>:
+   <Image unoptimized referrerPolicy="no-referrer" src={url} width={320} height={240} alt={"Photo "+number}
+    onError={()=>setFailed(true)} className="h-full w-full object-contain" />}
+ </div>;
+}
 function issueSummary(g:GallerySummary){
  if(g.protected==="Photo download or upload failed")return g.stageId
   ?"This older scan did not record the cause. Retry to check the photo links."
@@ -88,7 +96,7 @@ export function PhotoReview({reportId,rows,editable,expanded=false}:{expanded?:b
     {compare.images.link&&<a href={compare.images.link} target="_blank" rel="noreferrer" className="text-neon-blue-400">Dealer listing ↗</a>}
     <div className="grid grid-cols-2 gap-2">{[compare.images.current,compare.images.dealer].map((urls,n)=><div key={n}>
      <strong>{n?"Dealer":"iTrader"} ({urls.length})</strong>
-     {urls.map((url,j)=><Image key={j} unoptimized referrerPolicy="no-referrer" src={url} width={320} height={220} alt={"Photo "+(j+1)} className="mt-1 w-full rounded object-contain" />)}
+     {urls.map((url,j)=><ComparisonPhoto key={j+":"+url} url={url} number={j+1} />)}
     </div>)}</div>
     {compare.images.complete&&compare.images.link&&compare.images.dealer.length>0&&!/incomplete|empty/i.test(g.protected??"")&&(confirm?<div>
       <p>Remove all {g.after} current photos, including the cover, and replace them with the dealer gallery? Duplicate images will be skipped.</p>

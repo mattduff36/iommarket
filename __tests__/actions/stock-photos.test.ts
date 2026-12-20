@@ -19,7 +19,7 @@ beforeEach(()=>{
  vi.clearAllMocks();mock.auth.mockResolvedValue({id:"admin"});
  mock.report.mockImplementation(async()=>structuredClone(report));
  mock.stage.mockResolvedValue({after:[{id:"listing",urls:["https://dealer/photo.jpg"],sourceUrl:"https://dealer/car",complete:false}]});
- mock.images.mockResolvedValue([{url:"https://current/image.jpg"}]);
+ mock.images.mockResolvedValue([{id:"image1",url:"imagekit-private:/hidden/current.jpg"}]);
 });
 it("authenticates before reading photo evidence",async()=>{
  mock.auth.mockRejectedValueOnce(Error("unauthorized"));
@@ -34,7 +34,7 @@ it("keeps current photos by updating only the review and audit",async()=>{
 });
 it("uses server-owned source evidence for comparison",async()=>{
  const result=await reviewStockPhotos({...input,operation:"compare",urls:["https://wrong/"]});
- expect(result).toMatchObject({comparison:{dealer:["https://dealer/photo.jpg"],current:["https://current/image.jpg"]}});
+ expect(result).toMatchObject({comparison:{dealer:["https://dealer/photo.jpg"],current:["/api/media/listing-photo?imageId=image1&source=listing&mode=fit&frame=gallery&w=640"]}});
  expect(mock.stage.mock.calls[0][0].where).toMatchObject({id:"batch",jobId:"job"});
  expect(mock.update).not.toHaveBeenCalled();
 });
