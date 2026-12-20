@@ -7,7 +7,7 @@ import {reviewStockPhotos} from "@/actions/admin/stock-photos";
 import type {GallerySummary} from "@/lib/dealer-stock-sync/gallery";
 import {useStockSnapshotRefresh} from "./use-stock-snapshot";
 
-type Comparison={current:string[];dealer:string[];link:string|null};
+type Comparison={current:string[];dealer:string[];link:string|null;complete?:boolean};
 function issueSummary(g:GallerySummary){
  if(g.protected==="Photo download or upload failed")return g.stageId
   ?"This older scan did not record the cause. Retry to check the photo links."
@@ -26,7 +26,7 @@ export function PhotoReview({reportId,rows,editable,expanded=false}:{expanded?:b
  const [compare,setCompare]=useState<{index:number;images:Comparison}|null>(null);
  const [confirm,setConfirm]=useState(false);
  const issues=rows.flatMap((g,i)=>g.protected?[i]:[]);
- const failures=issues.filter(i=>/failed/i.test(rows[i].protected??"")&&rows[i].stageId);
+ const failures=issues.filter(i=>/failed/i.test(rows[i].protected??"")&&rows[i].stageId&&!rows[i].missingSourcePage);
  async function run(operation:string,indices:number[]){
   if(busy)return;
   setConfirm(false);
@@ -77,7 +77,7 @@ export function PhotoReview({reportId,rows,editable,expanded=false}:{expanded?:b
    {editable&&<div className="mt-2 flex flex-wrap gap-2">
     {g.stageId&&<>
      {control("Compare photos","compare",[i])}
-     {!!g.sourceCount&&!/manual|ownership|above plan|ambiguous|changed during/i.test(g.protected??"")&&<>
+     {!!g.sourceCount&&!g.missingSourcePage&&!/manual|ownership|above plan|ambiguous|changed during/i.test(g.protected??"")&&<>
       {control("Retry","retry",[i])}{control("Sync available","append",[i])}</>}
     </>}
     {control("Keep current photos","keep",[i])}
@@ -90,7 +90,7 @@ export function PhotoReview({reportId,rows,editable,expanded=false}:{expanded?:b
      <strong>{n?"Dealer":"iTrader"} ({urls.length})</strong>
      {urls.map((url,j)=><Image key={j} unoptimized referrerPolicy="no-referrer" src={url} width={320} height={220} alt={"Photo "+(j+1)} className="mt-1 w-full rounded object-contain" />)}
     </div>)}</div>
-    {compare.images.dealer.length>0&&!/incomplete|empty/i.test(g.protected??"")&&(confirm?<div>
+    {compare.images.complete&&compare.images.link&&compare.images.dealer.length>0&&!/incomplete|empty/i.test(g.protected??"")&&(confirm?<div>
       <p>Remove all {g.after} current photos, including the cover, and replace them with the dealer gallery? Duplicate images will be skipped.</p>
       {control("Confirm replacement","replace",[i])}</div>:<Button variant="ghost" type="button" onClick={()=>setConfirm(true)}>Replace gallery</Button>)}
     <Button variant="ghost" type="button" onClick={()=>{setConfirm(false);setCompare(null);}}>Close comparison</Button>

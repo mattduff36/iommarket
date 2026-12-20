@@ -45,6 +45,15 @@ describe("stock page retained snapshot", () => {
     await act(async()=>{fireEvent.click(screen.getByRole("button",{name:"Keep current photos"}));});
     expect(photoAction).toHaveBeenCalledWith({reportId:"report",index:1,operation:"keep"});
   });
+  it("offers comparison without unusable retry controls when the dealer page is missing",()=>{
+    const initial=snapshot();
+    initial.outstanding[0].plan={actions:[],galleries:[{title:"Tucson",before:20,after:20,added:0,
+      protected:"Incomplete gallery",stageId:"batch",sourceCount:3,missingSourcePage:true}]};
+    render(<StockReviewsClient initial={initial} query={{report:"report"}}/>);
+    expect(screen.getByRole("button",{name:"Compare photos"})).toBeEnabled();
+    expect(screen.queryByRole("button",{name:"Retry"})).toBeNull();
+    expect(screen.queryByRole("button",{name:"Sync available"})).toBeNull();
+  });
   it("shows the outstanding photo instead of a previously applied stock change",()=>{
     const initial=snapshot();
     initial.outstanding[0].status="APPLIED";

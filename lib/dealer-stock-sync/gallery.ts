@@ -25,7 +25,7 @@ export type Gallery = {
   photos: Photo[]; uploads: Import[]; protected?: string; issues?: string[]; excluded: number;
 };
 export type GallerySummary = {
-  stageId?:string; listingId?: string; revision?: number; paused?: boolean; resolution?: string; sourceCount?: number;
+  stageId?:string; listingId?: string; revision?: number; paused?: boolean; resolution?: string; sourceCount?: number; missingSourcePage?:boolean;
   title: string; before: number; after: number; added: number; removed: number;
   replaced: number; reordered: boolean; mainChanged: boolean; protected?: string; issues?: string[]; excluded: number;
 };
@@ -37,7 +37,7 @@ export function summarizeGallery(g: Gallery): GallerySummary {
   const replaced = Math.min(added, removed);
   const common = next.filter(id => g.original.includes(id));
   return { listingId:g.id, revision:g.revision, ...(g.paused && {paused:true}),
-    ...(g.urls && {sourceCount:g.urls.length}), title: g.title, before: g.original.length, after: next.length,
+    ...(g.urls && !g.sourceUrl && {missingSourcePage:true}), ...(g.urls && {sourceCount:g.urls.length}), title: g.title, before: g.original.length, after: next.length,
     added: added - replaced, removed: removed - replaced, replaced,
     reordered: g.original.filter(id => next.includes(id)).some((id,i) => common[i] !== id),
     mainChanged: next[0] !== g.original[0], excluded: g.excluded,
@@ -236,7 +236,7 @@ export async function stageGallery(job: DesktopJobRecord, owner: string, result:
     if ((pause?.after as {paused?:boolean}|undefined)?.paused) {g.paused=true;rows.push(g);continue;}
     if (!managed) g.protected = "Manual photos or unknown ownership";
     else if (!urls.length) g.protected = "Empty gallery. The dealer supplied no photo links.";
-    else if (!vehicle.sourceUrl) g.protected = "Incomplete gallery. The vehicle page could not be verified.";
+    else if (!vehicle.sourceUrl) g.protected = "The stock feed supplied no vehicle page link. Only preview photos were available. Run a new scan when the dealer publishes the link.";
     else if (images.length > limit) g.protected = "Existing gallery above plan limit";
     else {
       if(!source.galleryComplete) g.protected="Incomplete gallery. The dealer page did not confirm the full photo list.";

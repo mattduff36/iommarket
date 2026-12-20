@@ -43,7 +43,7 @@ export async function reviewStockPhotos(input:unknown){
    if(!source?.urls)return stale;
    const images=await db.listingImage.findMany({where:{listingId:id,listing:{dealerId:report.dealerId}},orderBy:{order:"asc"}});
    if(operation==="compare")return {comparison:{current:images.map(i=>i.url).filter(safe),dealer:source.urls.filter(safe),
-     link:source.sourceUrl&&safe(source.sourceUrl)?source.sourceUrl:null}};
+     complete:!!source.complete,link:source.sourceUrl&&safe(source.sourceUrl)?source.sourceUrl:null}};
    if(!source.urls.length||!source.sourceUrl)return {error:"No usable source gallery. Run a new dealer scan."};
    const replace=operation==="replace";
    if(replace&&(!source.complete||!source.urls.length))return {error:"Replacement requires a complete dealer gallery."};
@@ -57,7 +57,7 @@ export async function reviewStockPhotos(input:unknown){
    const previous=baseline?.after as {photos:Photo[];revision:number}|undefined;
    const saved=previous?.revision===g.revision?previous?.photos:undefined;
    prepared={...source,original:images.map(i=>i.publicId),revision:g.revision!,photos:[],uploads:[],partial:false,
-    protected:!source.complete||operation==="append"?"Incomplete or empty gallery":undefined};
+    protected:!source.complete?"Incomplete gallery. The dealer page did not confirm the full photo list.":operation==="append"?"Only available photos were synced. Check the gallery before replacing existing photos.":undefined};
    await collectGallery(prepared,source.urls.slice(0,limit),replace?[]:saved??[],report.binding.registryKey,report.scrapeRunId,()=>{},undefined,undefined,
      replace||saved?[]:images,limit);
    if(prepared.protected&&(replace||!prepared.partial)){
@@ -79,7 +79,8 @@ export async function reviewStockPhotos(input:unknown){
     if(newer||await tx.dealerStockSyncJob.findFirst({where:{bindingId:report.bindingId,status:{in:["QUEUED","LEASED"]}},select:{id:true}}))return stale;
     await tx.$queryRaw`SELECT id FROM "Listing" WHERE id=${id} FOR UPDATE`;
     const snapshot=await loadStockSyncSnapshot(report.dealerId,actions,tx);
-    if(!snapshot||!snapshot.binding.enabled||!snapshot.binding.verifiedAt||snapshot.binding.id!==report.bindingId||
+    // Weekly scheduling is independent of verified, manual admin actions.
+    if(!snapshot||!snapshot.binding.verifiedAt||snapshot.binding.id!==report.bindingId||
        dealerSyncBlockReason({...snapshot.dealer,role:snapshot.dealer.role as "DEALER"})||
        !snapshot.listings.some(l=>l.id===id&&l.photoRevision===g.revision&&l.status==="LIVE"))return stale;
     if(failure){
