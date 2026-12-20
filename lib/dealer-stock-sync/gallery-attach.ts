@@ -18,6 +18,7 @@ export async function attachGalleries(tx: Prisma.TransactionClient, jobId:string
   const receipts:Gallery["uploads"] = [];
   const touched = new Set<string>();
   const removedIds:string[] = [];
+  const moves: { id: string; order: number }[] = [];
   const additions:Prisma.ListingImageCreateManyInput[] = [];
   const cleanup:Prisma.ListingImageCleanupJobCreateManyInput[] = [];
   const audit:Prisma.DealerStockSyncAuditCreateManyInput[] = [];
@@ -44,7 +45,7 @@ export async function attachGalleries(tx: Prisma.TransactionClient, jobId:string
           const delivery = cleanupDeliveryForRemovedImage(image);
           if (delivery) cleanup.push({...delivery,reason:"stock-gallery-refresh"});
         } else if (order !== image.order) {
-          await tx.listingImage.update({where:{id:image.id},data:{order}});
+          moves.push({ id: image.id, order });
         }
       }
       for (const image of g.uploads) {
@@ -59,6 +60,20 @@ export async function attachGalleries(tx: Prisma.TransactionClient, jobId:string
   }
   if (receipts.length) await claimManagedImportsForAttachment(tx,receipts);
   if (removedIds.length) await tx.listingImage.deleteMany({where:{id:{in:removedIds}}});
+  if (moves.length) {
+    // (listingId, order) is unique even between statements. Park moving rows
+    // above every current and final slot before assigning the new positions.
+    const highest = images.reduce((max, image) => Math.max(max, image.order), 0);
+    const increment = Math.max(highest + 1, dealerPhotoLimit(snapshot.dealer.tier));
+    const parked = await tx.listingImage.updateMany({
+      where: { id: { in: moves.map(move => move.id) } },
+      data: { order: { increment } },
+    });
+    if (parked.count !== moves.length) throw new Error("Gallery changed during reorder");
+    for (const { id, order } of moves) {
+      await tx.listingImage.update({ where: { id }, data: { order } });
+    }
+  }
   if (additions.length) await tx.listingImage.createMany({data:additions});
   if (cleanup.length) await tx.listingImageCleanupJob.createMany({data:cleanup});
   if (touched.size) {
