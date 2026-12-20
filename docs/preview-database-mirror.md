@@ -22,3 +22,9 @@ Each successful refresh retains an encrypted pre-replacement snapshot in `previe
 
 Operational checks: inspect `preview_mirror.state` and the latest run verification summaries; confirm no mirror cron job or dispatcher remains. Avoid logging account rows, passwords, connection strings, secrets or queued authentication headers.
 
+
+## Staging ImageKit cleanup
+
+Manual refresh records displaced staging image IDs and paths in the private mirror state. Install the updated preview setup SQL before use. A queued or leased stock job prevents replacement. Only a confirmed commit allows cleanup. Each file stays protected until the last snapshot that referenced it has left the three-backup rotation. Shared production and migration originals are outside the allowed paths.
+
+The refresh rechecks the live databases, backup IDs and ImageKit metadata before deleting batches of private, single-version staging files older than one day. The cleanup has a time limit. Unconfirmed work stays in the queue for the next manual refresh. After signing back in, the database page shows confirmed deletions, bytes freed and protected or deferred counts. No cron job is involved.

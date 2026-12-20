@@ -9,6 +9,8 @@ import { startReadOnlySource } from "./reader";
 import { MIRROR_FINGERPRINT_SQL, mirrorSchemaCompatibility } from "./schema";
 import { requiredMirrorTables, assertSamePublicCatalog } from "./coverage";
 import { AUTH_ACCOUNTS, AUTH_RUNTIME, assertSupportedAuth, authTables, capture, insertTable, publicTables, qualified, tableDigest, verifyCopy, type TableData } from "./copy";
+import { mediaPlan, stockActive, type Candidate, type CleanupSummary } from "./media";
+import { finishMediaCleanup, pendingSummary } from "./media-cleanup";
 import { encryptedBackup, recordProvenance } from "./store";
 import { MIRROR_DEADLINE_MS, MIRROR_LOCK_A, MIRROR_LOCK_B } from "./limits";
 
@@ -21,7 +23,7 @@ function assertManualTrigger(input: Input) {
 type Input = { trigger: "manual" | "automatic"; actorId?: string };
 export type MirrorResult = { status: "applied" | "not-due" | "busy"; runId?: string; copiedTables?: number; copiedRows?: number };
 type ForeignKey = { table_name: string; name: string; definition: string; deferrable: boolean; deferred: boolean };
-type State = { generation_id: string | null; last_success_at: Date | null; last_attempt_at: Date | null; last_error: string | null };
+type State = { media_queue?: Candidate[]; media_summary?: CleanupSummary; generation_id: string | null; last_success_at: Date | null; last_attempt_at: Date | null; last_error: string | null };
 
 async function readState(client: PoolClient): Promise<State> {
   const exists = await client.query("SELECT to_regclass('preview_mirror.state') IS NOT NULL AS present");
@@ -39,7 +41,7 @@ export async function readMirrorStatus(env: NodeJS.ProcessEnv = process.env) {
     try {
       const state = await readState(client);
       const last = state.last_success_at?.getTime() ?? null;
-      return { lastSuccessAt: last == null ? null : new Date(last).toISOString(), nextAutomaticAt: null, lastError: state.last_error };
+      return { lastSuccessAt: last == null ? null : new Date(last).toISOString(), nextAutomaticAt: null, lastError: state.last_error, media: state.media_summary };
     } finally { client.release(); }
   } finally { await pool.end(); }
 }
@@ -83,7 +85,7 @@ async function replaceData(client: PoolClient, source: TableData[], tables: stri
 }
 
 /** Internal shared engine. Callers cannot choose connections through HTTP inputs. */
-export async function mirrorWithClients(input: Input, sourceClient: PoolClient, destination: PoolClient, key: string): Promise<MirrorResult> {
+export async function mirrorWithClients(input: Input, sourceClient: PoolClient, destination: PoolClient, key: string, env: NodeJS.ProcessEnv = process.env): Promise<MirrorResult> {
   assertManualTrigger(input);
   const started = Date.now(), runId = randomUUID();
   let sourceOpen = false, destinationOpen = false, locked = false;
@@ -120,6 +122,9 @@ export async function mirrorWithClients(input: Input, sourceClient: PoolClient, 
       const target = backupData.find((t) => t.schema === "auth" && t.name === table.name);
       if (JSON.stringify(table.columns) !== JSON.stringify(target?.columns)) throw new PreviewMirrorError("Authentication schemas differ. Nothing was replaced.");
     }
+    if (stockActive(backupData) || stockActive(data)) {
+      throw new PreviewMirrorError("A stock job is queued or running. Wait until it finishes before refreshing staging.");
+    }
     const backup = encryptedBackup(backupData, runId, key);
     deadline();
     await replaceData(destination, data, names);
@@ -130,9 +135,17 @@ export async function mirrorWithClients(input: Input, sourceClient: PoolClient, 
     await destination.query("INSERT INTO preview_mirror.runs(id,trigger_kind,actor_id,copied_tables,copied_rows,verification,backup) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7)", [runId, input.trigger, input.actorId ?? null, names.length, copiedRows, JSON.stringify(verification), backup]);
     await destination.query("UPDATE preview_mirror.state SET generation_id=$1,last_success_at=now(),last_error=NULL WHERE id=1", [runId]);
     await destination.query("DELETE FROM preview_mirror.runs WHERE id NOT IN (SELECT id FROM preview_mirror.runs ORDER BY completed_at DESC LIMIT 3)");
+    const retained = await destination.query<{id:string}>("SELECT id::text FROM preview_mirror.runs");
+    const plan = mediaPlan(state.media_queue ?? [],backupData,data,runId,retained.rows.map(r=>r.id));
+    await destination.query("UPDATE preview_mirror.state SET media_queue=$1::jsonb,media_summary=$2::jsonb WHERE id=1",
+      [JSON.stringify(plan.pending),JSON.stringify(pendingSummary(plan.pending,plan.eligible))]);
     deadline();
     await destination.query("COMMIT");
     destinationOpen = false;
+    // A failed or uncertain commit must never reach ImageKit. A provider outage
+    // after commit leaves the queue intact and the verified refresh successful.
+    await finishMediaCleanup(sourceClient,destination,runId,plan,env,Math.min(started+270_000,Date.now()+32_000))
+      .catch(()=>console.warn("Preview media cleanup deferred until the next refresh."));
     return { status: "applied", runId, copiedTables: names.length, copiedRows };
   } catch (error) {
     if (destinationOpen) await destination.query("ROLLBACK").catch(() => undefined);
@@ -154,7 +167,7 @@ export async function refreshPreviewMirror(input: Input, env: NodeJS.ProcessEnv 
   try {
     target = await targetPool.connect();
     source = await sourcePool.connect();
-    return await mirrorWithClients(input, source, target, env.PREVIEW_MIRROR_ENCRYPTION_KEY!);
+    return await mirrorWithClients(input, source, target, env.PREVIEW_MIRROR_ENCRYPTION_KEY!, env);
   } finally {
     source?.release(true); target?.release(true);
     await Promise.all([sourcePool.end(), targetPool.end()]);

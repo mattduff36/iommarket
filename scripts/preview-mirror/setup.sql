@@ -37,3 +37,6 @@ CREATE TABLE IF NOT EXISTS preview_mirror.protected_references (
   PRIMARY KEY(generation_id, kind, value)
 );
 REVOKE ALL ON ALL TABLES IN SCHEMA preview_mirror FROM PUBLIC, anon, authenticated;
+ALTER TABLE preview_mirror.state
+  ADD COLUMN IF NOT EXISTS media_queue jsonb NOT NULL DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS media_summary jsonb;
