@@ -9,13 +9,14 @@ import { changeStockResultHistory } from "@/actions/admin/stock-result-history";
 import type { ResultHistoryEntry, ResultHistoryState } from "@/lib/dealer-stock-sync/result-history";
 
 const History = createContext<{ entries: ResultHistoryEntry[]; view: ResultHistoryState }>({ entries: [], view: "active" });
-const BUTTON = "min-h-11 rounded-md border border-border px-3 text-sm hover:bg-surface-elevated disabled:opacity-50";
+const BUTTON = "min-h-9 pointer-coarse:min-h-11 rounded-md border border-border px-3 text-sm hover:bg-surface-elevated disabled:opacity-50";
 
 export function StockResultHistory({ entries, view, actions, filters, matches, children }: {
   entries: ResultHistoryEntry[]; view: ResultHistoryState; actions?: ReactNode; filters?:ReactNode; matches?:(id:string)=>boolean; children: ReactNode;
 }) {
   const visible = entries.filter(entry => entry.state === view);
   return <History.Provider value={{ entries:matches?entries.filter(e=>matches(e.id)):entries, view }}>
+    <div className="space-y-3">
     <div className="flex flex-wrap items-center gap-3">
       <h2 id="stock-review-results" className="text-xl font-semibold text-text-primary">Results</h2>
       <nav aria-label="Result history" className="flex flex-wrap gap-2">
@@ -29,7 +30,7 @@ export function StockResultHistory({ entries, view, actions, filters, matches, c
     </div>
     {filters}
     {actions}
-    <p className="text-sm text-text-secondary">Applied and no change results are archived automatically.</p>
+    </div>
     {visible.length === 0 ? <p className="text-sm text-text-secondary">{view === "active" ? "Nothing needs attention." : `No ${view} results.`}</p> : null}
     {children}
   </History.Provider>;

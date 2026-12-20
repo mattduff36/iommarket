@@ -140,25 +140,30 @@ function ReportCard({ report, progress, open, onToggle, detail, bulk, counts }: 
   const when = new Date(report.createdAt).toLocaleString("en-GB", { timeZone: "Europe/London" });
   return (
     <li id={`stock-review-result-${report.id}`} className={`relative isolate rounded-lg border px-4 py-3 text-sm transition-colors ${open ? "border-neon-blue-500 bg-neon-blue-500/5" : "border-border bg-surface"}`}>
-      <h2 className="mb-1 text-lg font-semibold text-text-primary">{report.binding.dealer.name}</h2>
-      <div className="flex flex-wrap items-start justify-between gap-3"><p className="font-medium text-text-primary">
-        <span className={STOCK_STATUS_BADGE + " " + stockStatusColour(badgeStatus)}>{outcome}</span> · {visibleCount} vehicles
-      </p><div className="relative z-10"><StockResultActions direct id={report.id} /></div></div>
+      <div className="flex flex-wrap items-center gap-x-3">
+        <h2 className="text-lg font-semibold text-text-primary">{report.binding.dealer.name}</h2>
+        <p className="text-xs text-text-secondary">
+          {outcome!=="Check photos"&&<><span className={STOCK_STATUS_BADGE + " " + stockStatusColour(badgeStatus)}>{outcome}</span> · </>}{visibleCount} vehicles
+        </p>
+        <time className="text-xs text-text-tertiary" dateTime={new Date(report.createdAt).toISOString()}>{when}</time>
+      <button type="button" id={`review-toggle-${report.id}`} aria-label={open?"Close dealer stock review":"Open dealer stock review"} aria-expanded={open} aria-controls={open ? "stock-review-detail" : undefined} onClick={onToggle} className="ml-auto min-h-9 cursor-pointer pointer-coarse:min-h-11 text-left font-medium text-neon-blue-400 after:absolute after:inset-0 after:rounded-lg hover:underline">
+        {open ? "Close ×" : "Review ›"}
+      </button>
+      </div>
       {removals&&<p>{removals}</p>}
+      {galleries.length>0&&<p className="text-xs text-text-secondary">{updated} galleries updated · {galleries.filter(g=>!g.protected&&!g.added&&!g.removed&&!g.replaced&&!g.reordered).length} unchanged</p>}
       {counts?.some(Boolean)&&<div className="my-2"><ResultBadges counts={counts} select={i=>{if(!open)onToggle();jumpToGroup(i);}} /></div>}
-      {galleries.length>0&&<p>{updated} galleries updated · {galleries.filter(g=>!g.protected&&!g.added&&!g.removed&&!g.replaced&&!g.reordered).length} unchanged</p>}
       {progress && <p className="text-text-primary">{progress}</p>}
-      <time className="block text-xs text-text-tertiary" dateTime={new Date(report.createdAt).toISOString()}>{when}</time>
       {outcome === "No change" ? <p className="text-text-secondary">Nothing to approve. Listings were not changed.</p> : null}
       {report.status === "APPROVED" ? <p className="text-text-secondary">{report.applyRecovery?.retryable ? "Open this review to retry the approved changes or run a fresh check." : report.applyRecovery?.activeJob ? "This dealer has a stock task queued or processing." : "Open this review to check processing status or run a fresh check."}</p> : null}
       {report.status === "APPLIED" ? <p className="text-text-secondary">Listings from this approved plan were applied.</p> : null}
       {report.status === "FAILED" && report.failureReason ? <p className="text-text-secondary">{stockSyncReason(report.failureReason)}</p> : null}
       {warning?.coverageWarning ? <p className="text-text-secondary">{warning.coverageWarning}</p> : null}
       {warning?.capacityWarning ? <p className="text-text-secondary">{warning.capacityWarning}</p> : null}
-      {bulk}
-      <button type="button" id={`review-toggle-${report.id}`} aria-expanded={open} aria-controls={open ? "stock-review-detail" : undefined} onClick={onToggle} className="mt-2 flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 text-left font-medium text-neon-blue-400 after:absolute after:inset-0 after:rounded-lg hover:underline">
-        {open ? "Close dealer stock review" : "Open dealer stock review"}<span aria-hidden="true">{open ? "−" : "+"}</span>
-      </button>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+        {bulk}
+        <div className="relative z-10 ml-auto max-w-full"><StockResultActions direct id={report.id} /></div>
+      </div>
       {detail && <div className="relative z-10 mt-3 border-t border-border pt-4">{detail}</div>}
     </li>
   );
@@ -263,7 +268,7 @@ export function StockReviewsClient({ initial, query, pairing, offlineStatus, ora
             claimed: readQueuedReviewBatches(report.plan).filter(batch => snapshot.batchStatuses?.[batch.reportId] !== "SUCCEEDED").flatMap(batch => batch.actions) }];
         });
   const cardProps=(id:string)=>({counts:counts.get(id),bulk:historyView==="active"&&bulkReports.some(r=>r.id===id)?
-    <div className="relative z-10 my-2 w-fit max-w-full"><BulkReviewActions scope={reportsById.get(id)?.binding.dealer.name} disabled={connectionLost} reports={bulkReports.filter(r=>r.id===id)} /></div>:null});
+    <div className="relative z-10 w-fit max-w-full"><BulkReviewActions scope={reportsById.get(id)?.binding.dealer.name} disabled={connectionLost} reports={bulkReports.filter(r=>r.id===id)} /></div>:null});
   const readyCount = outstanding.filter(report => report.status === "PENDING_REVIEW" && needsReview(actionsOf(report.plan).filter(action => !isSoldStockReviewAction(action)))).length;
 
   return (
@@ -308,13 +313,16 @@ export function StockReviewsClient({ initial, query, pairing, offlineStatus, ora
                   ))}
                   {dealer.jobs.map((job) => (
                     <StockResultVisibility key={job.id} ids={[job.id]}><li id={`stock-review-result-job:${job.id}`} className="relative isolate rounded-lg border border-border bg-surface px-4 py-3 text-sm">
-                      <h2 className="mb-1 text-lg font-semibold text-text-primary">{dealer.name}</h2>
-                      <div className="flex flex-wrap items-start justify-between gap-3"><p className="font-medium text-text-primary"><span className={STOCK_STATUS_BADGE + " " + stockStatusColour(job.status)}>{jobOutcome(job)}</span></p><div className="relative z-10"><StockResultActions direct id={job.id} /></div></div>
+                      <div className="flex flex-wrap items-center gap-x-3">
+                        <h2 className="text-lg font-semibold text-text-primary">{dealer.name}</h2>
+                        <span className={STOCK_STATUS_BADGE+" "+stockStatusColour(job.status)}>{jobOutcome(job)}</span>
+                        <span className="text-xs text-text-tertiary">{new Date(job.createdAt).toLocaleString("en-GB", { timeZone: "Europe/London" })}</span>
+                      <button type="button" id={`review-toggle-job:${job.id}`} aria-label={selectedJob?.id===job.id?"Close dealer stock review":"Open dealer stock review"} aria-expanded={selectedJob?.id === job.id} aria-controls={selectedJob?.id === job.id ? "stock-review-detail" : undefined} onClick={() => toggle(`job:${job.id}`)} className="ml-auto min-h-9 cursor-pointer pointer-coarse:min-h-11 text-left font-medium text-neon-blue-400 after:absolute after:inset-0 after:rounded-lg hover:underline">{selectedJob?.id===job.id?"Close ×":"Review ›"}</button>
+                      </div>
                       {job.status === "SUCCEEDED" ? <p className="text-sm text-text-secondary">Open the dealer stock review to check the saved result.</p> : null}
                       {job.status === "FAILED" && !job.reportId ? <p className="text-sm text-text-secondary">No report was saved.</p> : null}
-                      <p className="text-text-secondary">{new Date(job.createdAt).toLocaleString("en-GB", { timeZone: "Europe/London" })}</p>
                       {job.status === "FAILED" && job.error ? <p className="text-text-secondary">{job.error}</p> : null}
-                      <button type="button" id={`review-toggle-job:${job.id}`} aria-expanded={selectedJob?.id === job.id} aria-controls={selectedJob?.id === job.id ? "stock-review-detail" : undefined} onClick={() => toggle(`job:${job.id}`)} className="mt-2 flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 text-left font-medium text-neon-blue-400 after:absolute after:inset-0 after:rounded-lg hover:underline">{selectedJob?.id === job.id ? "Close dealer stock review" : "Open dealer stock review"}<span aria-hidden="true">{selectedJob?.id === job.id ? "−" : "+"}</span></button>
+                      <div className="mt-2 flex justify-end border-t border-border pt-2"><div className="relative z-10 max-w-full"><StockResultActions direct id={job.id} /></div></div>
                       {!wide && selectedJob?.id === job.id && <div className="relative z-10 mt-3 border-t border-border pt-4">{detail}</div>}
                     </li></StockResultVisibility>
                   ))}

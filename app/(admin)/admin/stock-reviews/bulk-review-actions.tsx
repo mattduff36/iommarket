@@ -83,7 +83,7 @@ export function BulkReviewActions({ reports, disabled, scope }: { scope?:string;
         const count = batches.reduce((sum, batch) => sum + batch[operation].length, 0);
         return <button type="button" key={operation} disabled={disabled || busy || !count || (approve && (!requestRun || worker?.stopping))}
           title={approve ? "Queue eligible additions and updates in this group. Proposed removals stay in review." : "Clear blocked and conflicting suggestions in this group. Existing listings are unaffected."}
-          className={"inline-flex min-h-11 items-center gap-2 rounded-md border border-border px-3 text-sm hover:bg-surface-elevated disabled:opacity-50 " + (approve ? "text-neon-blue-400" : "text-neon-red-400")}
+          className={"inline-flex min-h-9 pointer-coarse:min-h-11 items-center gap-2 rounded-md border border-border px-3 text-sm hover:bg-surface-elevated disabled:opacity-50 " + (approve ? "text-neon-blue-400" : "text-neon-red-400")}
           onClick={() => scope?setConfirmation({operation,signature}):run(operation)}><Icon size={16} aria-hidden="true" />{approve ? "Approve eligible" : "Clear blocked"} ({count})</button>;
       })}
     </div>
