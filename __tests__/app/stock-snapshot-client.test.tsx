@@ -25,6 +25,29 @@ beforeEach(() => { vi.useFakeTimers(); vi.clearAllMocks(); vi.stubGlobal("fetch"
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 const tick = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(15_000); }); };
 describe("stock page retained snapshot", () => {
+  it("separates failed scans and falls back to Needs attention when the last error is gone",()=>{
+    const initial=snapshot();
+    initial.outstanding[0].status="FAILED";
+    const view=render(<StockReviewsClient initial={initial} query={{history:"errors"}}/>);
+    expect(screen.getAllByRole("link").filter(a=>a.textContent?.includes("(")).map(a=>a.textContent)).toEqual(["Needs attention (0)","Errors (1)","Archived (0)","Deleted (0)"]);
+    fireEvent.click(screen.getByRole("button",{name:"Archive"}));
+    expect(screen.getByRole("button",{name:"Confirm archive"})).toBeEnabled();
+    view.unmount();
+    render(<StockReviewsClient initial={snapshot()} query={{history:"errors"}}/>);
+    expect(screen.queryByRole("link",{name:/Errors/})).toBeNull();
+    expect(screen.getByRole("link",{name:"Needs attention (1)"})).toHaveAttribute("aria-current","page");
+  });
+  it("shows photo filters and keeps both approval scopes with individual history controls",()=>{
+    const initial=snapshot();
+    initial.outstanding[0].plan={actions:[],galleries:[{title:"Vehicle",before:2,after:2,protected:"Empty gallery"}]};
+    render(<StockReviewsClient initial={initial} query={{}}/>);
+    const filter=screen.getAllByRole("button",{name:/Check photos 1/})[0];
+    expect(filter).toHaveAttribute("aria-pressed","false");
+    fireEvent.click(filter);
+    expect(filter).toHaveAttribute("aria-pressed","true");
+    expect(screen.getAllByRole("button",{name:/Approve eligible/})).toHaveLength(2);
+    expect(screen.queryByRole("button",{name:/Archive all|Delete all/})).toBeNull();
+  });
   it("shows recovery when the old failed notification is deleted and absent from recent jobs", () => {
     const initial = snapshot();
     initial.outstanding[0] = { ...initial.outstanding[0], status: "APPROVED",
@@ -37,7 +60,7 @@ describe("stock page retained snapshot", () => {
     expect(screen.getByRole("button", { name: "Retry approved changes" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Run a fresh check" })).toBeEnabled();
     expect(screen.getAllByText("Apply failed").length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole("button", {name:"More actions"}));
+
     expect(screen.getByRole("button", { name: "Archive" })).toBeDisabled();
   });
   it("retains results and selection on connection failure, then updates without navigation", async () => {

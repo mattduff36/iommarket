@@ -4,6 +4,24 @@ import { attachGalleries } from "@/lib/dealer-stock-sync/gallery-attach";
 vi.mock("@/lib/db", () => ({ db: {} }));
 
 describe("gallery attachment under the unique listing and order constraint", () => {
+  it("isolates a failed gallery and keeps the other gallery inside the fenced transaction",async()=>{
+    const cars=["bad","good"];
+    const sql=vi.fn();
+    const tx={
+      $executeRaw:sql,
+      dealerStockSyncAudit:{findMany:async()=>[{id:"stage",after:cars.map(id=>({id,key:id,revision:0,original:[id,"old"+id],photos:[{publicId:id}],uploads:[]}))}],createMany:vi.fn()},
+      listingImage:{findMany:async()=>cars.flatMap(id=>[id,"old"+id].map((publicId,order)=>({listingId:id,publicId,id:publicId,order}))),
+        deleteMany:async({where}:{where:{id:{in:string[]}}})=>{if(where.id.in.includes("oldbad"))throw Error("constraint");}},
+      listing:{updateMany:vi.fn().mockResolvedValue({count:1})}
+    };
+    const snapshot={dealer:{tier:"PRO",id:"dealer"},listings:cars.map(id=>({id,status:"LIVE",photoRevision:0,reviewSourceIdentity:id}))};
+    const result=await attachGalleries(tx as unknown as Parameters<typeof attachGalleries>[0],"job","hash",
+      snapshot as unknown as Parameters<typeof attachGalleries>[3],cars.map(id=>({kind:"unchanged",listingId:id,sourceIdentityKey:id})));
+    expect(result.summaries[0]).toMatchObject({protected:"Gallery save failed",after:2});
+    expect(result.summaries[1]).toMatchObject({after:1,revision:1});
+    expect(sql.mock.calls.filter(args=>args[0][0].startsWith("ROLLBACK"))).toHaveLength(2);
+    expect(tx.listing.updateMany).toHaveBeenCalledTimes(1);
+  });
   it.each([
     ["Mercedes swap", "AB", "BA"],
     ["Toyota rotation", "ABCD", "CABD"],
@@ -16,7 +34,7 @@ describe("gallery attachment under the unique listing and order constraint", () 
       for (const [other, order] of positions) if (other !== id && order === target) throw Error("P2002");
       positions.set(id, target);
     };
-    const tx = {
+    const tx = { $executeRaw:vi.fn(),
       dealerStockSyncAudit: {
         findMany: async () => [{ after: [{ id: "car", key: "key", revision: 0, original: [...before],
           photos: [...after].map(publicId => ({ publicId })), uploads: [] }] }],

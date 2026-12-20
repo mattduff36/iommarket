@@ -20,20 +20,23 @@ type Import = Awaited<ReturnType<typeof uploadManagedImport>>;
 export type Photo = { url: string; digest: string; publicId: string };
 export type Gallery = {
   id: string; key: string; revision: number; title: string; original: string[];
+  urls?: string[]; sourceUrl?: string; complete?: boolean; partial?: boolean; paused?: boolean;
   photos: Photo[]; uploads: Import[]; protected?: string; excluded: number;
 };
 export type GallerySummary = {
+  stageId?:string; listingId?: string; revision?: number; paused?: boolean; resolution?: string; sourceCount?: number;
   title: string; before: number; after: number; added: number; removed: number;
   replaced: number; reordered: boolean; mainChanged: boolean; protected?: string; excluded: number;
 };
 
 export function summarizeGallery(g: Gallery): GallerySummary {
-  const next = g.protected ? g.original : g.photos.map(p => p.publicId);
+  const next = g.paused || (g.protected && !g.partial) ? g.original : g.photos.map(p => p.publicId);
   const added = next.filter(id => !g.original.includes(id)).length;
   const removed = g.original.filter(id => !next.includes(id)).length;
   const replaced = Math.min(added, removed);
   const common = next.filter(id => g.original.includes(id));
-  return { title: g.title, before: g.original.length, after: next.length,
+  return { listingId:g.id, revision:g.revision, ...(g.paused && {paused:true}),
+    ...(g.urls && {sourceCount:g.urls.length}), title: g.title, before: g.original.length, after: next.length,
     added: added - replaced, removed: removed - replaced, replaced,
     reordered: g.original.filter(id => next.includes(id)).some((id,i) => common[i] !== id),
     mainChanged: next[0] !== g.original[0], excluded: g.excluded,
@@ -98,7 +101,7 @@ export async function indexLegacyPhotos(images: Pick<ListingImage,"publicId"|"im
 }
 
 export async function collectGallery(g: Gallery, urls: string[], previous: Photo[], registry: string,
-  jobId: string, guard: () => void, download = downloadSafeRemoteImage, upload = uploadManagedImport, legacy: ListingImage[] = []) {
+  jobId: string, guard: () => void, download = downloadSafeRemoteImage, upload = uploadManagedImport, legacy: ListingImage[] = [], limit = 70) {
   const seen = new Set<string>();
   const attempt = jobId + "-" + randomUUID();
   const deadline = Date.now() + 150_000;
@@ -107,12 +110,18 @@ export async function collectGallery(g: Gallery, urls: string[], previous: Photo
     for (let i = 0; i < urls.length; i += 5) {
       guard();
       if (Date.now() > deadline) throw new Error("Gallery deadline");
-      const files = await Promise.all(urls.slice(i,i+5).map(async url => {
+      const files = await Promise.allSettled(urls.slice(i,i+5).map(async url => {
         if (isDealerPlaceholderImage(url) || /placeholder|no[-_]?image|coming[-_]?soon|no[-_]?photo/i.test(url)) throw new Error("Placeholder");
-        const file = await download({ url });
+        const file = await download({ url }).catch(() => {
+          guard();
+          if (Date.now()>deadline) throw new Error("Gallery deadline");
+          return download({url});
+        });
         return { url, file, digest: createHash("sha256").update(file.bytes).digest("hex") };
       }));
-      const unique = files.filter(({digest}) => !seen.has(digest) && seen.add(digest));
+      guard();
+      if(files.some(f=>f.status==="rejected")) g.protected="Photo download or upload failed";
+      const unique = files.flatMap(f=>f.status==="fulfilled"?[f.value]:[]).filter(({digest}) => !seen.has(digest) && seen.add(digest));
       const next = await Promise.allSettled(unique.map(async ({file,url,digest}, offset) => {
         const old = previous.find(p => p.digest === digest);
         if (old) return { url, digest, publicId: old.publicId };
@@ -128,19 +137,34 @@ export async function collectGallery(g: Gallery, urls: string[], previous: Photo
           }
         }
         guard();
-        const order = g.photos.length + offset;
+        const order = i + offset;
         const publicId = previewImagePublicId(registry,g.key,attempt,order);
         const uploaded = await upload({ publicId, bytes:file.bytes, contentType:file.contentType ?? "", order });
         g.uploads.push(uploaded);
         return { url, digest, publicId };
       }));
       for (const item of next) {
-        if (item.status === "rejected") throw item.reason;
+        if (item.status === "rejected") { g.protected="Photo download or upload failed"; continue; }
         g.photos.push(item.value);
       }
     }
-    if (!g.photos.length) g.protected = "Empty gallery";
+    guard();
+    if (!g.photos.length && !g.protected) g.protected = "Empty gallery";
+    if (new Set(g.photos.map(p=>p.publicId)).size !== g.photos.length) {
+      g.protected="Ambiguous duplicates"; return g;
+    }
+    if(g.protected) {
+      // Only append verified additions. Preserve the cover, order and all original rows.
+      const retained = g.original.map(id=>previous.find(p=>p.publicId===id) ?? g.photos.find(p=>p.publicId===id));
+      const extra = g.photos.filter(p=>!g.original.includes(p.publicId)).slice(0,Math.max(0,limit-g.original.length));
+      if(retained.every((p):p is Photo=>!!p) && extra.length){
+        g.photos=[...retained,...extra];
+        g.partial=true;
+      } else {g.photos=[];g.uploads=[];}
+    }
+    g.uploads=g.uploads.filter(u=>g.photos.some(p=>p.publicId===u.publicId)).map(u=>({...u,order:g.photos.findIndex(p=>p.publicId===u.publicId)}));
   } catch {
+    guard();
     // Unattached managed imports retain their durable cleanup receipts.
     g.protected = "Photo download or upload failed";
     g.photos = []; g.uploads = [];
@@ -148,6 +172,7 @@ export async function collectGallery(g: Gallery, urls: string[], previous: Photo
   return g;
 }
 
+export const pauseKey = (id:string) => "stock-gallery-pause:" + id;
 export const galleryStage = "stock-gallery-stage";
 export const baselineKey = (id:string) => "stock-gallery:" + id;
 export const galleryRuns = new WeakMap<PipelineResult, string>();
@@ -180,13 +205,15 @@ export async function stageGallery(job: DesktopJobRecord, owner: string, result:
     const listing = snapshot.listings.find(l=>l.id === action?.listingId);
     if (!listing || !action || !matchedListing(action, listing) || vehicle.availability === "sold") continue;
     const id = listing.id;
-    const [images, audit] = await Promise.all([
+    const [images, audit, pause] = await Promise.all([
       db.listingImage.findMany({where:{listingId:id},orderBy:{order:"asc"}}),
       db.dealerStockSyncAudit.findFirst({where:{action:baselineKey(id)}, orderBy:{createdAt:"desc"},select:{after:true}}),
+      db.dealerStockSyncAudit.findFirst({where:{action:pauseKey(id)},orderBy:{createdAt:"desc"},select:{after:true}}),
     ]);
     const old = audit?.after as {revision:number;photos:Photo[]} | undefined;
     const urls = (vehicle.sourceImageUrls ?? []).slice(0,limit);
     const g: Gallery = {id,key,revision:listing.photoRevision,title:listing.title ?? key,
+      urls, ...(vehicle.sourceUrl && {sourceUrl:vehicle.sourceUrl}), complete:!!source.galleryComplete,
       original:images.map(i=>i.publicId),photos:[],uploads:[],excluded:Math.max(0,source.imageUrls.length-limit)};
     let managed = managedGallery(images,registry,key,g.revision,old);
     if (!managed && !old && images.some(i => /^iommarket\/listings\/(repair|import)\//.test(i.publicId))) {
@@ -196,12 +223,14 @@ export async function stageGallery(job: DesktopJobRecord, owner: string, result:
       });
       managed = matchesRepairRecord(images,registry,key,repair?.details);
     }
+    if ((pause?.after as {paused?:boolean}|undefined)?.paused) {g.paused=true;rows.push(g);continue;}
     if (!managed) g.protected = "Manual photos or unknown ownership";
-    else if (!source.galleryComplete || !urls.length || !vehicle.sourceUrl) g.protected = "Incomplete or empty gallery";
+    else if (!urls.length || !vehicle.sourceUrl) g.protected = "Incomplete or empty gallery";
     else if (images.length > limit) g.protected = "Existing gallery above plan limit";
     else {
+      if(!source.galleryComplete) g.protected="Incomplete or empty gallery";
       budget -= urls.length;
-      await collectGallery(g,urls,old?.photos ?? [],registry,job.id,guard,undefined,undefined,old ? [] : images);
+      await collectGallery(g,urls,old?.photos ?? [],registry,job.id,guard,undefined,undefined,old ? [] : images,limit);
       if (new Set(g.photos.map(p=>p.publicId)).size !== g.photos.length) g.protected = "Ambiguous duplicates";
     }
     rows.push(g);

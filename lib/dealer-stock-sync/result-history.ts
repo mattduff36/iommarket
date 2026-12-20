@@ -41,7 +41,7 @@ function hasDraftOwnership(plan: unknown) {
   return groups.some(group => Array.isArray(group) && group.some((action: PlanAction) => action && isStockDraftOwnedAction(action)));
 }
 
-export type ResultHistoryState = "active" | "archived" | "deleted";
+export type ResultHistoryState = "errors" | "active" | "archived" | "deleted";
 export const RESULT_HISTORY_ACTIONS = ["RESULT_ARCHIVED", "RESULT_DELETED", "RESULT_RESTORED"] as const;
 export type ResultHistoryAction = typeof RESULT_HISTORY_ACTIONS[number];
 
@@ -55,12 +55,13 @@ export function resultHistoryState(status: string, action: string | null, plan?:
     if (action === "RESULT_RESTORED") return "active";
     if (plan && typeof plan === "object" && "staleReview" in plan && plan.staleReview === true) return "active";
   }
+  if(status==="SUPERSEDED")return "archived";
   if (hasPendingSelection(plan) || hasDraftOwnership(plan)) return "active";
   if (action === "RESULT_DELETED") return "deleted";
   if (action === "RESULT_ARCHIVED") return "archived";
   if (action === "RESULT_RESTORED") return "active";
-  if (status === "SUPERSEDED") return canManageStockReport("PENDING_REVIEW", plan) ? "active" : "archived";
-  return ["APPLIED", "REJECTED"].includes(status) ? "archived" : "active";
+  if(photoResults(plan).some(g=>g.protected))return "active";
+  return ["APPLIED", "REJECTED","SUCCEEDED","CANCELLED"].includes(status) ? "archived" : "active";
 }
 
 export function canManageStockReport(status: string, plan: unknown): boolean {
@@ -72,6 +73,17 @@ export function canManageStockReport(status: string, plan: unknown): boolean {
   return plan.actions.every((action: PlanAction) =>
     action && typeof action.kind === "string" &&
     (["unchanged", "missing_once"].includes(action.kind) || isSoldStockReviewAction(action)));
+}
+
+// Moving a result is a visibility choice only. Never cancel queued work or change draft ownership.
+export function canMoveResult(status:string,plan:unknown){
+  return canManageStockReport(status,plan) || (["PENDING_REVIEW","FAILED","APPLIED","REJECTED"].includes(status) &&
+    !!plan && typeof plan==="object" && "actions" in plan && Array.isArray(plan.actions) && !readQueuedReviewBatches(plan).length);
+}
+export function visibleResultState(status:string,action:string|null,plan?:unknown):ResultHistoryState{
+  if(action==="RESULT_DELETED")return "deleted";
+  if(action==="RESULT_ARCHIVED")return "archived";
+  return resultHistoryState(status,action,plan);
 }
 
 export interface ResultHistoryEntry {

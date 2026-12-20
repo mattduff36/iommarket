@@ -51,11 +51,12 @@ async function loadJobs() {
       binding: { select: { dealer: { select: { id: true, name: true } } } },
       report: { select: { id: true, status: true } },
   } as const;
-  const [active, recent] = await Promise.all([
+  const [active, recent, failed] = await Promise.all([
     db.dealerStockSyncJob.findMany({ where: { status: { in: ["QUEUED", "LEASED"] } }, orderBy: { createdAt: "asc" }, select }),
     db.dealerStockSyncJob.findMany({ orderBy: { createdAt: "desc" }, take: RECENT_LIMIT, select }),
+    db.dealerStockSyncJob.findMany({where:{kind:"SCRAPE",status:"FAILED"},orderBy:{createdAt:"desc"},select}),
   ]);
-  return [...new Map([...active, ...recent].map(job => [job.id, job])).values()];
+  return [...new Map([...active, ...recent,...failed].map(job => [job.id, job])).values()];
 }
 
 async function loadHandoffReports(loadedIds: string[]) {
@@ -77,7 +78,7 @@ async function loadHandoffReports(loadedIds: string[]) {
 
 export async function loadStockReviewSnapshot() {
   await requireRole("ADMIN");
-  const [outstanding, recentReports, jobs, profiles, dashboard, publicDealers] = await Promise.all([
+  const [outstanding, recent, jobs, profiles, dashboard, publicDealers] = await Promise.all([
     loadReports(["PENDING_REVIEW", "APPROVED", "SUPERSEDED"]),
     loadReports(["APPLIED", "FAILED", "REJECTED"], RECENT_LIMIT),
     loadJobs(),
@@ -85,6 +86,11 @@ export async function loadStockReviewSnapshot() {
     getWorkerDashboard(),
     getMarketplaceDealerWhereWithSettings(null).then(where => db.dealerProfile.findMany({ where, select: { id: true } })),
   ]);
+  // Load older failures only when the recent window could have displaced them.
+  const failed=recent.length<RECENT_LIMIT?[]:await db.dealerStockSyncReport.findMany({
+    where:{status:"FAILED",id:{notIn:recent.map(r=>r.id)}},orderBy:{createdAt:"desc"},select:reportSelect
+  });
+  const recentReports=[...new Map([...recent,...failed].map(r=>[r.id,r])).values()];
   const publicDealerIds = new Set(publicDealers.map(dealer => dealer.id));
   const legacy = await loadHandoffReports([...outstanding, ...recentReports].map(report => report.id));
   const savedReports = [...recentReports, ...legacy];

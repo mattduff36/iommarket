@@ -24,6 +24,26 @@ function remote() {
   return {scan,download,upload};
 }
 describe("automatic gallery reconciliation",()=>{
+  it("retries a transient source failure without duplicating uploads",async()=>{
+    const {scan,download,upload}=remote();
+    download.mockRejectedValueOnce(Error("timeout"));
+    expect((await scan([first])).protected).toBeUndefined();
+    expect(download).toHaveBeenCalledTimes(2);
+    expect(upload).toHaveBeenCalledTimes(1);
+  });
+  it("appends successful photos around a failed file without losing the existing cover",async()=>{
+    const {scan,download}=remote();
+    const old=await scan([first]);
+    download.mockImplementation(async ({url})=>{
+      if(url===second)throw Error("missing");
+      return {bytes:Buffer.from(url),contentType:"image/jpeg"};
+    });
+    const updated=await scan([second,first+"extra",first+"extra"],old);
+    expect(updated.partial).toBe(true);
+    expect(updated.photos[0]).toEqual(old.photos[0]);
+    expect(updated.uploads.map(u=>u.order)).toEqual([1]);
+    expect(summarizeGallery(updated)).toMatchObject({after:2,added:1,removed:0,mainChanged:false});
+  });
   it("adds, reorders and removes photos without uploading unchanged bytes",async()=>{
     const {scan,upload}=remote();
     const a = await scan([first]);
@@ -47,7 +67,7 @@ describe("automatic gallery reconciliation",()=>{
   it.each(["download","upload","empty"])("keeps the complete original on %s failure",async kind=>{
     const {scan,download,upload}=remote();
     const a=await scan([first]);
-    if(kind==="download") download.mockRejectedValueOnce(new Error());
+    if(kind==="download") download.mockRejectedValue(new Error());
     if(kind==="upload") upload.mockRejectedValueOnce(new Error());
     const b=await scan(kind==="empty"?[]:[second],a);
     expect(b.protected).toBeTruthy();
