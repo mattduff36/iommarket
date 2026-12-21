@@ -11,6 +11,7 @@ type MirrorStatus = {
   lastSuccessAt: string | null;
   nextAutomaticAt: string | null;
   lastError: string | null;
+  media?: {removed:number;bytes:number;held:number;deferred:number} | null;
 };
 
 function dateLabel(value: string | null, available: boolean) {
@@ -59,6 +60,11 @@ export function DatabasePanel({ initialStatus, initialStatusError }: { initialSt
           <div><dt className="text-text-secondary">Last successful refresh</dt><dd className="mt-1 font-medium">{dateLabel(status?.lastSuccessAt ?? null, Boolean(status))}</dd></div>
           <div><dt className="text-text-secondary">Automatic refresh</dt><dd className="mt-1 font-medium">Manual only</dd></div>
         </dl>
+        <p className="mt-3 text-sm text-text-secondary">Each successful refresh keeps one backup of staging as it was just before the refresh. Cleanup keeps photos used by either site or that backup.</p>
+        {status?.media && <p className="mt-2 text-sm">
+          Last ImageKit cleanup removed {status.media.removed} files and freed {(status.media.bytes / 1048576).toFixed(1)} MB.
+          {" "}{status.media.held} protected. {status.media.deferred} deferred until a later refresh.
+        </p>}
         {!status ? <ReportableError as="p" className="mt-3 text-sm text-neon-red-500" role="alert">Refresh status is unavailable{initialStatusError ? `: ${initialStatusError}` : ". Reload this page to try again."} The refresh button is disabled until staging status can be verified.</ReportableError> : null}
         {status?.lastError ? <p className="mt-3 text-sm text-neon-red-500" role="status">The last refresh failed. Sensitive source details are hidden.</p> : null}
       </section>

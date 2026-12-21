@@ -196,8 +196,9 @@ describe("admin stock reviews", () => {
     expect(screen.getByText("Approved, not applied yet").parentElement).toHaveTextContent("Approved, not applied yet · 4 vehicles");
     expect(screen.getByText("Open this review to check processing status or run a fresh check.")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Open dealer stock review" })).toHaveLength(2);
-    expect(screen.getByRole("button", { name: "Approve eligible (1)" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Clear blocked (0)" })).toBeDisabled();
+    expect(screen.getAllByRole("button", { name: "Approve eligible (1)" })).toHaveLength(2);
+    for(const b of screen.getAllByRole("button",{name:"Approve eligible (1)"}))expect(b).toBeDisabled();
+    for(const b of screen.getAllByRole("button",{name:"Clear blocked (0)"}))expect(b).toBeDisabled();
   });
 
   it("shows a failed job with no report and does not treat a finished job as applied", async () => {
@@ -211,11 +212,12 @@ describe("admin stock reviews", () => {
         report: null,
         binding: { dealer: { id: "dealer-3", name: "No Report Motors" } },
       }),
-    ]);
+    ],"errors");
 
     expect(screen.getByText("No report was saved.")).toBeInTheDocument();
     expect(screen.getByText("Stock sync job failed.")).toBeInTheDocument();
-    expect(screen.getByText("Finished processing")).toBeInTheDocument();
+    expect(screen.queryByText("Finished processing")).not.toBeInTheDocument();
+    expect(screen.getByRole("link",{name:"Archived (1)"})).toBeInTheDocument();
     expect(screen.queryByText(/succeeded/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Applied", {exact:true})).not.toBeInTheDocument();
   });
@@ -260,7 +262,7 @@ describe("admin stock reviews", () => {
       report({ id: "empty", ...dealer("dealer-2", "Empty Motors"), plan: { actions: [] } }),
     ], [], [], "archived");
     expect(screen.getAllByText("No change")).toHaveLength(2);
-    for (const button of screen.getAllByRole("button", {name:"More actions"})) fireEvent.click(button);
+
     expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(2);
   });
@@ -268,7 +270,7 @@ describe("admin stock reviews", () => {
   it("shows a failed report and an empty history", async () => {
     await renderPage([], [
       report({ id: "failed-report", status: "FAILED", inventoryCount: 0, failureReason: "source-failed", plan: { actions: [] } }),
-    ]);
+    ],[],"errors");
 
     expect(screen.getByText("Failed").parentElement).toHaveTextContent("Failed · 0 vehicles");
     expect(screen.getByText("One or more website sections could not be checked.")).toBeInTheDocument();
@@ -349,7 +351,7 @@ it("automatically hides applied reports and does not leave their jobs behind", a
 it("retains superseded genuine no-change reviews in Archived", async () => {
   await renderPage([report({id:"old",status:"SUPERSEDED",plan:{actions:[{kind:"unchanged",sourceIdentityKey:"sourceVehicleId:old",listingId:null}]}})], [], [], "archived");
   expect(screen.getByText("No change", {exact:true})).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", {name:"More actions"}));
+
   expect(screen.queryByRole("button", {name:"Restore"})).not.toBeInTheDocument();
   expect(screen.getByRole("button", {name:"Delete"})).toBeInTheDocument();
 });

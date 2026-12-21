@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
-const { findMany } = vi.hoisted(() => ({findMany:vi.fn()}));
-vi.mock("@/lib/db",()=>({db:{dealerStockSyncAudit:{findMany}}}));
+const {findMany, query} = vi.hoisted(() => ({findMany:vi.fn(),query:vi.fn()}));
+vi.mock("@/lib/db",()=>({db:{$queryRaw:query,dealerStockSyncAudit:{findMany}}}));
 import { loadResultHistory } from "@/lib/dealer-stock-sync/result-history-store";
 beforeEach(()=>findMany.mockResolvedValue([]));
 it("loads saved history across sessions and retains no-change results",async()=>{
@@ -35,4 +35,21 @@ it("never hides active work even if it has an old history event",async()=>{
 it.each(["SUCCEEDED", "FAILED"])("archives a %s attempt once its approved report has been applied", async status => {
   const rows = await loadResultHistory([], [{id:"apply",status,reportId:"older-report",report:{status:"APPLIED"}}]);
   expect(rows[0]).toMatchObject({state:"archived",manageable:true});
+});
+
+it.each([
+  [["a","b"],1,"archived"],
+  [["a","other"],1,"active"],
+  [["a","a"],1,"active"],
+  [["a","b"],2,"active"],
+  [[],1,"active"],
+] as const)("checks every legacy ID in %j with %i audit versions",async(ids,versions,state)=>{
+  query.mockResolvedValue([{run:"old-run",ids,total:2,versions}]);
+  const g={title:"Identical titles",protected:"Download failed",before:1,after:1};
+  const rows=await loadResultHistory([
+    {id:"old",scrapeRunId:"old-run",status:"REJECTED",createdAt:new Date(1),plan:{actions:[],galleries:[g,g]}},
+    {id:"new",scrapeRunId:"new-run",status:"PENDING_REVIEW",createdAt:new Date(2),
+      plan:{actions:[],galleries:[{...g,listingId:"a"},{...g,listingId:"b"}]}},
+  ],[]);
+  expect(rows.map(row=>row.state)).toEqual([state,"active"]);
 });

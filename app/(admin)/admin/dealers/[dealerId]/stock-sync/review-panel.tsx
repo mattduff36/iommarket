@@ -92,7 +92,7 @@ function Row({
   const sourceReferenceUrl = action.sourceIdentityKey?.startsWith("detailUrl:")
     ? safeHttps(action.sourceIdentityKey.slice("detailUrl:".length)) : null;
   return (
-    <li className={`rounded-lg border p-4 text-sm transition-colors ${selected ? "border-neon-blue-500 bg-neon-blue-500/5" : "border-border"}`}>
+    <li data-stock-kind={action.stockDraft?"draft":action.kind} className={`rounded-lg border p-4 text-sm transition-colors ${selected ? "border-neon-blue-500 bg-neon-blue-500/5" : "border-border"}`}>
       {progress && <p role="status" className="mb-2 font-medium text-neon-blue-400">{progress}</p>}
       <fieldset disabled={Boolean(progress)} aria-busy={Boolean(progress)} className="min-w-0">
       {allowEdit && isSelectableStockAction(action) && <Checkbox className="mb-3 h-9 w-9 rounded-md [&_svg]:h-6 [&_svg]:w-6" label={<span className="flex min-h-10 items-center font-medium">Select {label}</span>} checked={selected} onCheckedChange={value => onSelect(value === true)} />}

@@ -171,11 +171,11 @@ function pinnedHttpsDownload(input: Parameters<PinnedImageTransport>[0]) {
           return;
         }
         if (status < 200 || status >= 300) {
-          finish(new Error(
+          finish(Object.assign(new Error(
             status >= 300 && status < 400
               ? "Remote image redirects are not allowed."
               : "Remote image download failed.",
-          ));
+          ), { status }));
           return;
         }
         const declared = Number(response.headers["content-length"] ?? 0);

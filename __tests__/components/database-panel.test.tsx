@@ -19,11 +19,17 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("preview mirror panel", () => {
+  it("reports confirmed ImageKit removals separately from held and deferred files", () => {
+    const media = {removed:3, bytes:2097152, held:9, deferred:2};
+    render(<DatabasePanel initialStatus={{...initialStatus,media}} />);
+    expect(screen.getByText(/Last ImageKit cleanup/)).toHaveTextContent("removed 3 files and freed 2.0 MB. 9 protected. 2 deferred");
+  });
   it("shows the replacement and sign-out note, schedule, and one refresh action", () => {
     render(<DatabasePanel initialStatus={initialStatus} />);
     expect(screen.getByText(/replaces all preview data, including every account/i)).toBeInTheDocument();
     expect(screen.getByText(/all users will be signed out/i)).toBeInTheDocument();
     expect(screen.getByText(/Last successful refresh/)).toBeInTheDocument();
+    expect(screen.getByText(/keeps one backup of staging/i)).toBeInTheDocument();
     expect(screen.getByText("Manual only")).toBeInTheDocument();
     expect(screen.getByText(/no upcoming automatic refresh/i)).toBeInTheDocument();
     expect(screen.queryByText(/Next automatic refresh/)).not.toBeInTheDocument();

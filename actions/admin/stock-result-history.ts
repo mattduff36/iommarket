@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { canManageStockReport, RESULT_HISTORY_ACTIONS, resultHistoryState } from "@/lib/dealer-stock-sync/result-history";
+import { canMoveResult, RESULT_HISTORY_ACTIONS, visibleResultState } from "@/lib/dealer-stock-sync/result-history";
 import { decorateStockDraftReports } from "@/lib/dealer-stock-sync/draft-handoff-store";
 
 const schema = z.object({
@@ -38,7 +38,7 @@ export async function changeStockResultHistory(input: unknown) {
       const row = saved && "plan" in saved ? (await decorateStockDraftReports([saved], tx))[0] : saved;
       if (!row) return { error: "Result not found." };
       const manageable = kind === "report"
-        ? canManageStockReport(row.status, "plan" in row ? row.plan : null)
+        ? canMoveResult(row.status, "plan" in row ? row.plan : null)
         : ["SUCCEEDED", "FAILED", "CANCELLED"].includes(row.status);
       if (!manageable) return { error: "Active work and reviews awaiting a decision cannot be archived or deleted." };
       if (kind === "report") {
@@ -53,8 +53,8 @@ export async function changeStockResultHistory(input: unknown) {
         where: { ...where, action: { in: [...RESULT_HISTORY_ACTIONS] } },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { action: true },
       });
-      const before = resultHistoryState(row.status, previous?.action ?? null, "plan" in row ? row.plan : null);
-      const after = resultHistoryState(row.status, actions[action], "plan" in row ? row.plan : null);
+      const before = visibleResultState(row.status, previous?.action ?? null, "plan" in row ? row.plan : null);
+      const after = visibleResultState(row.status, actions[action], "plan" in row ? row.plan : null);
       await tx.dealerStockSyncAudit.create({
         data: { ...where, actorId: admin.id, createdAt: new Date(), action: actions[action], before: { state: before }, after: { state: after } },
       });

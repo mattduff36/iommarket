@@ -64,7 +64,12 @@ describe("server result history",()=>{
     })});
     expect(refresh).toHaveBeenCalledWith("/admin/stock-reviews");
   });
-  it.each(["APPROVED","PENDING_REVIEW"])("protects actionable %s work",async status=>{
+  it.each(["archive","delete"] as const)("allows manual %s of a pending result without applying it",async action=>{
+    db.dealerStockSyncReport.findUnique.mockResolvedValue({status:"PENDING_REVIEW",plan:{actions:[{kind:"update"}]},scrapeRunId:"scan"});
+    expect(await changeStockResultHistory({id:"result",kind:"report",action})).toEqual({success:true});
+    expect(db.dealerStockSyncAudit.create).toHaveBeenCalledWith({data:expect.objectContaining({before:{state:"active"},after:{state:action==="archive"?"archived":"deleted"}})});
+  });
+  it.each(["APPROVED"])("protects actionable %s work",async status=>{
     db.dealerStockSyncReport.findUnique.mockResolvedValue({status,plan:{actions:[{kind:"update"}]},scrapeRunId:"scan"});
     expect(await changeStockResultHistory({id:"result",kind:"report",action:"delete"})).toEqual({error:expect.stringContaining("Active work")});
     expect(db.dealerStockSyncAudit.create).not.toHaveBeenCalled();
