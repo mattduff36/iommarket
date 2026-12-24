@@ -1,5 +1,7 @@
 # Fixerrors mechanical command reference
 
+For database health events, `databaseGap=pooler-clients-missing` identifies a missing or invalid pooler client reading. `databasePercent` is the rounded percentage for the named warning, which may exceed 100 for memory commitment. An interrupted photo observation ended before the full retry window. It cannot establish that recovery failed. The `provider:analytics` target distinguishes recognised Google Analytics collection requests without storing URLs or query values. None of these fields suppresses a fault.
+
 The active workflow is `.cursor/commands/fixerrors.md`: the chat engineer owns
 investigation and repair decisions. This reference preserves mutation arguments
 and safety contracts; its legacy classifier terms are advisory. `needs-person`

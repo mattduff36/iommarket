@@ -18,6 +18,17 @@ export function createSupabaseBrowserClient() {
     throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY");
   }
 
-  browserClient = createBrowserClient(url, anonKey);
+  // Supabase eagerly resolves a transport even for HTTP-only auth. Defer
+  // the unsupported-browser error until a realtime connection is requested.
+  const options = typeof WebSocket === "undefined"
+    ? { realtime: { transport: UnavailableSocket as typeof WebSocket } }
+    : undefined;
+  browserClient = createBrowserClient(url, anonKey, options);
   return browserClient;
+}
+
+class UnavailableSocket {
+  constructor() {
+    throw new Error("This browser does not support WebSocket connections");
+  }
 }

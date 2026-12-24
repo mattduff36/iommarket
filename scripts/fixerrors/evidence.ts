@@ -6,6 +6,16 @@ import { safeMediaFacts } from "@/lib/media/request-diagnostics";
 /** Export a closed set of diagnostic facts, never arbitrary tags or extra data. */
 export function safeEventEvidence(row: Record<string, unknown>): Record<string, string | number | boolean> {
   const evidence: Record<string, string | number | boolean> = {};
+  if (row.component === "database-health") {
+    const prefix = "missing or invalid: ";
+    const gap = row.databaseGap;
+    if (typeof gap === "string" && gap.startsWith(prefix)
+      && gap.slice(prefix.length).split(", ").includes("supavisor_connections_active")) {
+      evidence.databaseGap = "pooler-clients-missing";
+    }
+    const percent = row.databasePercent;
+    if (typeof percent === "number" && Number.isInteger(percent) && percent >= 0 && percent <= 1000) evidence.databasePercent = percent;
+  }
   const media = safeMediaFacts(row.media);
   if (media) for (const [key, value] of Object.entries(media)) {
     if (value !== undefined) evidence[`media${key[0].toUpperCase()}${key.slice(1)}`] = value;
