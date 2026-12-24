@@ -5,6 +5,24 @@ import { acknowledgedBacklogReport } from "@/scripts/fixerrors/backlog";
 import type { PgClientLike } from "@/scripts/fixerrors/types";
 
 describe("actionable monitoring evidence", () => {
+  it("exports only the database probe's bounded readings and recognised gap", () => {
+    const row = { component: "database-health", databaseGap: "missing or invalid: supavisor_connections_active", databasePercent: 103 };
+    expect(safeEventEvidence(row)).toMatchObject({ databaseGap: "pooler-clients-missing", databasePercent: 103 });
+    expect(safeEventEvidence({ ...row, databaseGap: "missing or invalid: pg_up, supavisor_connections_active" }))
+      .toMatchObject({ databaseGap: "pooler-clients-missing" });
+    expect(safeEventEvidence({ ...row, databaseGap: row.databaseGap + "_other" })).not.toHaveProperty("databaseGap");
+    expect(safeEventEvidence({ ...row, component: "other" })).not.toHaveProperty("databaseGap");
+    const invalid = safeEventEvidence({ ...row, databaseGap: "private text", databasePercent: -1 });
+    expect(invalid).not.toHaveProperty("databaseGap");
+    expect(invalid).not.toHaveProperty("databasePercent");
+  });
+
+  it("exports interrupted photo checks and sanitised analytics failures", () => {
+    expect(safeEventEvidence({
+      resource: { target: "/api/media/listing-photo", elementKind: "img", photoObservation: "photo-observation-interrupted" },
+      triggeringRequest: { target: "provider:analytics", method: "POST", at: 1, status: null, durationMs: 5, outcome: "network-error" },
+    })).toMatchObject({ resourcePhotoObservation: "photo-observation-interrupted", triggeringRequestTarget: "provider:analytics" });
+  });
   it("keeps provider categories and valid status, never arbitrary error contents", () => {
     expect(signInDiagnostics({ code: "invalid_credentials", status: 400 })).toEqual({
       operation: "sign-in", authCode: "invalid_credentials", httpStatus: 400,

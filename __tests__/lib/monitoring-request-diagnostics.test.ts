@@ -43,10 +43,14 @@ describe("request diagnostics", () => {
     ["https://project.supabase.co/auth/v1/token", "provider:supabase-token"],
     ["https://project.supabase.co/auth/v1/user", "provider:supabase"],
     ["https://project.supabase.co.evil.test/auth/v1/signup", "provider:external"],
+    ["https://www.google-analytics.com/g/collect", "provider:analytics"],
+    ["https://region1.google-analytics.com/g/collect", "provider:analytics"],
+    ["https://www.google-analytics.com.evil.test/g/collect", "provider:external"],
+    ["https://www.google-analytics.com/private", "provider:external"],
     ["https://upload.imagekit.io/api/v2/files/upload", "provider:imagekit-upload"],
     ["https://api.cloudinary.com/v1_1/private-account/image/upload", "provider:cloudinary-upload"],
     ["https://api.cloudinary.com/v1_1/private-account/image/destroy", "provider:external"],
-  ])("distinguishes known seller and auth endpoints without retaining input values: %s", (url, target) => {
+  ])("distinguishes known endpoints without retaining input values: %s", (url, target) => {
     const safeTarget = diagnosticTarget(url + "?private=value", "https://example.test");
     expect(safeTarget).toBe(target);
     expect(diagnosticTarget(target, "https://example.test")).toBe(target);

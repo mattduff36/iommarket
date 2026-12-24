@@ -97,7 +97,7 @@ describe("MON-CLIENT-001 / MON-CLIENT-002 console and window capture", () => {
     } finally { image.remove(); }
   });
 
-  it("observes a retried photo through the document load capture listener", async () => {
+  it.each(["visible-retry-loaded", "photo-observation-interrupted"])("sends photo observation evidence (%s)", async expected => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });
     vi.stubGlobal("fetch", fetchMock);
     render(<ClientErrorListener />);
@@ -108,13 +108,16 @@ describe("MON-CLIENT-001 / MON-CLIENT-002 console and window capture", () => {
     try {
       img.src = "/api/media/listing-photo?imageId=fixture";
       img.dispatchEvent(new Event("error"));
-      img.src += "&retry=1";
-      Object.defineProperty(img, "naturalWidth", { value: 20 });
-      img.getClientRects = vi.fn().mockReturnValue([{}]);
-      img.dispatchEvent(new Event("load"));
+      expect(fetchMock).not.toHaveBeenCalled();
+      if (expected === "visible-retry-loaded") {
+        img.src += "&retry=1";
+        Object.defineProperty(img, "naturalWidth", { value: 20 });
+        img.getClientRects = vi.fn().mockReturnValue([{}]);
+        img.dispatchEvent(new Event("load"));
+      } else window.dispatchEvent(new Event("pagehide"));
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
       const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-      expect(body.extra.resource.photoObservation).toBe("visible-retry-loaded");
+      expect(body.extra.resource.photoObservation).toBe(expected);
       expect(JSON.stringify(body)).not.toContain("imageId=fixture");
     } finally { picture.remove(); }
   });

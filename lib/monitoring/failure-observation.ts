@@ -1,6 +1,10 @@
 // Raw comparison keys stay in memory for this document. Only closed outcomes leave it.
-export type PhotoObservation = "visible-retry-loaded" | "visible-thumbnail-loaded" | "no-visible-retry-observed";
+export type PhotoObservation = "visible-retry-loaded" | "visible-thumbnail-loaded"
+  | "no-visible-retry-observed" | "photo-observation-interrupted";
 export type PrefetchObservation = "no-click-observed" | "clicked" | "destination-url-observed";
+
+type FinishReason = "timeout" | "interrupted" | "recovered";
+type FinishObservation = (reason: FinishReason) => void;
 
 function navigationKey(raw: string) {
   try {
@@ -42,19 +46,19 @@ function hasVisibleThumbnail(parent: Element, failedKey: string): boolean {
 }
 
 export function observeFailures() {
-  const pending = new Set<() => void>();
-  const photos = new Map<() => void, { key: string; parent: Element; loaded: boolean }>();
-  const navigation = new Map<() => void, { key: string; clicked: boolean }>();
-  function observe(send: () => void) {
-    const finish = () => {
+  const pending = new Set<FinishObservation>();
+  const photos = new Map<FinishObservation, { key: string; parent: Element }>();
+  const navigation = new Map<FinishObservation, { key: string; clicked: boolean }>();
+  function observe(send: FinishObservation) {
+    const finish: FinishObservation = reason => {
       clearTimeout(timer);
       pending.delete(finish);
       photos.delete(finish);
       navigation.delete(finish);
-      send();
+      send(reason);
     };
     // Includes both photo backoff intervals (3s and 6s).
-    const timer = setTimeout(finish, 15_000);
+    const timer = setTimeout(() => finish("timeout"), 15_000);
     pending.add(finish);
     return finish;
   }
@@ -71,11 +75,10 @@ export function observeFailures() {
       || photoKey(image) !== key || image.closest("picture")?.parentElement !== parent) return;
     for (const [done, entry] of photos) {
       if (entry.key !== key || entry.parent !== parent) continue;
-      entry.loaded = true;
-      done();
+      done("recovered");
     }
   }
-  function flush() { for (const finish of pending) finish(); }
+  function flush() { for (const finish of pending) finish("interrupted"); }
   function visibility() { if (document.visibilityState === "hidden") flush(); }
   document.addEventListener("click", click, true);
   document.addEventListener("visibilitychange", visibility);
@@ -85,12 +88,12 @@ export function observeFailures() {
       const key = photoKey(image);
       const parent = image.closest("picture")?.parentElement;
       if (!key || !parent || pending.size >= 20 || document.visibilityState === "hidden") return send();
-      const entry = { key, parent, loaded: false };
-      const finish = observe(() => {
-        if (entry.loaded) send("visible-retry-loaded");
-        else send(hasVisibleThumbnail(parent, key) ? "visible-thumbnail-loaded" : "no-visible-retry-observed");
+      const finish = observe(reason => {
+        if (reason === "recovered") send("visible-retry-loaded");
+        else if (hasVisibleThumbnail(parent, key)) send("visible-thumbnail-loaded");
+        else send(reason === "interrupted" ? "photo-observation-interrupted" : "no-visible-retry-observed");
       });
-      photos.set(finish, entry);
+      photos.set(finish, { key, parent });
     },
     load(image: HTMLImageElement) {
       if (!photos.size || !image.naturalWidth) return;

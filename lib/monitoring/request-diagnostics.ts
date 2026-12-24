@@ -39,7 +39,7 @@ const RESPONSE_TYPES = ["basic", "cors", "default", "error", "opaque", "opaquere
 const RESPONSE_CONTENT_TYPES = ["html", "rsc", "json", "other"] as const;
 const PROVIDER_TARGETS = [
   "provider:external", "provider:supabase", "provider:supabase-signup", "provider:supabase-token",
-  "provider:imagekit", "provider:imagekit-upload", "provider:cloudinary-upload",
+  "provider:imagekit", "provider:imagekit-upload", "provider:cloudinary-upload", "provider:analytics",
 ];
 const EXCEPTION_CATEGORIES = ["Error", "TypeError", "AbortError", "TimeoutError", "NetworkError", "SecurityError", "other"] as const;
 
@@ -63,6 +63,8 @@ export function diagnosticTarget(input: string, origin: string): string | null {
     if (url.origin === "https://upload.imagekit.io" && url.pathname === "/api/v2/files/upload") return "provider:imagekit-upload";
     if (url.origin === "https://api.cloudinary.com" && /^\/v1_1\/[^/]+\/image\/upload$/.test(url.pathname)) return "provider:cloudinary-upload";
     if (url.hostname === "ik.imagekit.io") return "provider:imagekit";
+    if (url.pathname === "/g/collect" && (url.origin === "https://www.google-analytics.com"
+      || url.origin === "https://region1.google-analytics.com")) return "provider:analytics";
     return "provider:external";
   } catch { return null; }
 }

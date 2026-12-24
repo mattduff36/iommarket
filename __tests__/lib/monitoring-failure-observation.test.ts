@@ -88,6 +88,32 @@ describe("bounded recovery observations", () => {
     expect(safeRequestDiagnostic({ ...request, navigationObservation: "private" })?.navigationObservation).toBeUndefined();
   });
 
+  it.each(["pagehide", "document hidden", "listener stopped"])(
+    "distinguishes a shortened photo observation from a timed-out one (%s)", interruption => {
+      document.body.innerHTML = "<div><picture><img></picture></div>";
+      const image = document.images[0];
+      image.src = "/api/media/listing-photo?imageId=fixture";
+      const send = vi.fn();
+      observer.photo(image, send);
+      vi.advanceTimersByTime(2_000);
+      expect(send).not.toHaveBeenCalled();
+
+      if (interruption === "pagehide") window.dispatchEvent(new Event("pagehide"));
+      else if (interruption === "listener stopped") observer.stop();
+      else {
+        const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+        try { document.dispatchEvent(new Event("visibilitychange")); }
+        finally { visibility.mockRestore(); }
+      }
+
+      vi.advanceTimersByTime(15_000);
+      expect(send.mock.calls).toEqual([["photo-observation-interrupted"]]);
+      const evidence = { elementKind: "img", target: "/api/media/listing-photo", photoObservation: send.mock.calls[0][0] };
+      expect(safeResourceDiagnostic(evidence)?.photoObservation).toBe("photo-observation-interrupted");
+      expect(safeResourceDiagnostic({ ...evidence, elementKind: "video" })?.photoObservation).toBeUndefined();
+    },
+  );
+
   it("flushes on departure and discards repeated timer callbacks", () => {
     const send = vi.fn();
     observer.prefetch("/search", send);
