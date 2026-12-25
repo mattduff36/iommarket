@@ -1,0 +1,7 @@
+# Production memory review
+
+The existing five-minute maintenance cron stores one numeric reading per UTC slot in Redis. History rolls off after ten days. The first OOM counter is a baseline. Subsequent increases generate critical events with a key per boot and counter. Unacknowledged events survive retries for up to ten days after the last increase.
+
+Commitment is informational. Available RAM at or below 15% alerts immediately. Four consecutive readings below 25% trigger a medium warning if the latest reading is above the urgent threshold. Three consecutive intervals with at least 256 swapped-out pages each trigger a medium warning. Three intervals with at least three seconds of full memory stalls each trigger a high warning. These are initial operational thresholds to assess against workload and latency. Missing slots and counter resets break pressure trends.
+
+Run `npx tsx scripts/report-database-memory.ts` from the repository root with the existing local production environment file. It uses the read-only Redis token. Seven days contain 2,016 slots. Compare observed slots, valid RAM readings and comparable intervals before interpreting totals. Counter changes cover adjacent valid samples on the same boot only. Swap counts are pages and stalls are seconds. Warning windows overlap. Cross-check actual OOM events, restarts, collection gaps, slow queries and database availability in monitoring before recommending compute changes.
