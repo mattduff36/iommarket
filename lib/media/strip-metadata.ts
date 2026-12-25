@@ -1,7 +1,7 @@
-import sharp, { type Sharp } from "sharp";
+import sharp, { type Metadata, type Sharp } from "sharp";
 import { IMAGE_CONSTRAINTS, isAllowedListingImageFormat, normalizeImageFormat, validateListingImageBounds } from "@/lib/images/constraints";
 import { isSafeImageVerificationMessage } from "@/lib/media/verification-error";
-
+import { LISTING_PHOTO_DELIVERY_MAX_WIDTH } from "@/lib/images/delivery-widths";
 const RASTER_FORMATS = new Set(["jpg", "png", "webp"]);
 
 export function listingUploadFormat(fileName: string, mimeType: string) {
@@ -13,7 +13,7 @@ export function listingUploadFormat(fileName: string, mimeType: string) {
 export async function stripListingImageMetadata(input: {
   bytes: Buffer;
   format: string | null;
-  purpose?: "listing-upload" | "dealer-import";
+  purpose?: "listing-upload" | "dealer-import"; optimizeForStorage?: boolean;
 }) {
   const format = normalizeImageFormat(input.format);
   if (format === "heic" || format === "heif") {
@@ -28,13 +28,13 @@ export async function stripListingImageMetadata(input: {
     throw new Error("Images must be 10MB or smaller.");
   }
 
-  let image: Sharp;
+  let image: Sharp, metadata: Metadata;
   try {
     image = sharp(input.bytes, {
       failOn: "warning",
       limitInputPixels: IMAGE_CONSTRAINTS.maxMegapixels * 1_000_000,
     }).rotate();
-    const metadata = await image.metadata();
+    metadata = await image.metadata();
     if (normalizeImageFormat(metadata.format) !== format) {
       throw new Error("The file contents do not match the stated format.");
     }
@@ -49,12 +49,12 @@ export async function stripListingImageMetadata(input: {
     if (error instanceof Error && isSafeImageVerificationMessage(error.message)) throw error;
     throw new Error("The uploaded image is invalid, unsupported, or outside the allowed dimensions.");
   }
-
+  if (input.optimizeForStorage) image = resizeManagedImage(image, metadata, input.purpose);
   const encoded = format === "png"
     ? await image.png().toBuffer()
     : format === "webp"
       ? await image.webp().toBuffer()
-      : await image.jpeg({ quality: 90 }).toBuffer();
+      : await image.jpeg({ quality: listingJpegQuality(metadata, input.optimizeForStorage) }).toBuffer();
   const stripped = await sharp(encoded).metadata();
   if (stripped.exif || stripped.icc || stripped.xmp || stripped.iptc) {
     throw new Error("Uploaded image metadata could not be stripped.");
@@ -64,5 +64,23 @@ export async function stripListingImageMetadata(input: {
   const height = stripped.height ?? 0;
   const boundsError = validateListingImageBounds({ width, height, bytes: encoded.length, purpose: input.purpose });
   if (boundsError) throw new Error(boundsError);
-  return { bytes: encoded, width, height, format, bytesLength: encoded.length };
+  return { bytes: encoded, width, height, format, bytesLength: encoded.length, sourceWidth: metadata.width ?? 0, sourceHeight: metadata.height ?? 0 };
+}
+
+function listingJpegQuality(metadata: Metadata, managed = false) {
+  // At 90, resampling already-compressed photos just over the cap can increase storage.
+  return managed && Math.max(metadata.width ?? 0, metadata.height ?? 0) > LISTING_PHOTO_DELIVERY_MAX_WIDTH ? 85 : 90;
+}
+
+function resizeManagedImage(image: Sharp, metadata: Metadata, purpose: "listing-upload" | "dealer-import" | undefined) {
+  const rotated = (metadata.orientation ?? 1) >= 5 && (metadata.orientation ?? 1) <= 8;
+  const width = (rotated ? metadata.height : metadata.width) ?? 0;
+  const height = (rotated ? metadata.width : metadata.height) ?? 0;
+  const longEdge = Math.max(width, height);
+  const minimumScale = purpose === "dealer-import"
+    ? Math.max(300 / width, 200 / height)
+    : IMAGE_CONSTRAINTS.minShortEdge / Math.min(width, height);
+  // Panoramas can exceed the delivery cap when necessary to retain the existing minimum.
+  const limit = Math.max(LISTING_PHOTO_DELIVERY_MAX_WIDTH, Math.ceil(longEdge * minimumScale));
+  return image.resize({ width: limit, height: limit, fit: "inside", withoutEnlargement: true });
 }

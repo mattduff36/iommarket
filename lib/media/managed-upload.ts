@@ -87,8 +87,8 @@ export async function finalizeManagedImageKitUpload(input: { userId: string; int
   const processBytes = isHeif
     ? await downloadManagedImageKitBytes({ filePath: paths.quarantinePath, convertHeif: true })
     : original;
-  const cleaned = await stripListingImageMetadata({ bytes: processBytes, format: paths.outputFormat });
-  if ([cleaned.width, cleaned.height].sort((a, b) => a - b).join("x") !==
+  const cleaned = await stripListingImageMetadata({ bytes: processBytes, format: paths.outputFormat, optimizeForStorage: true });
+  if ([cleaned.sourceWidth, cleaned.sourceHeight].sort((a, b) => a - b).join("x") !==
     [observed.width, observed.height].sort((a, b) => a - b).join("x")) {
     throw new Error("Processed image dimensions do not agree with the uploaded original.");
   }
