@@ -54,7 +54,7 @@ export async function stripListingImageMetadata(input: {
     ? await image.png().toBuffer()
     : format === "webp"
       ? await image.webp().toBuffer()
-      : await image.jpeg({ quality: 90 }).toBuffer();
+      : await image.jpeg({ quality: listingJpegQuality(metadata, input.optimizeForStorage) }).toBuffer();
   const stripped = await sharp(encoded).metadata();
   if (stripped.exif || stripped.icc || stripped.xmp || stripped.iptc) {
     throw new Error("Uploaded image metadata could not be stripped.");
@@ -65,6 +65,11 @@ export async function stripListingImageMetadata(input: {
   const boundsError = validateListingImageBounds({ width, height, bytes: encoded.length, purpose: input.purpose });
   if (boundsError) throw new Error(boundsError);
   return { bytes: encoded, width, height, format, bytesLength: encoded.length, sourceWidth: metadata.width ?? 0, sourceHeight: metadata.height ?? 0 };
+}
+
+function listingJpegQuality(metadata: Metadata, managed = false) {
+  // At 90, resampling already-compressed photos just over the cap can increase storage.
+  return managed && Math.max(metadata.width ?? 0, metadata.height ?? 0) > LISTING_PHOTO_DELIVERY_MAX_WIDTH ? 85 : 90;
 }
 
 function resizeManagedImage(image: Sharp, metadata: Metadata, purpose: "listing-upload" | "dealer-import" | undefined) {

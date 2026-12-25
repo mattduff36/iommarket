@@ -16,6 +16,6 @@ The initial inventory found 19,277 current files totalling 7,910,040,536 bytes. 
 
 Apply the existing 2,400 pixel delivery limit to the long edge during metadata stripping for new managed uploads and imports. Preserve aspect ratio, transparency, orientation and existing minimum dimensions. Never enlarge. Validate source dimensions separately and store actual encoded dimensions. Leave existing photos and inactive listing retention unchanged.
 
-Test real image encoding and both managed flows, run the project gates, verify staging and merge through the production PR. Verify the live gallery. Revert the code through staging if new uploads regress. Resizing cannot restore discarded pixels, so retain the source outside the app when required.
+Use JPEG quality 85 for oversized managed JPEGs and keep 90 for smaller JPEGs. Compare encoded sizes against the previous uploader on real images, since resampling alone can increase bytes. Test both managed flows, run the project gates, verify staging and merge through the production PR. Verify the live gallery. Revert the code through staging if new uploads regress. Resizing cannot restore discarded pixels, so retain the source outside the app when required.
 
 Review the existing storage warning weekly and compare file counts and bytes with the reconciled baseline. At 80% investigate growth by folder and retention state before considering further action. Never use age or an inactive listing alone as evidence of an orphan.

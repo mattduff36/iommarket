@@ -25,6 +25,7 @@ describe("ImageKit metadata and orientation", () => {
     expect(result.bytesLength).toBe(result.bytes.length);
     expect(result.bytes.length).toBeLessThan(bytes.length);
     const legacy = await stripListingImageMetadata({ bytes, format: "jpg" });
+    expect(result.bytesLength).toBeLessThan(legacy.bytesLength);
     expect([legacy.width, legacy.height]).toEqual([3200, 2400]);
   });
 
@@ -58,6 +59,8 @@ describe("ImageKit metadata and orientation", () => {
     const small = await image().jpeg().toBuffer();
     const unscaled = await stripListingImageMetadata({ bytes: small, format: "jpg", optimizeForStorage: true });
     expect([unscaled.width, unscaled.height]).toEqual([1200, 800]);
+    const legacy = await stripListingImageMetadata({ bytes: small, format: "jpg" });
+    expect(unscaled.bytes.equals(legacy.bytes)).toBe(true);
   });
 
   it.each([
