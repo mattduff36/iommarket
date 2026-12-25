@@ -1,3 +1,4 @@
+import { automaticScan } from "./auto-scope";
 import { photoFailure, photoIssue } from "./photo-failure";
 import { createHash, randomUUID } from "node:crypto";
 import type { ListingImage, Prisma } from "@prisma/client";
@@ -103,7 +104,7 @@ export async function indexLegacyPhotos(images: Pick<ListingImage,"publicId"|"im
 }
 
 export async function collectGallery(g: Gallery, urls: string[], previous: Photo[], registry: string,
-  jobId: string, guard: () => void, download = downloadSafeRemoteImage, upload = uploadManagedImport, legacy: ListingImage[] = [], limit = 70) {
+  jobId: string, guard: () => void, download = downloadSafeRemoteImage, upload = uploadManagedImport, legacy: ListingImage[] = [], limit = 70, autoRetry = false) {
   const seen = new Set<string>();
   delete g.issues;
   function failed(stage:"download"|"upload",error:unknown,index:number){
@@ -122,7 +123,11 @@ export async function collectGallery(g: Gallery, urls: string[], previous: Photo
         const file = await download({ url }).catch(() => {
           guard();
           if (Date.now()>deadline) throw new Error("Gallery deadline");
-          return download({url});
+          return download({url}).catch(error => {
+            if (!autoRetry || !/Retry later|closed the download/i.test(photoFailure("download", error)) || Date.now() > deadline) throw error;
+            guard();
+            return download({url});
+          });
         });
         return { url, index:i+offset, file, digest: createHash("sha256").update(file.bytes).digest("hex") };
       }));
@@ -148,7 +153,12 @@ export async function collectGallery(g: Gallery, urls: string[], previous: Photo
         guard();
         const order = i + offset;
         const publicId = previewImagePublicId(registry,g.key,attempt,order);
-        const uploaded = await upload({ publicId, bytes:file.bytes, contentType:file.contentType ?? "", order });
+        const input = { publicId, bytes:file.bytes, contentType:file.contentType ?? "", order };
+        const uploaded = await upload(input).catch(error => {
+          if (!autoRetry || !/Retry the upload/i.test(photoFailure("upload", error)) || Date.now() > deadline) throw error;
+          guard();
+          return upload({ ...input, publicId: previewImagePublicId(registry,g.key,attempt + "-retry",order) });
+        });
         g.uploads.push(uploaded);
         return { url, digest, publicId };
       }));
@@ -241,7 +251,7 @@ export async function stageGallery(job: DesktopJobRecord, owner: string, result:
     else {
       if(!source.galleryComplete) g.protected="Incomplete gallery. The dealer page did not confirm the full photo list.";
       budget -= urls.length;
-      await collectGallery(g,urls,old?.photos ?? [],registry,job.id,guard,undefined,undefined,old ? [] : images,limit);
+      await collectGallery(g,urls,old?.photos ?? [],registry,job.id,guard,undefined,undefined,old ? [] : images,limit,automaticScan(job.payload));
       if (new Set(g.photos.map(p=>p.publicId)).size !== g.photos.length) g.protected = "Ambiguous duplicates";
     }
     rows.push(g);

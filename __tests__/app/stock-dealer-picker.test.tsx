@@ -199,3 +199,28 @@ it("disables the picker while scheduling without locking the results before scra
   await act(async () => rejectQueue());
   expect(document.querySelector("[data-stock-worker-backdrop]")).toBeNull();
 });
+
+it("opts only the selected scan into automatic review and resets after queueing", async () => {
+  renderPicker();
+  const toggle = picker().getByRole("switch", { name: "Auto-review" });
+  expect(toggle).not.toBeChecked();
+  fireEvent.click(picker().getByLabelText("Beta"));
+  fireEvent.click(toggle);
+  fireEvent.click(picker().getByRole("button", { name: "Scan & review 1 dealer" }));
+  await waitFor(() => expect(enqueue).toHaveBeenCalledExactlyOnceWith({ dealerId: "b", autoReview: true }));
+  await waitFor(() => expect(toggle).not.toBeChecked());
+});
+
+it("warns about existing results only for selected dealers in automatic mode", () => {
+  dashboard.mockResolvedValue(connected());
+  render(<StockWorkerDashboard dealers={dealers} initial={connected()} jobs={[]} readyCount={1}>
+    <StockDealerPicker dealers={dealers} outstandingDealers={new Set(["a"])} />
+  </StockWorkerDashboard>);
+  fireEvent.click(picker().getByRole("switch"));
+  fireEvent.click(picker().getByLabelText("Beta"));
+  expect(screen.queryByText(/Only fresh results/)).toBeNull();
+  fireEvent.click(picker().getByLabelText("Alpha"));
+  expect(screen.getByText(/Only fresh results/)).toHaveTextContent("1 selected dealer has outstanding results");
+  fireEvent.click(picker().getByRole("switch"));
+  expect(screen.queryByText(/Only fresh results/)).toBeNull();
+});

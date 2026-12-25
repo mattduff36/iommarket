@@ -169,3 +169,16 @@ describe("source-specific gallery completeness",()=>{
     expect(syncListingImagesSchema.safeParse(input(71)).success).toBe(false);
   });
 });
+
+it("retries transient transfers for an opted-in scan and never retries a permanent missing link beyond normal fetching", async () => {
+  const { download, upload } = remote();
+  download.mockRejectedValueOnce(Error("timed out")).mockRejectedValueOnce(Error("timed out"));
+  upload.mockRejectedValueOnce(Error("ImageKit (network)"));
+  const run = () => collectGallery(make(), [first], [], registry, "job", () => {}, download, upload, [], 10, true);
+  expect((await run()).photos).toHaveLength(1);
+  expect(download).toHaveBeenCalledTimes(3);
+  expect(upload).toHaveBeenCalledTimes(2);
+  download.mockClear().mockRejectedValue(new RemoteImageUnavailableError(404));
+  expect((await run()).protected).toBe("Photo transfer failed");
+  expect(download).toHaveBeenCalledTimes(2);
+});

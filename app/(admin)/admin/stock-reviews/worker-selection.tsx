@@ -9,9 +9,10 @@ export function useDealerSelection(dealers: StockDealer[], controls: StockWorker
   const router = useRouter();
   const reloadSnapshot = useStockSnapshotRefresh();
   const [selected, setSelected] = useState<string[]>([]);
+  const [autoReview, setAutoReview] = useState(false);
   const [message, setMessage] = useState("");
   const eligible = selected.filter(id => dealers.some(dealer => dealer.id === id));
-  const canAct = (controls.canCommand || (Boolean(controls.requestRun) && !controls.online && !controls.pending)) && (controls.running || eligible.length > 0 || hasQueuedWork);
+  const canAct = (controls.canCommand || (Boolean(controls.requestRun) && !controls.online && !controls.pending)) && (controls.running || eligible.length > 0 || (hasQueuedWork && !autoReview));
   function startOrStop() {
     if (!canAct) return;
     if (controls.running) { controls.command("stop"); return; }
@@ -26,11 +27,12 @@ export function useDealerSelection(dealers: StockDealer[], controls: StockWorker
         try {
           for (const dealer of chosen) {
             try {
-              const result = await enqueueDealerStockScrape({ dealerId: dealer.id });
+              const result = await enqueueDealerStockScrape({ dealerId: dealer.id, ...(autoReview && { autoReview }) });
               if (result.error) failures.push(`${dealer.name}: ${result.error}`);
               else if (result.data?.jobId) { ids.push(result.data.jobId); queuedDealers.push(dealer.id); }
             } catch { failures.push(`${dealer.name}: request outcome is uncertain. Check run history before trying again.`); }
           }
+          if (queuedDealers.length) setAutoReview(false);
           setSelected(current => current.filter(id => !queuedDealers.includes(id)));
           setMessage(`${chosen.length && !ids.length ? "No dealer scans were queued. " : ""}${failures.join(" ")}`.trim());
           return chosen.length ? ids : queuedJobIds;
@@ -46,13 +48,14 @@ export function useDealerSelection(dealers: StockDealer[], controls: StockWorker
       try {
         for (const dealer of chosen) {
           try {
-            const result = await enqueueDealerStockScrape({ dealerId: dealer.id });
+            const result = await enqueueDealerStockScrape({ dealerId: dealer.id, ...(autoReview && { autoReview }) });
             if (result.error) failures.push(`${dealer.name}: ${result.error}`);
             else queued.push(dealer.id);
           } catch {
             failures.push(`${dealer.name}: request outcome is uncertain. Check run history before trying again.`);
           }
         }
+        if (queued.length) setAutoReview(false);
         setSelected(current => current.filter(id => !queued.includes(id)));
         if (!queued.length && !(hasQueuedWork && chosen.length === 0)) { setMessage(`No dealer scans were queued. ${failures.join(" ")}`); return; }
         const outcome = await controls.dispatch("start", target);
@@ -63,7 +66,7 @@ export function useDealerSelection(dealers: StockDealer[], controls: StockWorker
       } finally { controls.release(); if (reloadSnapshot) reloadSnapshot(); else router.refresh(); }
     })();
   }
-  return { selected: eligible, message, canAct, startOrStop,
+  return { autoReview, setAutoReview, selected: eligible, message, canAct, startOrStop,
     toggle: (id: string) => { if (!controls.pending) setSelected(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]); },
     selectAll: () => { if (!controls.pending) setSelected(dealers.map(dealer => dealer.id)); },
     clear: () => { if (!controls.pending) setSelected([]); },

@@ -6,7 +6,7 @@ export { canRefreshStockPage } from "./refresh-guard";
 import { StockWorkerCommandButton } from "./worker-command-button";
 import type { WorkerDashboardDevice, WorkerDashboardResult } from "@/lib/dealer-stock-sync/worker-control";
 import { getWorkerDashboard } from "./worker-actions";
-import { StockWorkerCompletion, stockJobFinished, stockJobOutcome } from "./worker-completion";
+import { dealerRunRows, StockWorkerCompletion, stockJobFinished, stockJobOutcome } from "./worker-completion";
 import { StockWorkerControlProvider, stockWorkerIsRunning, useStockWorkerCommands } from "./worker-context";
 import { StockWorkerPageLock } from "./worker-page-lock";
 import { StockDealerSelectionProvider, useDealerSelection, type StockDealer } from "./worker-selection";
@@ -18,7 +18,7 @@ import { useStockSnapshotRefresh } from "./use-stock-snapshot";
 import { OracleWorkerConnection, useOracleAvailability, type OracleConnectionState } from "./oracle-worker-connection";
 import type { DesktopEnvironment } from "@/lib/dealer-stock-sync/desktop-config";
 
-export interface LiveStockJob { id: string; dealerName: string; kind: string; status: string; startedAt: string | null; reportStatus?: string | null; reviewListingCount?: number | null; resultHref?: string }
+export interface LiveStockJob { autoApplyId?: string; scanStatus?: string; applyStatus?: string; needsAttention?: boolean; id: string; dealerName: string; kind: string; status: string; startedAt: string | null; reportStatus?: string | null; reviewListingCount?: number | null; resultHref?: string }
 
 
 function elapsed(start: string | null, now: number) {
@@ -77,7 +77,7 @@ export function StockWorkerDashboard({ initial, jobs, readyCount, children, head
   const selection = useDealerSelection(dealers, controls, queued > 0, jobs.filter(job => job.status === "QUEUED").map(job => job.id));
   // A disconnected queue may require pairing or the Windows launch dialog before it can run.
   const queuedHere = queued > 0 && online && controls.online;
-  const scrapes = useMemo(() => jobs.filter(job => job.kind === "SCRAPE"), [jobs]);
+  const scrapes = useMemo(() => dealerRunRows(jobs), [jobs]);
   const pageLocked = scrapes.some(job => job.status === "LEASED" || (queuedHere && job.status === "QUEUED"));
   const active = activeJobs.at(0);
   const latestFinished = jobs.filter(stockJobFinished).sort((left, right) => (right.startedAt ?? "").localeCompare(left.startedAt ?? ""))[0];
@@ -88,6 +88,7 @@ export function StockWorkerDashboard({ initial, jobs, readyCount, children, head
     oracleState === "offline" ? "Oracle unavailable" : "Checking Oracle connection";
   const title = connectionLost ? "Updates paused — reconnecting" : !snapshot.ok ? "Connection status unavailable" : !online ? offlineTitle :
     device?.state === "error" ? "Worker needs attention" : device?.state === "stopping" ? "Stopping after the current job" :
+    activeJobs.length > 1 ? activeJobs.map(job => (job.kind === "APPLY" ? "Applying " : "Scanning ") + job.dealerName).join(" · ") :
     active ? `${active.kind === "APPLY" ? "Applying" : "Scanning"} · ${active.dealerName}` :
     pending || device?.pendingCommand ? "Request in progress" :
     running ? "Processing stock" : queued > 0 ? "Stock work queued" :
@@ -139,7 +140,7 @@ export function StockWorkerDashboard({ initial, jobs, readyCount, children, head
     </>} />) : <section aria-label="Worker connection" className="space-y-3 rounded-xl border border-border bg-surface-elevated p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h2 className="text-lg font-semibold text-text-primary">{title}</h2></div>
-        <span className={`rounded-full border px-3 py-1 text-xs font-medium ${online ? "border-neon-blue-500/40 text-neon-blue-400" : "border-border text-text-secondary"}`}>{connectionLost ? "Reconnecting" : online ? "Connected" : snapshot.ok ? "Not connected" : "Unavailable"}</span>
+        <span className={`rounded-md border px-3 py-1 text-xs font-medium ${online ? "border-neon-blue-500/40 text-neon-blue-400" : "border-border text-text-secondary"}`}>{connectionLost ? "Reconnecting" : online ? "Connected" : snapshot.ok ? "Not connected" : "Unavailable"}</span>
       </div>
       <p className="text-sm text-text-secondary">{!snapshot.ok ? "Retrying connection. Check the app before starting more work." :
         !online ? (device?.scopedVm ? "Reconnect the Oracle VM or choose another computer." : "Open Stock Update to connect to this site automatically.") :
@@ -186,7 +187,7 @@ export function StockWorkerDashboard({ initial, jobs, readyCount, children, head
           </div>
         </div>
         <div className={progressStyles.footerControls}>
-          <span className={`whitespace-nowrap rounded-full border px-2 text-xs ${online && !connectionLost ? "border-neon-blue-500/40 text-neon-blue-400" : "border-border"}`}>{badge}</span>
+          <span className={`whitespace-nowrap rounded-md border px-2 text-xs ${online && !connectionLost ? "border-neon-blue-500/40 text-neon-blue-400" : "border-border"}`}>{badge}</span>
           <button type="button" onClick={() => setExpanded(value => !value)} aria-expanded={expanded} aria-controls="stock-worker-activity"
             className="whitespace-nowrap rounded-sm text-xs text-neon-blue-400 underline underline-offset-2">{expanded ? "Hide activity" : "Show activity"}</button>
           {running && <span data-stock-worker-commands=""><StockWorkerCommandButton running pending={pending} pendingCommand={Boolean(device?.pendingCommand)}

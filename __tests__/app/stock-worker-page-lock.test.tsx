@@ -49,3 +49,18 @@ describe("live stock queue", () => {
     expect(rows[4]).toHaveTextContent("task cancelled");
   });
 });
+
+it("shows concurrent work and counts the three dealers only once", () => {
+  const scan = { kind: "SCRAPE", startedAt: null, status: "LEASED", autoApplyId: "apply" };
+  render(<Fixture jobs={[
+    { ...scan, id: "a", dealerName: "Alpha", scanStatus: "SUCCEEDED", applyStatus: "LEASED" },
+    { ...scan, id: "b", dealerName: "Beta" },
+    { ...scan, id: "c", dealerName: "Gamma", status: "QUEUED" },
+  ]}/>);
+  const rows = screen.getAllByRole("listitem");
+  expect(screen.getByRole("status")).toHaveTextContent("0 of 3 complete");
+  expect(rows[0]).toHaveTextContent(/Alpha.*Scanned.*Publishing/);
+  expect(rows[1]).toHaveTextContent(/Beta.*Scanning.*Awaiting scan/);
+  expect(rows[2]).toHaveTextContent(/Gamma.*Queued/);
+  expect(screen.getByText(/continue if you close/)).toBeVisible();
+});

@@ -26,7 +26,7 @@ export function ResultBadges({counts,filters,select}:{counts:number[];filters?:n
  function chip(i:number,label:string,tone:string,count:number){
    return <button type="button" key={i} aria-pressed={active(i)} onClick={()=>select(i)}
     className={"relative z-10 min-h-9 border px-3 text-xs font-semibold hover:brightness-125 pointer-coarse:min-h-11 "+
-      (filters?"rounded-full ":"rounded-md ")+(filters&&!active(i)?"border-border text-text-secondary hover:bg-surface-elevated":tone)}>
+      "rounded-md "+(filters&&!active(i)?"border-border text-text-secondary hover:bg-surface-elevated":tone)}>
     {active(i)?"✓ ":""}{label} {count}</button>;
  }
  return <div className="flex flex-wrap gap-2">{filters&&chip(-1,"All","border-neon-blue-500 text-neon-blue-400",counts[categories.length])}

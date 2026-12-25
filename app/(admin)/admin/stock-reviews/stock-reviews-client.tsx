@@ -141,15 +141,13 @@ function ReportCard({ report, progress, open, onToggle, detail, bulk, counts }: 
   const removals = removalLabel(report.status, actions);
   const processingOutcome = report.status === "APPROVED" ? stockApplyOutcome(report.applyRecovery) : null;
   const outcome = held && !needsReview(actions) ? "Check photos" : updated && !needsReview(actions) ? "Photos updated" : processingOutcome ?? (progress && !needsReview(actions) ? "Approval in progress" : reportOutcome(report.status, actions));
-  const badgeStatus = outcome === "No change" ? "no_change" : processingOutcome
-    ? report.applyRecovery?.activeJob?.status ?? report.applyRecovery?.attempt?.status ?? report.status : report.status;
   const when = new Date(report.createdAt).toLocaleString("en-GB", { timeZone: "Europe/London" });
   return (
     <li id={`stock-review-result-${report.id}`} className={`relative isolate rounded-lg border px-4 py-3 text-sm transition-colors ${open ? "border-neon-blue-500 bg-neon-blue-500/5" : "border-border bg-surface"}`}>
       <div className="flex flex-wrap items-center gap-x-3">
         <h2 className="text-lg font-semibold text-text-primary">{report.binding.dealer.name}</h2>
         <p className="text-xs text-text-secondary">
-          {!photosOnly&&outcome!=="Check photos"&&<><span className={STOCK_STATUS_BADGE + " " + stockStatusColour(badgeStatus)}>{outcome}</span> · </>}{visibleCount} vehicles
+          {!photosOnly&&outcome!=="Check photos"&&outcome!=="Awaiting review"&&<><span>{outcome}</span> · </>}{visibleCount} vehicles
         </p>
         <time className="text-xs text-text-tertiary" dateTime={new Date(report.createdAt).toISOString()}>{when}</time>
       <button type="button" id={`review-toggle-${report.id}`} aria-label={open?"Close dealer stock review":"Open dealer stock review"} aria-expanded={open} aria-controls={open ? "stock-review-detail" : undefined} onClick={onToggle} className="ml-auto min-h-9 cursor-pointer pointer-coarse:min-h-11 text-left font-medium text-neon-blue-400 after:absolute after:inset-0 after:rounded-lg hover:underline">
@@ -236,6 +234,10 @@ export function StockReviewsClient({ initial, query, pairing, offlineStatus, ora
   const totals=categories.map((_,i)=>active.filter(e=>counts.get(e.id)?.[i]).length);
   const selected=historyView==="active"?filters.filter(i=>totals[i]):[];
   const matches=(id:string)=>!selected.length||selected.some(i=>counts.get(id)?.[i]);
+  const outstandingDealers = new Set(active.flatMap(entry => {
+    const report = reportsById.get(entry.id);
+    return report ? [report.dealerId] : [];
+  }));
   const liveJobs = jobs.map(job => {
     const reportId = job.reportId ?? job.report?.id;
     const report = reportId ? reportsById.get(reportId) : job.kind === "SCRAPE" ? reportsByRun.get(job.id) : undefined;
@@ -244,6 +246,8 @@ export function StockReviewsClient({ initial, query, pairing, offlineStatus, ora
     const resultId = entry?.kind === "job" ? `job:${entry.id}` : entry?.id;
     return {
       resultHref: entry && resultId ? `/admin/stock-reviews?history=${entry.state}&report=${encodeURIComponent(resultId)}#stock-review-detail` : undefined,
+      autoApplyId: job.autoApplyId,
+      needsAttention: entry?.state === "active" && Boolean(counts.get(entry.id)?.some(Boolean)),
       id: job.id, dealerName: job.binding.dealer.name, kind: job.kind, status: job.status,
       reportStatus: report?.status ?? job.report?.status ?? null,
       reviewListingCount: report ? stockReviewListingCount(report.plan) : null,
@@ -290,7 +294,7 @@ export function StockReviewsClient({ initial, query, pairing, offlineStatus, ora
       />
       {pairing}
       </>} dealers={selectableDealers} offlineContent={offlineStatus} downloadFallback={snapshot.desktopEnabled ? <DownloadStockWorker /> : null} initialNow={snapshot.now} initial={dashboard} managedSnapshot connectionLost={connectionLost} readyCount={readyCount} jobs={liveJobs}>
-      <StockDealerPicker retainOnDisconnect={connectionLost || oraclePilot} dealers={selectableDealers} unavailable={unavailableProfiles} />
+      <StockDealerPicker outstandingDealers={outstandingDealers} retainOnDisconnect={connectionLost || oraclePilot} dealers={selectableDealers} unavailable={unavailableProfiles} />
       <StockResultHistory entries={shownHistory} view={historyView} matches={matches}
         filters={historyView==="active"&&<ResultBadges counts={[...totals,active.length]} filters={selected}
           select={i=>setFilters(i<0?[]:selected.includes(i)?selected.filter(k=>k!==i):[...selected,i])}/>}

@@ -1,3 +1,4 @@
+import { autoApplyId } from "../../lib/dealer-stock-sync/auto-scope";
 import { DESKTOP_ORIGINS, type DesktopEnvironment } from "./desktop-access";
 
 export const DESKTOP_REQUEST_TIMEOUT_MS = 60_000;
@@ -136,10 +137,10 @@ export function createDesktopJobsClient(environment: DesktopEnvironment, accessT
     }
   }
 
-  async function leaseOnce(isStopped: () => boolean): Promise<DesktopLease | null | "pending"> {
+  async function leaseOnce(isStopped: () => boolean, ids = scopedIds): Promise<DesktopLease | null | "pending"> {
     return scheduled(async () => {
-      const body = record(await post({ op: "lease", ...(scopedIds ? { jobIds: scopedIds } : {}) }));
-      if (body.job === null && scopedIds) {
+      const body = record(await post({ op: "lease", ...(ids ? { jobIds: ids } : {}) }));
+      if (body.job === null && ids) {
         exact(body, ["job", "pending"]);
         if (typeof body.pending !== "boolean") throw new DesktopJobError("invalid-response");
         return body.pending ? "pending" : null;
@@ -147,7 +148,7 @@ export function createDesktopJobsClient(environment: DesktopEnvironment, accessT
       exact(body, ["job"]);
       if (body.job === null) return null;
       const job = record(body.job);
-      if (scopedIds && !scopedIds.includes(String(job.id))) throw new DesktopJobError("invalid-response");
+      if (ids && !ids.includes(String(job.id))) throw new DesktopJobError("invalid-response");
       exact(job, ["id", "kind", "registryKey", "leaseToken"]);
       if (typeof job.id !== "string" || !JOB_ID.test(job.id) || (job.kind !== "SCRAPE" && job.kind !== "APPLY") ||
           typeof job.registryKey !== "string" || !/^[a-z0-9-]{1,80}$/.test(job.registryKey) ||
@@ -180,6 +181,26 @@ export function createDesktopJobsClient(environment: DesktopEnvironment, accessT
       if (body.ready !== true) throw new DesktopJobError("invalid-response");
     }),
     lease: (isStopped: () => boolean = () => false): Promise<DesktopLease | null> => leaseScope(isStopped),
+    // Queue the next scan request before the first publication step so
+    // even a single-step price change overlaps the next dealer's scan.
+    async nextScan(scan: DesktopLease, stopped: () => boolean) {
+      const candidates = scopedIds?.filter(id => id !== scan.id && scopedIds.includes(autoApplyId(id)));
+      if (!candidates?.length) return null;
+      const next = await leaseOnce(stopped, candidates);
+      if (!next || next === "pending") return null;
+      if (next.kind !== "SCRAPE") throw new DesktopJobError("invalid-response");
+      return next;
+    },
+    // Narrow the original scope only. A successful scan can produce zero or
+    // one APPLY. Do not poll a busy dealer or pull in unrelated approvals.
+    async followUp(scan: DesktopLease, stopped: () => boolean) {
+      const id = autoApplyId(scan.id);
+      if (scan.kind !== "SCRAPE" || (scopedIds && (!scopedIds.includes(scan.id) || !scopedIds.includes(id)))) return null;
+      const next = await leaseOnce(stopped, [scan.id, id]);
+      if (!next || next === "pending") return null;
+      if (next.id !== id || next.kind !== "APPLY" || next.registryKey !== scan.registryKey) throw new DesktopJobError("invalid-response");
+      return next;
+    },
     heartbeat: (job: DesktopLease) => scheduled(async () => {
       status(await post({ op: "heartbeat", ...receipt(job) }), ["extended"]);
     }),
@@ -205,4 +226,5 @@ export function createDesktopJobsClient(environment: DesktopEnvironment, accessT
       status(await post({ op: "step", ...receipt(job) }), ["continue", "succeeded", "failed"]) as DesktopTerminal | "continue"),
   };
 }
-export type DesktopJobsClient = ReturnType<typeof createDesktopJobsClient>;
+type Client = ReturnType<typeof createDesktopJobsClient>;
+export type DesktopJobsClient = Omit<Client, "followUp" | "nextScan"> & Partial<Pick<Client, "followUp" | "nextScan">>;

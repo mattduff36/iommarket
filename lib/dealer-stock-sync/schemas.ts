@@ -20,6 +20,7 @@ export const setStockBindingEnabledSchema = z.object({
 });
 
 export const enqueueDealerScrapeSchema = z.object({
+  autoReview: z.boolean().optional(),
   dealerId: idSchema,
 });
 

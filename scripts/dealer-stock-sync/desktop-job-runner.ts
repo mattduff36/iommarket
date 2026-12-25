@@ -55,7 +55,7 @@ export interface DesktopWatchOptions {
   heartbeatMs?: number;
 }
 
-/** A stop drains the one already leased job, including every approved photo step. */
+/** A stop drains both already leased jobs, including every approved photo step. */
 export async function runDesktopWatch(options: DesktopWatchOptions): Promise<void> {
   const { client, scrape, isStopped, emit } = options;
   const jobEvent = (job: DesktopLease, state: string, message: string) =>
@@ -107,12 +107,7 @@ export async function runDesktopWatch(options: DesktopWatchOptions): Promise<voi
     jobEvent(job, "processing-finished", "The scan was processed. Check Stock Reviews for the report and any required approval.");
   }
 
-  emit({ type: "status", state: "ready", message: "Manual worker ready. Already queued jobs may be processed." });
-  while (!isStopped()) {
-    const job = await client.lease(isStopped);
-    if (!job) {
-      break; // A manual run drains the queue, then stops without polling for future work.
-    }
+  async function processJob(job: DesktopLease) {
     jobEvent(job, "processing", "Processing a queued stock job.");
     try {
       if (job.kind === "SCRAPE") await scrapeJob(job);
@@ -123,12 +118,48 @@ export async function runDesktopWatch(options: DesktopWatchOptions): Promise<voi
         if (result !== "succeeded") throw new DesktopJobError("job-failed");
         jobEvent(job, "applied", "iTrader confirmed that the approved stock report was applied.");
       }
+      return true;
     } catch (error) {
       // A confirmed terminal failure belongs to this job, not the whole queue.
       // Uncertain writes and lost authorisation still require reconciliation.
       if (!(error instanceof DesktopJobError) || error.reason !== "job-failed") throw error;
       jobEvent(job, "job-failed", "This job failed. Continuing with the remaining queued jobs.");
+      return false;
     }
+  }
+
+  // At most one auto-apply overlaps one scan. The server still serializes
+  // a binding, and the client still paces all requests on one connection.
+  let applying: Promise<void> | undefined;
+  let failure: { error: unknown } | undefined;
+  const stopped = () => isStopped() || Boolean(failure);
+  async function drain() {
+    await applying;
+    applying = undefined;
+    if (failure) throw failure.error;
+  }
+
+  emit({ type: "status", state: "ready", message: "Manual worker ready. Already queued jobs may be processed." });
+  try {
+    let prefetched: DesktopLease | null = null;
+    while (prefetched || !stopped()) {
+      const job: DesktopLease | null = prefetched ?? await client.lease(stopped);
+      prefetched = null;
+      if (!job) break;
+      if (job.kind === "APPLY") await drain();
+      const success = await processJob(job);
+      if (!success || job.kind !== "SCRAPE" || !client.followUp || stopped()) continue;
+      await drain();
+      if (stopped()) break;
+      const followUp = await client.followUp(job, stopped);
+      if (followUp) {
+        const next: Promise<DesktopLease | null> | undefined = client.nextScan?.(job, stopped);
+        applying = processJob(followUp).then(() => undefined, error => { failure = { error }; });
+        prefetched = await next ?? null;
+      }
+    }
+  } finally {
+    await drain();
   }
   emit({ type: "status", state: "stopped", message: "Worker stopped. No further job will be taken." });
 }

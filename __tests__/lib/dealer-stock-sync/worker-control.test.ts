@@ -1,3 +1,4 @@
+import { autoApplyId } from "@/lib/dealer-stock-sync/auto-scope";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -132,12 +133,17 @@ describe("worker presence and control", () => {
     const firstId = first.body.command.id;
     const nextIds = ["cjob000000000000000000002"];
     deps.jobsOwned = async (admin, scope) => admin === ADMIN_A && scope[0] === nextIds[0];
+    deps.expandScope = async (admin, scope) => {
+      expect(admin).toBe(ADMIN_A);
+      expect(scope).toEqual(nextIds);
+      return [...scope, autoApplyId(scope[0])];
+    };
     const second = await commandWorkerDevice(deps, browser({ ...command, jobIds: nextIds }));
     expect(second.ok).toBe(true);
     expect(await beat()).toMatchObject({ body: { command: { id: firstId } } });
     expect(await beat("running", firstId)).toMatchObject({ body: { command: null } });
     expect(await beat("running", firstId)).toMatchObject({ body: { command: null } });
-    expect(await beat("stopped", firstId)).toMatchObject({ body: { command: { jobIds: nextIds } } });
+    expect(await beat("stopped", firstId)).toMatchObject({ body: { command: { jobIds: [...nextIds, autoApplyId(nextIds[0])] } } });
     if (!second.ok) throw new Error("Missing second command");
     expect(await beat("running", second.command.id)).toMatchObject({ body: { command: null } });
     expect(await beat("stopped", second.command.id)).toMatchObject({ body: { command: null } });

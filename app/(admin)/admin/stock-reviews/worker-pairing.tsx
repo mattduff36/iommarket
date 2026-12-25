@@ -24,7 +24,7 @@ export async function StockWorkerPairing({ code, status, oracle = false }: { cod
   return <section className={`space-y-3 rounded-xl border bg-surface-elevated p-4 ${oracleInvitation ? "border-border border-l-[3px] border-l-amber-400" : "border-neon-blue-500/40"}`}>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <h2 className="text-lg font-semibold text-text-primary">{oracleInvitation ? "Approve Oracle Stock Update VM?" : "Connect your Stock Update app"}</h2>
-      {oracleInvitation && <span className="rounded-full border border-amber-500/50 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300">Approval required</span>}
+      {oracleInvitation && <span className="rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300">Approval required</span>}
     </div>
     {invitation ? <form action={authoriseStockComputer} className="space-y-3">
       <p className="text-sm text-text-secondary">Only authorise a sign-in you started. This grants this computer a 30-day session; signing out of the website does not revoke it.</p>
