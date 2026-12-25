@@ -1,4 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import sharp from "sharp";
 
 const mocks = vi.hoisted(() => ({
   find: vi.fn(), create: vi.fn(), update: vi.fn(), cleanupCreate: vi.fn(), cleanupMany: vi.fn(),
@@ -41,7 +42,7 @@ describe("managed ImageKit intent lifecycle", () => {
     mocks.create.mockImplementation(async ({ data }) => data);
     mocks.details.mockResolvedValue({ fileId: "raw-file", filePath: rawPath, size: 6, width: 1200, height: 800 });
     mocks.download.mockResolvedValue(Buffer.from("source"));
-    mocks.clean.mockResolvedValue({ bytes: Buffer.from("clean"), width: 800, height: 1200, format: "jpg", bytesLength: 5 });
+    mocks.clean.mockResolvedValue({ bytes: Buffer.from("clean"), width: 800, height: 1200, sourceWidth: 1200, sourceHeight: 800, format: "jpg", bytesLength: 5 });
     mocks.upload.mockResolvedValue({ fileId: "final-file", filePath: finalPath });
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -74,7 +75,7 @@ describe("managed ImageKit intent lifecycle", () => {
 
   it("attaches only independently sanitized and verified immutable bytes", async () => {
     const result = await finalizeManagedImageKitUpload(request);
-    expect(mocks.clean).toHaveBeenCalledWith({ bytes: Buffer.from("source"), format: "jpg" });
+    expect(mocks.clean).toHaveBeenCalledWith({ bytes: Buffer.from("source"), format: "jpg", optimizeForStorage: true });
     expect(mocks.upload).toHaveBeenCalledWith({ filePath: finalPath, bytes: Buffer.from("clean") });
     expect(result).toMatchObject({ status: "VERIFIED", version: "source:raw-file", imageKitFileId: "final-file", imageKitFilePath: finalPath, width: 800, height: 1200 });
     expect(mocks.cleanupCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ imageKitFileId: "raw-file", imageKitFilePath: rawPath, reason: "managed-verified-quarantine" }) });
@@ -94,9 +95,28 @@ describe("managed ImageKit intent lifecycle", () => {
     const pngPath = rawPath.replace(".jpg", ".png");
     mocks.find.mockResolvedValue({ ...intent, format: "png", imageKitFilePath: pngPath });
     mocks.details.mockResolvedValue({ fileId: "raw-file", filePath: pngPath, size: 6, width: 1200, height: 800 });
-    mocks.clean.mockResolvedValue({ bytes: Buffer.from("clean"), width: 1200, height: 800, format: "png", bytesLength: 5 });
+    mocks.clean.mockResolvedValue({ bytes: Buffer.from("clean"), width: 1200, height: 800, sourceWidth: 1200, sourceHeight: 800, format: "png", bytesLength: 5 });
     await expect(finalizeManagedImageKitUpload(request)).resolves.toMatchObject({ status: "VERIFIED", format: "png", width: 1200, height: 800 });
-    mocks.clean.mockResolvedValue({ bytes: Buffer.from("clean"), width: 1199, height: 800, format: "png", bytesLength: 5 });
+    mocks.clean.mockResolvedValue({ bytes: Buffer.from("clean"), width: 1199, height: 800, sourceWidth: 1199, sourceHeight: 800, format: "png", bytesLength: 5 });
+    await expect(finalizeManagedImageKitUpload(request)).rejects.toThrow(/do not agree/);
+    expect(mocks.upload).toHaveBeenCalledTimes(1);
+  });
+
+  it("publishes real resized bytes while comparing the original provider dimensions", async () => {
+    const source = await sharp({ create: { width: 3200, height: 2000, channels: 3, background: "white" } })
+      .jpeg().withMetadata({ orientation: 6 }).toBuffer();
+    const real = await vi.importActual<typeof import("@/lib/media/strip-metadata")>("@/lib/media/strip-metadata");
+    mocks.clean.mockImplementation(real.stripListingImageMetadata);
+    mocks.find.mockResolvedValue({ ...intent, bytes: source.length });
+    mocks.details.mockResolvedValue({ fileId: "raw-file", filePath: rawPath, size: source.length, width: 3200, height: 2000 });
+    mocks.download.mockResolvedValue(source);
+    const result = await finalizeManagedImageKitUpload(request);
+    const stored = mocks.upload.mock.calls[0]![0].bytes as Buffer;
+    const metadata = await sharp(stored).metadata();
+    expect([metadata.width, metadata.height]).toEqual([1500, 2400]);
+    expect(metadata.exif).toBeUndefined();
+    expect(result).toMatchObject({ width: 1500, height: 2400, bytes: stored.length });
+    mocks.details.mockResolvedValue({ fileId: "raw-file", filePath: rawPath, size: source.length, width: 3199, height: 2000 });
     await expect(finalizeManagedImageKitUpload(request)).rejects.toThrow(/do not agree/);
     expect(mocks.upload).toHaveBeenCalledTimes(1);
   });
@@ -145,12 +165,14 @@ describe("managed ImageKit intent lifecycle", () => {
       bytes: Buffer.from("clean"),
       width: 1200,
       height: 800,
+      sourceWidth: 1200,
+      sourceHeight: 800,
       format: "webp",
       bytesLength: 5,
     });
     await expect(finalizeManagedImageKitUpload(request)).resolves.toMatchObject({ status: "VERIFIED", format: "webp" });
     expect(mocks.download).toHaveBeenCalledWith(expect.objectContaining({ convertHeif: true }));
-    expect(mocks.clean).toHaveBeenCalledWith({ bytes: Buffer.from("converted-webp"), format: "webp" });
+    expect(mocks.clean).toHaveBeenCalledWith({ bytes: Buffer.from("converted-webp"), format: "webp", optimizeForStorage: true });
   });
 
   it("lets a cloned actor upload and finalize a new staging file without dropping path checks", async () => {

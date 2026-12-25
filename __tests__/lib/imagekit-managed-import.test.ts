@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import sharp from "sharp";
 const m = vi.hoisted(() => ({ lock: vi.fn(), find: vi.fn(), create: vi.fn(), update: vi.fn(), effects: vi.fn(), upload: vi.fn(), clean: vi.fn() }));
 vi.mock("@/lib/db", () => {
   const jobs = { findFirst: m.find, create: m.create, updateMany: m.update };
@@ -27,8 +28,18 @@ describe("managed import receipt ownership", () => {
   it("records one immutable ownership receipt before uploading", async () => {
     expect(await uploadManagedImport({ publicId, bytes: Buffer.from("source"), contentType: "image/jpeg", order: 0 })).toMatchObject(image);
     expect(m.lock).toHaveBeenCalled();
-    expect(m.clean).toHaveBeenCalledWith(expect.objectContaining({ purpose: "dealer-import" }));
+    expect(m.clean).toHaveBeenCalledWith(expect.objectContaining({ purpose: "dealer-import", optimizeForStorage: true }));
     expect(m.create.mock.invocationCallOrder[0]).toBeLessThan(m.upload.mock.invocationCallOrder[0]!);
+  });
+  it("stores actual resized dealer bytes and returns their dimensions and length", async () => {
+    const source = await sharp({ create: { width: 3200, height: 2000, channels: 3, background: "white" } }).jpeg().toBuffer();
+    const real = await vi.importActual<typeof import("@/lib/media/strip-metadata")>("@/lib/media/strip-metadata");
+    m.clean.mockImplementation(real.stripListingImageMetadata);
+    const result = await uploadManagedImport({ publicId, bytes: source, contentType: "image/jpeg", order: 0 });
+    const stored = m.upload.mock.calls[0]![0].bytes as Buffer;
+    const metadata = await sharp(stored).metadata();
+    expect([metadata.width, metadata.height]).toEqual([2400, 1500]);
+    expect(result).toMatchObject({ width: 2400, height: 1500, bytes: stored.length });
   });
   it("refuses reuse of an import path instead of creating competing cleanup receipts", async () => {
     m.find.mockResolvedValue({ id: "old-receipt" });
