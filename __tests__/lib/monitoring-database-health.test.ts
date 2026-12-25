@@ -4,8 +4,12 @@ import { captureBusinessEvent } from "@/lib/monitoring/capture";
 import { recordCollectionCheck } from "@/lib/monitoring/database-health-streak";
 import { databaseWarnings, runDatabaseHealthCheck } from "@/lib/monitoring/database-health";
 
+import { acknowledgeOom, recordMemory } from "@/lib/monitoring/database-memory";
 import { exceptionSeverity } from "@/lib/monitoring/severity";
 
+vi.mock("@/lib/monitoring/database-memory", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/monitoring/database-memory")>(), recordMemory: vi.fn(), acknowledgeOom: vi.fn(),
+}));
 vi.mock("@/lib/monitoring/capture", () => ({ captureBusinessEvent: vi.fn() }));
 vi.mock("@/lib/monitoring/database-health-streak", () => ({ recordCollectionCheck: vi.fn() }));
 afterEach(() => {
@@ -16,6 +20,8 @@ afterEach(() => {
 
 const sample = [
   'supavisor_connections_active{mode="transaction"} 150', 'supavisor_connections_active{mode="session"} 9',
+  "node_boot_time_seconds 1", "node_vmstat_pswpin 0", "node_vmstat_pswpout 0",
+  "node_pressure_memory_stalled_seconds_total 0", "node_vmstat_oom_kill 0",
   "pg_up 1", "node_memory_Committed_AS_bytes 89", "node_memory_CommitLimit_bytes 100",
   "node_memory_MemAvailable_bytes 16", "node_memory_MemTotal_bytes 100",
   'connection_stats_connection_count{username="one"} 20',
@@ -25,7 +31,7 @@ const sample = [
 it("accepts a healthy sample and detects each pressure threshold independently", () => {
   expect(databaseWarnings(sample)).toEqual([]);
   const breached = sample.replace("bytes 89", "bytes 90").replace("bytes 16", "bytes 15").replace("} 19", "} 20");
-  expect(databaseWarnings(breached).map(warning => [warning.percent, warning.severity])).toEqual([[90, "LOW"], [15, "HIGH"], [80, "HIGH"]]);
+  expect(databaseWarnings(breached).map(warning => [warning.percent, warning.severity])).toEqual([[15, "HIGH"], [80, "HIGH"]]);
 });
 
 it("reports missing metrics and exporter database failures", () => {
@@ -64,4 +70,44 @@ it("groups brief gaps by day and alerts once per uninterrupted hour-long gap", a
     ["HIGH", "database-health:sustained-gap:" + slot],
     ["HIGH", "database-health:sustained-gap:" + slot],
   ]);
+});
+
+it("retains commitment information without creating an incident and preserves urgent alerts on storage failure", async () => {
+  vi.stubEnv("VERCEL_ENV", "production");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://snlqivvogfqesxpbjiei.supabase.co");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test");
+  const healthy = sample.replace("bytes 89", "bytes 131").replace("bytes 16", "bytes 48");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response(healthy))
+    .mockResolvedValueOnce(new Response(healthy.replace("bytes 48", "bytes 15"))));
+  vi.mocked(recordMemory).mockResolvedValueOnce([]).mockRejectedValueOnce(new Error("unavailable"));
+  vi.mocked(recordCollectionCheck).mockResolvedValue(null);
+  expect(await runDatabaseHealthCheck(new Date())).toMatchObject({ status: "healthy", memory: { commitment: 131, ram: 48 } });
+  expect(captureBusinessEvent).not.toHaveBeenCalled();
+  expect(await runDatabaseHealthCheck(new Date())).toMatchObject({ status: "degraded" });
+  expect(captureBusinessEvent).toHaveBeenCalledWith(expect.objectContaining({ severity: "HIGH", tags: { measuredPercent: 15 } }));
+  expect(recordCollectionCheck).toHaveBeenLastCalledWith(expect.any(Date), true);
+  vi.stubEnv("VERCEL_ENV", "preview");
+  expect(await runDatabaseHealthCheck(new Date())).toEqual({ status: "skipped" });
+  expect(recordMemory).toHaveBeenCalledTimes(2);
+});
+
+it("only removes a pending kill once capture succeeds and retries with the original key", async () => {
+  vi.stubEnv("VERCEL_ENV", "production");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://snlqivvogfqesxpbjiei.supabase.co");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test");
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(sample)));
+  vi.mocked(recordMemory).mockResolvedValue([{ severity: "CRITICAL", title: "OOM", message: "OOM", oomId: "oom:1:3" }]);
+  vi.mocked(captureBusinessEvent).mockResolvedValueOnce(null).mockResolvedValueOnce({
+    eventId: "event", issueId: "issue", fingerprint: "test", createdIssue: true,
+  });
+  await runDatabaseHealthCheck(new Date(0));
+  expect(acknowledgeOom).not.toHaveBeenCalled();
+  await runDatabaseHealthCheck(new Date(3600000));
+  expect(acknowledgeOom).toHaveBeenCalledWith("oom:1:3");
+  expect(vi.mocked(captureBusinessEvent).mock.calls.map(([event]) => event.dedupeKey))
+    .toEqual(["database-health:oom:1:3", "database-health:oom:1:3"]);
+});
+
+it("reports ambiguous host metrics as incomplete rather than summing them", () => {
+  expect(databaseWarnings(sample + "\nnode_memory_MemAvailable_bytes 10")[0].gapReason).toContain("MemAvailable");
 });
