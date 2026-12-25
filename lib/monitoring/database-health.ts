@@ -26,6 +26,7 @@ function readMetrics(metrics: string, now: Date) {
       ambiguous.add(name);
     }
     const value = Number(match[2]);
+    if (name === poolerClientsMetric && (!Number.isSafeInteger(value) || value < 0)) ambiguous.add(name);
     if (Number.isFinite(value) && value >= 0) totals.set(match[1], (totals.get(match[1]) ?? 0) + value);
   }
   for (const name of ambiguous) totals.delete(name);
@@ -43,15 +44,51 @@ function readMetrics(metrics: string, now: Date) {
     if (breached) warnings.push({ severity: rule.severity, title: rule.title, message: rule.message, percent: Math.round(100 * ratio) });
   }
   const poolerClients = totals.get(poolerClientsMetric);
-  if (poolerClients !== undefined && poolerClients >= sharedPoolerClientLimit * 0.8) {
-    warnings.push({
+  const poolerWarning: Warning | undefined = poolerClients !== undefined && poolerClients >= sharedPoolerClientLimit * 0.8
+    ? {
       severity: "HIGH", title: "Shared database pooler is nearing its client limit",
       message: "At least 160 of 200 Supabase shared pooler clients are connected. Compare traffic and application pool usage.",
       percent: Math.round(100 * poolerClients / sharedPoolerClientLimit),
-    });
-  }
+    } : undefined;
+  if (poolerWarning) warnings.push(poolerWarning);
   if (missing.length) warnings.push({ ...unavailable, gapReason: "missing or invalid: " + missing.join(", ") });
-  return { warnings, memory: memorySample(totals, now) };
+  return { warnings, memory: memorySample(totals, now), up: totals.get("pg_up") === 1, poolerWarning };
+}
+
+async function collectMetrics(key: string, now: Date) {
+  const signal = AbortSignal.timeout(8000);
+  const request = () => fetch(projectUrl + "/customer/v1/privileged/metrics", {
+    headers: { authorization: "Basic " + Buffer.from("service_role:" + key).toString("base64") },
+    cache: "no-store", redirect: "error", signal,
+  });
+  const response = await request();
+  if (!response.ok) return { warnings: [{ ...unavailable, gapReason: "HTTP " + response.status }], memory: undefined };
+  let first: string;
+  try {
+    first = await response.text();
+  } catch {
+    return { warnings: [{ ...unavailable, gapReason: signal.aborted ? "timeout" : "reading response" }], memory: undefined };
+  }
+  const result = readMetrics(first, now);
+  if (!result.up || !result.warnings.some(w => w.gapReason === "missing or invalid: " + poolerClientsMetric)) return result;
+  // Fill just this field. A failed follow-up must never erase the original pressure warnings.
+  try {
+    const retry = await request();
+    if (retry.ok) {
+      const check = readMetrics(await retry.text(), now);
+      if (!check.up) {
+        result.warnings.push(...check.warnings.filter(w => w.severity === "CRITICAL"));
+      }
+      if (check.up && !check.warnings.some(w => w.gapReason)) {
+        const warnings = result.warnings.filter(w => !w.gapReason);
+        if (check.poolerWarning) warnings.push(check.poolerWarning);
+        return { warnings, memory: result.memory };
+      }
+    }
+  } catch {
+    // Keep the specific gap and its existing alert escalation.
+  }
+  return result;
 }
 
 export function databaseWarnings(metrics: string): Warning[] {
@@ -67,16 +104,7 @@ export async function runDatabaseHealthCheck(now: Date) {
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!key || process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "") !== projectUrl) throw new Error("Missing production metrics configuration");
     reason = "network request";
-    const response = await fetch(projectUrl + "/customer/v1/privileged/metrics", {
-      headers: { authorization: "Basic " + Buffer.from("service_role:" + key).toString("base64") },
-      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(8000),
-    });
-    if (!response.ok) {
-      reason = "HTTP " + response.status;
-      throw new Error(reason);
-    }
-    reason = "reading response";
-    ({ warnings, memory } = readMetrics(await response.text(), now));
+    ({ warnings, memory } = await collectMetrics(key, now));
   } catch (error) {
     if (error instanceof Error && error.name === "TimeoutError") reason = "timeout";
     warnings = [{ ...unavailable, gapReason: reason }];

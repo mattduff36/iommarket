@@ -111,3 +111,54 @@ it("only removes a pending kill once capture succeeds and retries with the origi
 it("reports ambiguous host metrics as incomplete rather than summing them", () => {
   expect(databaseWarnings(sample + "\nnode_memory_MemAvailable_bytes 10")[0].gapReason).toContain("MemAvailable");
 });
+
+const withoutPooler = sample.split("\n").slice(2).join("\n");
+
+function metricsRequests(first: string, retry?: string) {
+  vi.stubEnv("VERCEL_ENV", "production");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://snlqivvogfqesxpbjiei.supabase.co");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test");
+  vi.mocked(recordMemory).mockResolvedValue([]);
+  vi.mocked(recordCollectionCheck).mockResolvedValue(null);
+  const request = vi.fn().mockResolvedValueOnce(new Response(first));
+  if (retry === undefined) request.mockRejectedValueOnce(new Error("offline"));
+  else request.mockResolvedValueOnce(new Response(retry));
+  vi.stubGlobal("fetch", request);
+  return request;
+}
+
+it("recovers only a missing pooler reading within the original request budget", async () => {
+  const request = metricsRequests(withoutPooler.replace("bytes 16", "bytes 14"), sample.replace("} 9", "} 10"));
+  const result = await runDatabaseHealthCheck(new Date(0));
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls[1][1].signal).toBe(request.mock.calls[0][1].signal);
+  expect(result.warnings?.map(w => w.percent)).toEqual([14, 80]);
+  expect(recordMemory).toHaveBeenCalledTimes(1);
+  expect(recordMemory).toHaveBeenCalledWith(expect.objectContaining({ ram: expect.closeTo(14) }));
+  expect(recordCollectionCheck).toHaveBeenCalledWith(expect.any(Date), false);
+});
+
+it.each([undefined, withoutPooler, "pg_up 0", sample.replace("} 9", "} NaN")])("keeps an unresolved pooler gap on retry %#", async retry => {
+  const request = metricsRequests(withoutPooler, retry);
+  expect(await runDatabaseHealthCheck(new Date(0))).toMatchObject({ status: "degraded" });
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(recordCollectionCheck).toHaveBeenCalledWith(expect.any(Date), true);
+});
+
+it.each([sample, "pg_up 1", withoutPooler.replace("pg_up 1", "pg_up 0")])("does not retry unrelated or failed database probes %#", async first => {
+  const request = metricsRequests(first, sample);
+  await runDatabaseHealthCheck(new Date(0));
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("restores a normal client count without inventing a warning", async () => {
+  metricsRequests(withoutPooler, sample);
+  expect(await runDatabaseHealthCheck(new Date(0))).toMatchObject({ status: "healthy", warnings: [] });
+});
+
+it("keeps a failed second database probe visible", async () => {
+  metricsRequests(withoutPooler, sample.replace("pg_up 1", "pg_up 0"));
+  await runDatabaseHealthCheck(new Date(0));
+  expect(captureBusinessEvent).toHaveBeenCalledWith(expect.objectContaining({ severity: "CRITICAL" }));
+  expect(recordCollectionCheck).toHaveBeenCalledWith(expect.any(Date), true);
+});
