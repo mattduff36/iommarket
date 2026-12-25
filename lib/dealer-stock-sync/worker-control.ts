@@ -84,6 +84,7 @@ export interface WorkerControlDependencies {
   desktop: DesktopDependencies;
   control: WorkerControlStore;
   randomUUID: () => string;
+  expandScope?: (adminId: string, ids: string[]) => Promise<string[]>;
   jobsOwned?: (adminId: string, jobIds: string[]) => Promise<boolean>;
 }
 
@@ -347,7 +348,7 @@ export async function commandWorkerDevice(
   );
   if (limited) return { ok: false, error: limited.error === "rate_limited" ? "rate_limited" : "unavailable" };
   const vm = owned.scopedVm === true;
-  const ids = parsed.data.jobIds;
+  let ids = parsed.data.jobIds;
   if (vm && gate.environment === "production" && deps.env.ORACLE_STOCK_PRODUCTION_ENABLED !== "1") {
     return { ok: false, error: "forbidden" };
   }
@@ -356,6 +357,7 @@ export async function commandWorkerDevice(
     try {
       if (!deps.jobsOwned) return { ok: false, error: "unavailable" };
       if (!await deps.jobsOwned(input.adminId, ids)) return { ok: false, error: "conflict" };
+      if (deps.expandScope) ids = await deps.expandScope(input.adminId, ids);
     } catch { return { ok: false, error: "unavailable" }; }
   }
   const nowMs = deps.now();
@@ -392,6 +394,9 @@ export function createWorkerControlDependencies(
     desktop: liveDesktopDependencies(env),
     control: gate.ok ? createLiveWorkerControlStore(env, environment) : unavailableWorkerControlStore(),
     randomUUID: () => crypto.randomUUID(),
+    async expandScope(adminId, ids) {
+      return (await import("./desktop-launch")).expandScope(adminId, ids);
+    },
     async jobsOwned(adminId, ids) {
       const { liveLaunchDependencies } = await import("./desktop-launch");
       return liveLaunchDependencies().jobsOwned(adminId, ids);

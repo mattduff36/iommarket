@@ -189,7 +189,8 @@ describe("admin stock reviews", () => {
     expect(outstandingQuery.where).toEqual({ status: { in: ["PENDING_REVIEW", "APPROVED", "SUPERSEDED"] } });
     expect(outstandingQuery.take).toBeUndefined();
     expect(screen.getByRole("heading", { name: "Island Motors" })).toBeInTheDocument();
-    expect(screen.getByText("Awaiting review").parentElement).toHaveTextContent("Awaiting review · 4 vehicles");
+    expect(screen.queryByText("Awaiting review")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Island Motors" }).parentElement).toHaveTextContent("4 vehicles");
     expect(screen.getByText(/1 proposed removal/)).toBeInTheDocument();
     expect(screen.getAllByText("The website did not confirm every stock page.").length).toBeGreaterThan(0);
     expect(screen.getAllByText("More vehicles were advertised than this check can hold.").length).toBeGreaterThan(0);

@@ -41,7 +41,20 @@ export function StockDealerPicker({ dealers, unavailable = [], retainOnDisconnec
       <StockWorkerCommandButton {...controls} pendingCommand={Boolean(controls.pendingCommand)}
         startLabel={scanLabel} iconOnly={controls.running} disabled={!selection.canAct} onClick={selection.startOrStop} />
       {dealers.length ? <button type="button" disabled={controls.pending || (!controls.online && !controls.requestRun)} onClick={selection.selected.length === dealers.length ? selection.clear : selection.selectAll} className="min-h-11 rounded-md px-3 text-sm text-neon-blue-400 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon-blue-400 disabled:opacity-50">{selection.selected.length === dealers.length ? "Clear selection" : "Select all"}</button> : <p className="text-sm text-text-secondary">No dealers have a verified website source.</p>}
+      {dealers.length > 0 && <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+        <input type="checkbox" role="switch" checked={selection.autoReview}
+          disabled={controls.pending || controls.running} aria-describedby="auto-review-help"
+          onChange={event => selection.setAutoReview(event.target.checked)} className="peer sr-only" />
+        <span aria-hidden="true" className="flex h-5 w-9 items-center rounded-full bg-graphite-700 p-0.5 ring-1 ring-border peer-checked:bg-neon-blue-600 peer-checked:justify-end peer-focus-visible:ring-2 peer-focus-visible:ring-neon-blue-400 peer-disabled:opacity-50">
+          <span className="size-4 rounded-full bg-white" />
+        </span>
+        Auto-review
+      </label>}
     </div>
+    <p id="auto-review-help" className={selection.autoReview ? "text-sm text-text-secondary" : "sr-only"}>
+      For this scan only, publish eligible additions and updates, clear blocked suggestions and resolve photo warnings where safe.
+      Wait for the worker to start before closing this tab.
+    </p>
     {unavailable.length ? <details className="text-sm text-text-secondary"><summary className="cursor-pointer py-2">Unavailable dealers ({unavailable.length})</summary><ul className="mt-2 space-y-2">{unavailable.map(dealer => <li key={dealer.id}><span className="font-medium">{dealer.name}</span> · {dealer.reason}</li>)}</ul></details> : null}
     {selection.message ? <p role="status" className="text-sm text-text-secondary">{selection.message}</p> : null}
   </section>;

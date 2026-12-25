@@ -161,6 +161,7 @@ export async function enqueueDealerStockScrape(input: unknown) {
   });
   if (!binding) return { error: "Verify a registry source before queueing a scrape." };
   const result = await enqueueScrapeJob(db, {
+    autoReview: parsed.data.autoReview,
     binding: {
       ...binding,
       dealer: {
@@ -174,6 +175,9 @@ export async function enqueueDealerStockScrape(input: unknown) {
     createdById: admin.id,
   });
   if (result.status === "skipped") return { error: "This dealer account cannot sync website stock." };
+  if (result.status === "exists" && (parsed.data.autoReview || result.autoReview)) {
+    return { error: "A scan is already queued or running. Its review settings have not changed." };
+  }
   paths(parsed.data.dealerId);
   return { data: result };
 }

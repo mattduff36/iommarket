@@ -139,7 +139,7 @@ export function StockWorkerDashboard({ initial, jobs, readyCount, children, head
     </>} />) : <section aria-label="Worker connection" className="space-y-3 rounded-xl border border-border bg-surface-elevated p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h2 className="text-lg font-semibold text-text-primary">{title}</h2></div>
-        <span className={`rounded-full border px-3 py-1 text-xs font-medium ${online ? "border-neon-blue-500/40 text-neon-blue-400" : "border-border text-text-secondary"}`}>{connectionLost ? "Reconnecting" : online ? "Connected" : snapshot.ok ? "Not connected" : "Unavailable"}</span>
+        <span className={`rounded-md border px-3 py-1 text-xs font-medium ${online ? "border-neon-blue-500/40 text-neon-blue-400" : "border-border text-text-secondary"}`}>{connectionLost ? "Reconnecting" : online ? "Connected" : snapshot.ok ? "Not connected" : "Unavailable"}</span>
       </div>
       <p className="text-sm text-text-secondary">{!snapshot.ok ? "Retrying connection. Check the app before starting more work." :
         !online ? (device?.scopedVm ? "Reconnect the Oracle VM or choose another computer." : "Open Stock Update to connect to this site automatically.") :
@@ -186,7 +186,7 @@ export function StockWorkerDashboard({ initial, jobs, readyCount, children, head
           </div>
         </div>
         <div className={progressStyles.footerControls}>
-          <span className={`whitespace-nowrap rounded-full border px-2 text-xs ${online && !connectionLost ? "border-neon-blue-500/40 text-neon-blue-400" : "border-border"}`}>{badge}</span>
+          <span className={`whitespace-nowrap rounded-md border px-2 text-xs ${online && !connectionLost ? "border-neon-blue-500/40 text-neon-blue-400" : "border-border"}`}>{badge}</span>
           <button type="button" onClick={() => setExpanded(value => !value)} aria-expanded={expanded} aria-controls="stock-worker-activity"
             className="whitespace-nowrap rounded-sm text-xs text-neon-blue-400 underline underline-offset-2">{expanded ? "Hide activity" : "Show activity"}</button>
           {running && <span data-stock-worker-commands=""><StockWorkerCommandButton running pending={pending} pendingCommand={Boolean(device?.pendingCommand)}

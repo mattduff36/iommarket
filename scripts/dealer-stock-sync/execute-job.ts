@@ -14,6 +14,7 @@ import { loadStockSyncSnapshot } from "../../lib/dealer-stock-sync/snapshot";
 import { ADMIN_SCOPED_LEASE_JOB_SQL, LEASE_JOB_SQL, SCOPED_LEASE_JOB_SQL } from "../../lib/dealer-stock-sync/lease";
 import { partialRows, type PartialReview } from "../../lib/dealer-stock-sync/partial-review";
 import { buildStockSyncPlan } from "../../lib/dealer-stock-sync/plan";
+import { autoReview } from "../../lib/dealer-stock-sync/auto-review";
 import { persistCompleteScrape, persistFailedScrape } from "../../lib/dealer-stock-sync/persist-report";
 import { getDealerStockRegistryOption } from "../../lib/dealer-stock-sync/registry-catalog";
 import { db } from "../../lib/db";
@@ -241,7 +242,7 @@ async function scrapeJob(
           current.listings.find((listing) => listing.id === action.listingId)?.title ?? "Vehicle requiring review",
       };
     });
-    await persistCompleteScrape(tx, {
+    const saved = await persistCompleteScrape(tx, {
       bindingId: job.bindingId,
       dealerId: job.dealerId,
       scrapeRunId: job.id,
@@ -251,6 +252,7 @@ async function scrapeJob(
       galleries: gallery?.summaries,
       snapshot: { ...current, identities, actions },
     });
+    await autoReview(tx, job, saved, gallery?.summaries);
   });
 }
 

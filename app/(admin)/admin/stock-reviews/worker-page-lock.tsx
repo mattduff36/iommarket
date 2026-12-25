@@ -41,7 +41,7 @@ export function StockWorkerPageLock({ footer, jobs, badge, status, dismiss }: {
       onKeyDown={event => { if (event.key === "Escape" && dismiss) { event.preventDefault(); dismiss(); } }} className="pointer-events-auto flex max-h-full min-h-0 w-full max-w-md flex-col overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface shadow-2xl">
       <header className="flex shrink-0 items-center justify-between gap-3 px-4 pt-3">
         <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-text-secondary"><span aria-hidden="true" className="size-1.5 rounded-full bg-neon-blue-400" />Stock Updater</h2>
-        <span className={`rounded-full border px-2 text-xs ${badge.endsWith(" Connected") ? "border-neon-blue-400/40 text-neon-blue-400" : "border-border text-text-secondary"}`}>{badge}</span>
+        <span className={`rounded-md border px-2 text-xs ${badge.endsWith(" Connected") ? "border-neon-blue-400/40 text-neon-blue-400" : "border-border text-text-secondary"}`}>{badge}</span>
       </header>
       {badge === "Reconnecting" && <p role="status" className="px-4 pt-2 text-xs text-text-secondary">Showing the last received queue while we reconnect.</p>}
       <div className="grid h-[clamp(4rem,16dvh,9rem)] w-full shrink-0 place-items-center"><StockUpdaterLogo animated={!completed} /></div>

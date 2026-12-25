@@ -1,3 +1,4 @@
+import { autoApplyId } from "./auto-scope";
 import { db } from "@/lib/db";
 import { dealerSyncBlockReason, isEligibleDealer } from "./eligibility";
 import type { DealerSyncSubject } from "./types";
@@ -24,6 +25,7 @@ export async function enqueueScrapeJob(
     binding: EnqueueBinding;
     now: Date;
     createdById: string;
+    autoReview?: boolean;
   },
 ) {
   const block = canQueueBinding(input.binding);
@@ -36,9 +38,10 @@ export async function enqueueScrapeJob(
       kind: "SCRAPE",
       status: { in: ["QUEUED", "LEASED"] },
     },
-    select: { id: true },
+    select: { id: true, payload: true },
   });
-  if (open) return { status: "exists" as const, jobId: open.id };
+  if (open) return { status: "exists" as const, jobId: open.id,
+    autoReview: (open.payload as { autoReview?: boolean } | null)?.autoReview === true };
   try {
     const job = await client.dealerStockSyncJob.create({
       data: {
@@ -47,7 +50,7 @@ export async function enqueueScrapeJob(
         bindingId: input.binding.id,
         dealerId: input.binding.dealerId,
         idempotencyKey: `ondemand:${input.binding.id}:${input.now.toISOString()}`,
-        payload: { trigger: "ondemand", registryKey: input.binding.registryKey },
+        payload: { trigger: "ondemand", ...(input.autoReview && { autoReview: true }), registryKey: input.binding.registryKey },
         createdById: input.createdById,
       },
       select: { id: true },
@@ -63,7 +66,7 @@ export async function enqueueScrapeJob(
 
 export async function enqueueApplyJob(
   client: Pick<typeof db, "dealerStockSyncJob">,
-  input: { bindingId: string; dealerId: string; reportId: string; fingerprint: string; actorId: string; reviewSelection?: boolean },
+  input: { bindingId: string; dealerId: string; reportId: string; fingerprint: string; actorId: string; reviewSelection?: boolean; autoScrapeId?: string },
 ) {
   const idempotencyKey = input.reviewSelection ? `apply:${input.reportId}:${input.fingerprint}` : `apply:${input.reportId}`;
   const existing = await client.dealerStockSyncJob.findFirst({
@@ -73,6 +76,7 @@ export async function enqueueApplyJob(
   if (existing) return existing;
   return client.dealerStockSyncJob.create({
     data: {
+      ...(input.autoScrapeId && { id: autoApplyId(input.autoScrapeId) }),
       kind: "APPLY",
       status: "QUEUED",
       bindingId: input.bindingId,

@@ -141,15 +141,13 @@ function ReportCard({ report, progress, open, onToggle, detail, bulk, counts }: 
   const removals = removalLabel(report.status, actions);
   const processingOutcome = report.status === "APPROVED" ? stockApplyOutcome(report.applyRecovery) : null;
   const outcome = held && !needsReview(actions) ? "Check photos" : updated && !needsReview(actions) ? "Photos updated" : processingOutcome ?? (progress && !needsReview(actions) ? "Approval in progress" : reportOutcome(report.status, actions));
-  const badgeStatus = outcome === "No change" ? "no_change" : processingOutcome
-    ? report.applyRecovery?.activeJob?.status ?? report.applyRecovery?.attempt?.status ?? report.status : report.status;
   const when = new Date(report.createdAt).toLocaleString("en-GB", { timeZone: "Europe/London" });
   return (
     <li id={`stock-review-result-${report.id}`} className={`relative isolate rounded-lg border px-4 py-3 text-sm transition-colors ${open ? "border-neon-blue-500 bg-neon-blue-500/5" : "border-border bg-surface"}`}>
       <div className="flex flex-wrap items-center gap-x-3">
         <h2 className="text-lg font-semibold text-text-primary">{report.binding.dealer.name}</h2>
         <p className="text-xs text-text-secondary">
-          {!photosOnly&&outcome!=="Check photos"&&<><span className={STOCK_STATUS_BADGE + " " + stockStatusColour(badgeStatus)}>{outcome}</span> · </>}{visibleCount} vehicles
+          {!photosOnly&&outcome!=="Check photos"&&outcome!=="Awaiting review"&&<><span>{outcome}</span> · </>}{visibleCount} vehicles
         </p>
         <time className="text-xs text-text-tertiary" dateTime={new Date(report.createdAt).toISOString()}>{when}</time>
       <button type="button" id={`review-toggle-${report.id}`} aria-label={open?"Close dealer stock review":"Open dealer stock review"} aria-expanded={open} aria-controls={open ? "stock-review-detail" : undefined} onClick={onToggle} className="ml-auto min-h-9 cursor-pointer pointer-coarse:min-h-11 text-left font-medium text-neon-blue-400 after:absolute after:inset-0 after:rounded-lg hover:underline">

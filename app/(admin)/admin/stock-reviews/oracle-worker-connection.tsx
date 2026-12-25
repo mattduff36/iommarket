@@ -68,7 +68,7 @@ export function OracleWorkerConnection({ state, environment, openWindows, pendin
   return <section aria-label="Worker connection" className={`space-y-3 rounded-xl border border-border border-l-[3px] bg-surface-elevated p-4 ${needsLink ? "border-l-amber-400" : "border-l-border"}`}>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <h2 className="text-lg font-semibold text-text-primary">{title}</h2>
-      {(needsLink || unavailable) && <span className={`rounded-full border px-3 py-1 text-xs font-medium ${needsLink ? "border-amber-500/50 bg-amber-500/10 text-amber-300" : "border-border text-text-secondary"}`}>{needsLink ? "Action required" : "Unavailable"}</span>}
+      {(needsLink || unavailable) && <span className={`rounded-md border px-3 py-1 text-xs font-medium ${needsLink ? "border-amber-500/50 bg-amber-500/10 text-amber-300" : "border-border text-text-secondary"}`}>{needsLink ? "Action required" : "Unavailable"}</span>}
     </div>
     {needsLink && <>
       <p className="text-sm text-text-secondary">Dealer scans and approved stock updates are paused for your account until you link the worker. You can still review existing results.</p>

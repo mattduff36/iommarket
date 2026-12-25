@@ -199,3 +199,14 @@ it("disables the picker while scheduling without locking the results before scra
   await act(async () => rejectQueue());
   expect(document.querySelector("[data-stock-worker-backdrop]")).toBeNull();
 });
+
+it("opts only the selected scan into automatic review and resets after queueing", async () => {
+  renderPicker();
+  const toggle = picker().getByRole("switch", { name: "Auto-review" });
+  expect(toggle).not.toBeChecked();
+  fireEvent.click(picker().getByLabelText("Beta"));
+  fireEvent.click(toggle);
+  fireEvent.click(picker().getByRole("button", { name: "Scan 1 dealer" }));
+  await waitFor(() => expect(enqueue).toHaveBeenCalledExactlyOnceWith({ dealerId: "b", autoReview: true }));
+  await waitFor(() => expect(toggle).not.toBeChecked());
+});

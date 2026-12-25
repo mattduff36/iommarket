@@ -1,5 +1,6 @@
 import { gunzipSync } from "node:zlib";
 import { createHash, randomBytes } from "node:crypto";
+import { reservedApply } from "./auto-scope";
 import { z } from "zod";
 import type { DesktopPrincipal } from "@/lib/dealer-stock-sync/desktop-service";
 import { DesktopSubmissionError, parseDesktopScrapeSubmission } from "@/lib/dealer-stock-sync/desktop-inventory";
@@ -360,9 +361,14 @@ async function lease(
     // concurrent completion is picked up by the next scoped poll.
     if (principal.scopedVm) return success({ job: null, pending: true });
     // No available lease may mean a binding is busy, not that this task ended.
-    const scoped = await Promise.all(jobIds.map(id => readJob(deps, id)));
+    // Read parents first so a concurrent commit cannot hide the new APPLY.
+    const parents = jobIds.filter(id => !reservedApply(id, jobIds));
+    const scoped = await Promise.all(parents.map(id => readJob(deps, id)));
     if (scoped.some(job => job === "down")) return failure(503, "unavailable");
     if (scoped.some(job => job === null)) return failure(409, "conflict");
+    const children = await Promise.all(jobIds.filter(id => reservedApply(id, jobIds)).map(id => readJob(deps, id)));
+    if (children.includes("down")) return failure(503, "unavailable");
+    scoped.push(...children);
     const pending = scoped.some(job => job !== null && job !== "down" && (job.status === "QUEUED" || job.status === "LEASED"));
     return success({ job: null, pending });
   }

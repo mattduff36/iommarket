@@ -1,4 +1,5 @@
 import { revalidatePath } from "next/cache";
+import { withAutoScope } from "./auto-scope";
 import { stageGallery } from "./gallery";
 import { db } from "@/lib/db";
 import { assertDealerStockSyncEnvironment } from "@/lib/deployment/dealer-stock-sync";
@@ -127,9 +128,15 @@ export function createDesktopJobDependencies(
       async ownedStatuses(adminId, ids) {
         const jobs = await db.dealerStockSyncJob.findMany({
           where: { id: { in: ids }, createdById: adminId },
-          select: { status: true },
+          select: { id: true, kind: true, status: true, payload: true },
         });
-        return jobs.map(job => job.status);
+        const statuses = new Map(jobs.map(job => [job.id, job.status]));
+        // Read parents and possible children together. A missing reservation
+        // contributes no work. Every real lease still requires this admin.
+        for (const id of withAutoScope([...statuses.keys()], jobs.filter(job => job.kind === "SCRAPE"))) {
+          if (ids.includes(id) && !statuses.has(id)) statuses.set(id, "CANCELLED");
+        }
+        return [...statuses.values()];
       },
       async updateMany(args) {
         const updated = await db.dealerStockSyncJob.updateMany(args);

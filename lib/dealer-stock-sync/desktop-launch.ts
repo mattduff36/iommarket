@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
+import { withAutoScope } from "./auto-scope";
 import { db } from "@/lib/db";
 import { isRateLimitExempt } from "@/lib/rate-limit-exemptions";
 import { browserOriginAllowed, resolveDesktopGate, SESSION_TTL_SECONDS } from "./desktop-config";
@@ -17,6 +18,7 @@ const redeemSchema = z.object({
 }).strict();
 export interface LaunchDependencies {
   desktop: DesktopDependencies; tickets: DesktopLaunchStore;
+  expandScope?: typeof expandScope;
   jobsOwned: (adminId: string, ids: string[]) => Promise<boolean>;
 }
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -24,11 +26,19 @@ const token = () => randomBytes(32).toString("base64url");
 function allowed(account: DesktopAccount | null, ids: readonly string[]): account is DesktopAccount {
   return !!account && account.role === "ADMIN" && !account.disabledAt && !account.deletedAt && ids.includes(account.id);
 }
+export async function expandScope(adminId: string, ids: string[]) {
+  const scans = await db.dealerStockSyncJob.findMany({
+    where: { id: { in: ids }, kind: "SCRAPE", createdById: adminId },
+    select: { id: true, payload: true },
+  });
+  return withAutoScope(ids, scans);
+}
+
 export function liveLaunchDependencies(): LaunchDependencies {
   const desktop = liveDesktopDependencies();
   const resolved = resolveDesktopGate(desktop.env);
   if (!resolved.ok) throw new Error("Launch service unavailable.");
-  return { desktop, tickets: createLaunchStore(desktop.env, resolved.gate.environment),
+  return { desktop, expandScope, tickets: createLaunchStore(desktop.env, resolved.gate.environment),
     async jobsOwned(adminId, ids) {
       return await db.dealerStockSyncJob.count({ where: {
         id: { in: ids }, createdById: adminId, status: { in: ["QUEUED", "LEASED"] },
@@ -99,6 +109,6 @@ export async function redeemDesktopLaunch(deps: LaunchDependencies, input: { bod
     }
     session ??= await issueSession(deps.desktop, account, record, parsed.data.deviceName, parsed.data.clientVersion);
     return { status: 200, body: { session, launchId: record.launchId, mode: record.mode,
-      jobIds: record.jobIds, closeAfterRun: record.mode === "task" } };
+      jobIds: record.mode === "task" && deps.expandScope ? await deps.expandScope(account.id, record.jobIds) : record.jobIds, closeAfterRun: record.mode === "task" } };
   } catch { return fail(503, "unavailable"); }
 }
