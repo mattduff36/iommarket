@@ -212,3 +212,23 @@ describe("desktop manual loop", () => {
     expect(f.client.submit).not.toHaveBeenCalled(); expect(f.client.fail).not.toHaveBeenCalled();
   });
 });
+
+it("overlaps dealer one's auto-apply with dealer two's scan and drains both before stopping", async () => {
+  const f = watch();
+  const apply = { ...f.job, id: "apply0001", kind: "APPLY" as const };
+  const second = { ...f.job, id: "second0002", registryKey: "franklins" };
+  const pending = deferred<"succeeded">();
+  f.client.lease.mockResolvedValueOnce(f.job).mockResolvedValue(null);
+  const nextScan = vi.fn().mockResolvedValueOnce(second).mockResolvedValue(null);
+  f.client.step.mockImplementationOnce(() => pending.promise);
+  const followUp = vi.fn().mockResolvedValueOnce(apply).mockResolvedValue(null);
+  const run = runDesktopWatch({ ...f.options, client: { ...f.client, followUp, nextScan } });
+  await vi.waitFor(() => expect(f.options.scrape).toHaveBeenCalledTimes(2));
+  expect(f.client.step).toHaveBeenCalledWith(apply);
+  expect(nextScan.mock.invocationCallOrder[0]).toBeLessThan(f.client.step.mock.invocationCallOrder[0]);
+  expect(f.events.some(e => e.state === "stopped" || e.state === "applied")).toBe(false);
+  pending.resolve("succeeded");
+  await run;
+  expect(f.events.at(-1)?.state).toBe("stopped");
+  expect(followUp).toHaveBeenCalledTimes(2);
+});

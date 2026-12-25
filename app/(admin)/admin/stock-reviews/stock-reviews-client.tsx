@@ -234,6 +234,10 @@ export function StockReviewsClient({ initial, query, pairing, offlineStatus, ora
   const totals=categories.map((_,i)=>active.filter(e=>counts.get(e.id)?.[i]).length);
   const selected=historyView==="active"?filters.filter(i=>totals[i]):[];
   const matches=(id:string)=>!selected.length||selected.some(i=>counts.get(id)?.[i]);
+  const outstandingDealers = new Set(active.flatMap(entry => {
+    const report = reportsById.get(entry.id);
+    return report ? [report.dealerId] : [];
+  }));
   const liveJobs = jobs.map(job => {
     const reportId = job.reportId ?? job.report?.id;
     const report = reportId ? reportsById.get(reportId) : job.kind === "SCRAPE" ? reportsByRun.get(job.id) : undefined;
@@ -242,6 +246,8 @@ export function StockReviewsClient({ initial, query, pairing, offlineStatus, ora
     const resultId = entry?.kind === "job" ? `job:${entry.id}` : entry?.id;
     return {
       resultHref: entry && resultId ? `/admin/stock-reviews?history=${entry.state}&report=${encodeURIComponent(resultId)}#stock-review-detail` : undefined,
+      autoApplyId: job.autoApplyId,
+      needsAttention: entry?.state === "active" && Boolean(counts.get(entry.id)?.some(Boolean)),
       id: job.id, dealerName: job.binding.dealer.name, kind: job.kind, status: job.status,
       reportStatus: report?.status ?? job.report?.status ?? null,
       reviewListingCount: report ? stockReviewListingCount(report.plan) : null,
@@ -288,7 +294,7 @@ export function StockReviewsClient({ initial, query, pairing, offlineStatus, ora
       />
       {pairing}
       </>} dealers={selectableDealers} offlineContent={offlineStatus} downloadFallback={snapshot.desktopEnabled ? <DownloadStockWorker /> : null} initialNow={snapshot.now} initial={dashboard} managedSnapshot connectionLost={connectionLost} readyCount={readyCount} jobs={liveJobs}>
-      <StockDealerPicker retainOnDisconnect={connectionLost || oraclePilot} dealers={selectableDealers} unavailable={unavailableProfiles} />
+      <StockDealerPicker outstandingDealers={outstandingDealers} retainOnDisconnect={connectionLost || oraclePilot} dealers={selectableDealers} unavailable={unavailableProfiles} />
       <StockResultHistory entries={shownHistory} view={historyView} matches={matches}
         filters={historyView==="active"&&<ResultBadges counts={[...totals,active.length]} filters={selected}
           select={i=>setFilters(i<0?[]:selected.includes(i)?selected.filter(k=>k!==i):[...selected,i])}/>}

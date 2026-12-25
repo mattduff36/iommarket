@@ -518,6 +518,27 @@ describe("desktop jobs client bounds, deadlines, pacing, and stop", () => {
 
 
 describe("ephemeral job scope completion", () => {
+  it("prefetches only another opted-in dealer, excluding unrelated approvals", async () => {
+    const { autoApplyId } = await import("@/lib/dealer-stock-sync/auto-scope");
+    const scan = { ...JOB, kind: "SCRAPE" as const };
+    const second = { ...scan, id: "csecond00001" };
+    const transport = mockFetch(() => httpResponse({ body: { job: second } }));
+    const jobIds = [scan.id, autoApplyId(scan.id), second.id, autoApplyId(second.id), "unrelated"];
+    const client = createDesktopJobsClient("preview", TOKEN, { ...pace(), fetcher: transport.fetcher, jobIds });
+    expect(await client.nextScan(scan, () => false)).toEqual(second);
+    expect(JSON.parse(String(transport.calls[0].init.body))).toEqual({ op: "lease", jobIds: [second.id] });
+  });
+  it("claims only the paired publication and does not expand a manual scope", async () => {
+    const { autoApplyId } = await import("@/lib/dealer-stock-sync/auto-scope");
+    const scan = { ...JOB, kind: "SCRAPE" as const };
+    const apply = { ...JOB, id: autoApplyId(scan.id), kind: "APPLY" as const };
+    const transport = mockFetch(() => httpResponse({ body: { job: apply } }));
+    const scoped = (jobIds: string[]) => createDesktopJobsClient("preview", TOKEN, { ...pace(), fetcher: transport.fetcher, jobIds });
+    expect(await scoped([scan.id]).followUp(scan, () => false)).toBeNull();
+    expect(transport.calls).toHaveLength(0);
+    expect(await scoped([scan.id, "other000", apply.id]).followUp(scan, () => false)).toEqual(apply);
+    expect(JSON.parse(String(transport.calls[0].init.body))).toEqual({ op: "lease", jobIds: [scan.id, apply.id] });
+  });
   it("waits for a blocked scope and takes only the requested job", async () => {
     const clock = pace();
     const transport = mockFetch((_url, _init, index) => httpResponse({ body: index === 0 ? { job: null, pending: true } : { job: JOB } }));

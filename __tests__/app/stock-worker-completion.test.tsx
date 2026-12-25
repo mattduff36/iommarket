@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stockJobOutcome } from "@/app/(admin)/admin/stock-reviews/worker-completion";
+import { dealerRunRows, stockJobFinished, stockJobOutcome } from "@/app/(admin)/admin/stock-reviews/worker-completion";
 import { stockReviewListingCount } from "@/app/(admin)/admin/stock-reviews/worker-review-summary";
 const job = (id: string, status: string) => ({ id, dealerName: id, status, kind: "SCRAPE", startedAt: null });
 describe("report-backed review counts", () => {
@@ -61,4 +61,15 @@ describe("completion summaries", () => {
     expect(stockJobOutcome({ ...job("Dealer", "SUCCEEDED"), reportStatus: "PENDING_REVIEW", reviewListingCount })).toBe("Dealer: Success - check the saved result");
     expect(stockJobOutcome({ ...job("Dealer", "SUCCEEDED"), reviewListingCount })).toBe("Dealer: finished — check the saved result");
   });
+});
+
+it("keeps one dealer row through publication alongside the next scan", () => {
+  const first = { ...job("a", "SUCCEEDED"), autoApplyId: "apply" };
+  const second = { ...job("b", "LEASED"), autoApplyId: "apply2" };
+  const rows = (status: string) => dealerRunRows([first, second, { ...job("apply", status), kind: "APPLY" }]);
+  expect(rows("LEASED")).toHaveLength(2);
+  expect(rows("QUEUED").some(stockJobFinished)).toBe(false);
+  expect(rows("LEASED")[0]).toMatchObject({ scanStatus: "SUCCEEDED", applyStatus: "LEASED" });
+  expect(rows("SUCCEEDED").filter(stockJobFinished)).toHaveLength(1);
+  expect(stockJobOutcome(rows("FAILED")[0])).toContain("failed");
 });

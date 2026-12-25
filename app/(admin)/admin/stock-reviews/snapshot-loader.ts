@@ -1,4 +1,5 @@
 import "server-only";
+import { automaticScan, autoApplyId } from "@/lib/dealer-stock-sync/auto-scope";
 import { getMarketplaceDealerWhereWithSettings } from "@/lib/dealers/access";
 import { db } from "@/lib/db";
 import { decorateStockDraftReports } from "@/lib/dealer-stock-sync/draft-handoff-store";
@@ -56,7 +57,14 @@ async function loadJobs() {
     db.dealerStockSyncJob.findMany({ orderBy: { createdAt: "desc" }, take: RECENT_LIMIT, select }),
     db.dealerStockSyncJob.findMany({where:{kind:"SCRAPE",status:"FAILED"},orderBy:{createdAt:"desc"},select}),
   ]);
-  return [...new Map([...active, ...recent,...failed].map(job => [job.id, job])).values()];
+  const jobs = [...new Map([...active, ...recent,...failed].map(job => [job.id, job])).values()];
+  // Never send worker payloads (including staged image receipts) to the browser.
+  const ids = [...active, ...recent].filter(job => job.kind === "SCRAPE").map(job => job.id);
+  const scans = ids.length ? await db.dealerStockSyncJob.findMany({
+    where: { id: { in: ids }, kind: "SCRAPE" }, select: { id: true, payload: true },
+  }) : [];
+  const automated = new Set(scans.filter(scan => automaticScan(scan.payload)).map(scan => scan.id));
+  return jobs.map(job => ({ ...job, ...(automated.has(job.id) && { autoApplyId: autoApplyId(job.id) }) }));
 }
 
 async function loadHandoffReports(loadedIds: string[]) {

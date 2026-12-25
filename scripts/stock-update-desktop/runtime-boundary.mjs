@@ -24,6 +24,7 @@ export const ALLOWED_RUNTIME_SOURCES = new Set([
   "scripts/dealer-stock-sync/connectors/website-source.ts",
   "scripts/dealer-stock-sync/connectors/contract.ts",
   "scripts/dealer-stock-sync/html-media.ts",
+  "lib/dealer-stock-sync/auto-scope.ts",
   "lib/listings/photo-limits.ts",
   "lib/listings/condition.ts",
   "lib/images/dealer-placeholder.ts",

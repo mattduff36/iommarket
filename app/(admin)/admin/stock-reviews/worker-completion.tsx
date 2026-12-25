@@ -3,6 +3,19 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { LiveStockJob } from "./worker-dashboard";
 
+// Use one stable row and one completion count per dealer, even when a
+// follow-up publishes a separate, partial approval report.
+export function dealerRunRows(jobs: LiveStockJob[]): LiveStockJob[] {
+  const byId = new Map(jobs.map(job => [job.id, job]));
+  return jobs.filter(job => job.kind === "SCRAPE").map(scan => {
+    const apply = scan.autoApplyId && byId.get(scan.autoApplyId);
+    if (!apply || apply.kind !== "APPLY" || scan.status !== "SUCCEEDED") return scan;
+    return { ...scan, scanStatus: scan.status, applyStatus: apply.status, status: apply.status,
+      reportStatus: apply.reportStatus ?? scan.reportStatus,
+      resultHref: apply.status === "FAILED" ? apply.resultHref ?? scan.resultHref : scan.resultHref ?? apply.resultHref };
+  });
+}
+
 export function stockJobFinished(job: LiveStockJob) {
   return ["SUCCEEDED", "FAILED", "CANCELLED"].includes(job.status);
 }
@@ -17,6 +30,8 @@ function scanReviewSuffix(job: LiveStockJob): string | null {
 export function stockJobOutcome(job: LiveStockJob) {
   if (job.status === "FAILED" || job.reportStatus === "FAILED") return `${job.dealerName}: task failed — check the saved result`;
   if (job.status === "CANCELLED") return `${job.dealerName}: task cancelled`;
+  if (job.autoApplyId && job.needsAttention) return `${job.dealerName}: review remaining items`;
+  if (job.applyStatus === "SUCCEEDED") return `${job.dealerName}: finished — stock update applied`;
   if (job.reportStatus === "APPLIED") return `${job.dealerName}: finished — stock update applied`;
   if (job.reportStatus === "APPROVED") return `${job.dealerName}: finished — report approved, awaiting application`;
   const suffix = scanReviewSuffix(job);
