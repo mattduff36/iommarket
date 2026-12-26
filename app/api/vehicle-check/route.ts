@@ -8,6 +8,7 @@ import { toRateLimitDenial } from "@/lib/rate-limit-result";
 import { vehicleCheckSchema } from "@/lib/validations/vehicle-check";
 import { isManxRegistration } from "@/lib/utils/registration";
 import { captureBusinessEvent, reportHandledException } from "@/lib/monitoring";
+import { isLookupRef } from "@/lib/monitoring/request-diagnostics";
 import { normalizeVehicleCheckCatalogue } from "@/lib/vehicle-catalogue/identity";
 
 const MAX_BODY_BYTES = 8_000;
@@ -21,6 +22,8 @@ function getRequesterKey(request: NextRequest): string {
 
 
 export async function POST(request: NextRequest) {
+  const ref = request.headers.get("x-lookup-ref");
+  const operationRef = isLookupRef(ref) ? ref : crypto.randomUUID();
   const rawBody = await request.text();
   if (rawBody.length > MAX_BODY_BYTES) {
     return NextResponse.json({ error: "Payload too large" }, { status: 413 });
@@ -68,9 +71,7 @@ export async function POST(request: NextRequest) {
         route: "/api/vehicle-check",
         requestPath: "/api/vehicle-check",
         requestMethod: "POST",
-        extra: {
-          normalizedRegistration: lookupResult.normalizedRegistration,
-        },
+        requestId: operationRef,
       }));
     }
     return NextResponse.json({ success: true, result });
@@ -82,12 +83,13 @@ export async function POST(request: NextRequest) {
         source: "SERVER", severity: "MEDIUM", action: "vehicleCheck",
         route: "/api/vehicle-check", requestMethod: "POST",
         message: `Vehicle check timed out during the ${registry} lookup`,
-        extra: { operationFacts: { durationMs: Date.now() - lookupStarted } },
+        extra: { operationFacts: { operationRef, durationMs: Math.min(300_000, Math.max(0, Date.now() - lookupStarted)) } },
       }));
     } else if (jsonError.status >= 500) {
       await captureWithoutMasking(() => reportHandledException({
         error,
         action: "vehicleCheck",
+        requestId: operationRef,
         route: "/api/vehicle-check",
         requestPath: "/api/vehicle-check",
         requestMethod: "POST",

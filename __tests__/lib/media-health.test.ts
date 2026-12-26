@@ -59,6 +59,8 @@ describe("scheduled image checks", () => {
     expect(request).toHaveBeenCalledTimes(sequence.length);
     expect(captureBusinessEvent).toHaveBeenCalledExactlyOnceWith({
       source: "BUSINESS", severity: "HIGH", title: "Website image service needs attention",
+      extra: { operationFacts: { stage: "maintenance-media", operationRef: expect.stringMatching(/^[a-f0-9-]{36}$/),
+        durationMs: expect.any(Number) } },
       message: "The scheduled image or rate-limit service check failed. Check image delivery and the Upstash quota or connection.",
       action: "mediaHealthCheck", dedupeKey: expect.stringMatching(/^media-health:\d{4}-\d{2}-\d{2}$/), route: "/api/media/listing-photo",
       tags: {

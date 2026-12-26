@@ -54,7 +54,12 @@ export function safeEventEvidence(row: Record<string, unknown>): Record<string, 
   }
   const facts = row.operationFacts && typeof row.operationFacts === "object" ? row.operationFacts as Record<string, unknown> : {};
   const stages = ["auth-profile-persist", "invoice-check-open", "invoice-read-entries", "invoice-create-request", "invoice-freeze-lines", "invoice-workflow-event", "invoice-create-outbox", "storage-upload", "profile-save", "storage-cleanup", "map-worker", "map-initialisation", "map-style-or-network"];
+  stages.push("maintenance-database", "maintenance-unmute", "maintenance-media", "maintenance-outbox",
+    "maintenance-digest", "maintenance-canary", "maintenance-health", "maintenance-retention");
   if (stages.includes(String(facts.stage ?? row.stage))) evidence.stage = String(facts.stage ?? row.stage);
+  if (typeof facts.operationRef === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(facts.operationRef)) {
+    evidence.operationRef = facts.operationRef;
+  }
   if (typeof facts.databaseCode === "string" && /^P\d{4}$/.test(facts.databaseCode)) evidence.databaseCode = facts.databaseCode;
   if (typeof facts.durationMs === "number" && Number.isFinite(facts.durationMs) && facts.durationMs >= 0) evidence.durationMs = Math.min(facts.durationMs, 300_000);
   for (const key of ["sameIdentityFound", "retryAttempted"] as const) if (typeof facts[key] === "boolean") evidence[key] = facts[key];

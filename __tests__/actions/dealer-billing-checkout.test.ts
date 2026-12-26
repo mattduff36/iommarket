@@ -14,6 +14,7 @@ vi.mock("@/lib/auth", () => ({ requireRole: mocks.role }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/db", () => ({
   db: {
+    dealerBillingOffer: { findFirst: mocks.offer },
     $transaction: (callback: (tx: unknown) => Promise<unknown>) =>
       callback({
         dealerBillingOffer: { findFirstOrThrow: mocks.offer },
@@ -32,7 +33,12 @@ vi.mock("@/lib/dealers/billing/repository", async (importOriginal) => ({
   >()),
   assertBillingSimulation: mocks.simulation,
 }));
-import { dealerBilling, submitDealerCheckout } from "@/actions/dealer-billing";
+vi.mock("@/lib/dealers/billing/ripple-links", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/dealers/billing/ripple-links")>(),
+  dealerBillingAvailable: () => true,
+  isLiveDealerOnboardingEnabled: () => false,
+}));
+import { checkDealerBilling, dealerBilling, submitDealerCheckout } from "@/actions/dealer-billing";
 
 const now = new Date("2026-12-02T12:00:00Z");
 const terms = defaults.templates.find((t) => t.id === "month")!;
@@ -72,6 +78,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe("dealer-authorised sample checkout", () => {
+  it("limits cancellation readback to the requested dealer offer and excludes withdrawn invitations", async () => {
+    mocks.offer.mockResolvedValueOnce(null);
+    expect(await checkDealerBilling("other-offer")).toBe(false);
+    expect(mocks.offer).toHaveBeenCalledWith({
+      where: { id: "other-offer", dealerId: "dealer", status: "CANCELLED", rippleLinkCode: null }, select: { id: true },
+    });
+    mocks.offer.mockResolvedValueOnce({ ...offer, status: "WITHDRAWN", mode: "grant", fixedEnd: offer.expiresAt });
+    expect(await checkDealerBilling(null)).toBe(false);
+  });
   it.each(["decline", "", "raw-card"])(
     "only accepts an approved test card (%s)",
     async (card) => {

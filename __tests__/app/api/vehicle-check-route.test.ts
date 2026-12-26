@@ -92,12 +92,13 @@ describe("POST /api/vehicle-check", () => {
     const { POST } = await import("@/app/api/vehicle-check/route");
     getVehicleCheckResult.mockRejectedValue(new VehicleLookupError("private provider detail", { code: "LOOKUP_TIMEOUT", status: 504 }));
     captureBusinessEvent.mockRejectedValueOnce(new Error("monitoring offline"));
-    const response = await POST(buildRequest(JSON.stringify({ registration })));
+    const operationRef = crypto.randomUUID();
+    const response = await POST(buildRequest(JSON.stringify({ registration }), { "x-lookup-ref": operationRef }));
     expect(response.status).toBe(504);
     expect(captureBusinessEvent).toHaveBeenCalledWith({
       source: "SERVER", severity: "MEDIUM", action: "vehicleCheck", route: "/api/vehicle-check",
       requestMethod: "POST", message: `Vehicle check timed out during the ${registry} lookup`,
-      extra: { operationFacts: { durationMs: expect.any(Number) } },
+      extra: { operationFacts: { durationMs: expect.any(Number), operationRef } },
     });
   });
   it("maps service errors to JSON responses", async () => {

@@ -23,6 +23,7 @@ import {
 } from "@/lib/dealers/billing/commands";
 import {
   assertBillingSimulation,
+  currentOffer,
   history,
   settingsKey,
   loadSettings,
@@ -288,9 +289,27 @@ export async function adminBilling(
     return { error: message(e) };
   }
 }
+/** Read the authenticated dealer's current state without running billing jobs. */
+export async function checkDealerBilling(cancelledOfferId: string | null): Promise<boolean> {
+  const user = await requireRole("DEALER");
+  const dealerId = user.role === "DEALER" ? user.dealerProfile?.id : null;
+  if (!dealerId || !dealerBillingAvailable(dealerId)) return false;
+  if (cancelledOfferId !== null) {
+    if (typeof cancelledOfferId !== "string" || !cancelledOfferId || cancelledOfferId.length > 80) return false;
+    return Boolean(await db.dealerBillingOffer.findFirst({
+      where: { dealerId, id: cancelledOfferId, status: "CANCELLED", rippleLinkCode: null },
+      select: { id: true },
+    }));
+  }
+  const offer = await currentOffer(dealerId);
+  return Boolean(offer && offer.createdBy === user.id && offer.mode === "grant" && offer.status === "INVITED"
+    && offer.fixedEnd && offer.fixedEnd > new Date() && offer.expiresAt > new Date()
+    && Boolean(offer.rippleLinkCode) === isLiveDealerOnboardingEnabled(process.env, dealerId));
+}
+
 export async function dealerBilling(
   form: FormData,
-): Promise<{ error?: string }> {
+): Promise<{ error?: string; pending?: boolean }> {
   const user = await requireRole("DEALER");
   const dealerId = user.role === "DEALER" ? user.dealerProfile?.id : null;
   if (!dealerId) return { error: "A dealer account is required." };
@@ -298,7 +317,7 @@ export async function dealerBilling(
     if (form.get("op") === "review") {
       if (!dealerBillingAvailable()) return {error:"Dealer billing is unavailable."};
       await prepareContinuation(dealerId, user.id);
-      refresh();
+      try { refresh(); } catch { return { pending: true }; }
       return {};
     }
     assertBillingSimulation();
@@ -367,10 +386,12 @@ export async function dealerBilling(
           "The offer has changed. Refresh to see its current status.",
         );
     });
-    refresh();
+    try { refresh(); } catch { return { pending: true, error: "Please check your billing status before trying again." }; }
     return {};
   } catch (e) {
-    return { error: message(e) };
+    return e instanceof OfferError || form.get("op") === "accept"
+      ? { error: message(e) }
+      : { pending: true, error: "Please check your billing status before trying again." };
   }
 }
 

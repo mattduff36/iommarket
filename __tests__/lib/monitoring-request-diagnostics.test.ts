@@ -4,6 +4,22 @@ import { diagnosticTarget, installRequestDiagnostics, requestDiagnostics, safeRe
 const pagehideEvent = (persisted = false) => Object.assign(new Event("pagehide"), { persisted });
 
 describe("request diagnostics", () => {
+  it("keeps only known auth operations and an opaque vehicle reference after lost responses", async () => {
+    const target = { fetch: vi.fn().mockRejectedValue(new TypeError("offline")) };
+    const restore = installRequestDiagnostics(target, "https://example.test", vi.fn());
+    try {
+      for (const [grant, operation] of [["password", "password-sign-in"], ["refresh_token", "refresh"], ["private", undefined]]) {
+        await target.fetch("https://x.supabase.co/auth/v1/token?grant_type=" + grant, { method: "POST" }).catch(() => {});
+        const last = safeRequestDiagnostics(requestDiagnostics()).at(-1);
+        expect(last?.authOperation).toBe(operation);
+        expect(last?.outcome).toBe("network-error");
+        expect(JSON.stringify(last)).not.toContain("grant_type");
+      }
+      const ref = crypto.randomUUID();
+      await target.fetch("/api/vehicle-check", { method: "POST", headers: { "x-lookup-ref": ref } }).catch(() => {});
+      expect(safeRequestDiagnostics(requestDiagnostics()).at(-1)?.operationRef).toBe(ref);
+    } finally { restore(); }
+  });
   beforeEach(() => vi.useRealTimers());
   it.each(["opaque", "opaqueredirect"])("preserves an unreadable %s response as a neutral breadcrumb", async (type) => {
     const response = Object.defineProperties(new Response(), { type: { value: type }, status: { value: 0 }, ok: { value: false } });

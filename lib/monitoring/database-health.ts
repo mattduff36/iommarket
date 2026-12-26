@@ -1,4 +1,5 @@
 import { recordCollectionCheck } from "./database-health-streak";
+import { elapsedMs } from "./error-context";
 import { acknowledgeOom, memoryMetrics, memorySample, recordMemory, type MemorySample, type Warning } from "./database-memory";
 import { captureBusinessEvent } from "./capture";
 
@@ -95,8 +96,9 @@ export function databaseWarnings(metrics: string): Warning[] {
   return readMetrics(metrics, new Date()).warnings;
 }
 
-export async function runDatabaseHealthCheck(now: Date) {
+export async function runDatabaseHealthCheck(now: Date, operationRef = crypto.randomUUID()) {
   if (process.env.VERCEL_ENV !== "production") return { status: "skipped" };
+  const started = Date.now();
   let warnings: Warning[];
   let memory: MemorySample | undefined;
   let reason = "configuration";
@@ -109,11 +111,12 @@ export async function runDatabaseHealthCheck(now: Date) {
     if (error instanceof Error && error.name === "TimeoutError") reason = "timeout";
     warnings = [{ ...unavailable, gapReason: reason }];
   }
+  const extra = { operationFacts: { operationRef, stage: "maintenance-database", durationMs: elapsedMs(started) } };
   async function deliver(warning: Warning) {
     if (warning.gapReason) return;
     const captured = await captureBusinessEvent({
       source: "BUSINESS", severity: warning.severity, title: warning.title, message: warning.message,
-      component: "database-health", action: "databaseHealthCheck",
+      component: "database-health", action: "databaseHealthCheck", extra,
       dedupeKey: warning.oomId ? "database-health:" + warning.oomId : ["database-health", warning.title, now.toISOString().slice(0, warning.severity === "LOW" ? 10 : 13)].join(":"),
       tags: warning.percent === undefined ? {} : { measuredPercent: warning.percent },
     });
@@ -139,7 +142,7 @@ export async function runDatabaseHealthCheck(now: Date) {
       source: "BUSINESS", severity: sustained ? "HIGH" : "LOW",
       title: sustained ? "Database monitoring has been incomplete for an hour" : gap.title,
       message: sustained ? "Database readings have been incomplete for at least an hour. Check the production metrics endpoint and its required measurements." : gap.message,
-      component: "database-health", action: "databaseHealthCheck",
+      component: "database-health", action: "databaseHealthCheck", extra,
       dedupeKey: sustained ? "database-health:sustained-gap:" + start : "database-health:brief-gap:" + now.toISOString().slice(0, 10), tags: { reason: gap.gapReason! },
     });
   }

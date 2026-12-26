@@ -1,4 +1,5 @@
 import { diagnosticTarget } from "./request-diagnostics";
+import { COOKIE_CONSENT_STORAGE_KEY, isAnalyticsAllowed, isMarketingAllowed, parseCookieConsent } from "@/lib/consent/cookie-consent";
 import { isListingPhotoDeliveryWidth } from "@/lib/images/delivery-widths";
 import { MEDIA_DENIAL_SOURCES, MEDIA_RATE_LIMIT_TIMING, type MediaDenialSource } from "@/lib/media/denial-sources";
 
@@ -24,6 +25,7 @@ export interface ResourceDiagnostic {
   linkRel?: typeof LINK_RELS[number];
   linkAs?: typeof LINK_AS[number];
   scriptOwner?: typeof MANAGED_SCRIPTS[number]["owner"];
+  scriptConsent?: "allowed" | "denied" | "unavailable";
   mediaErrorCode?: number;
   responseStatus?: number;
   mediaDenialSource?: MediaDenialSource;
@@ -80,7 +82,11 @@ export function safeResourceDiagnostic(value: unknown): ResourceDiagnostic | und
   if (!result.target) return result;
   if (elementKind === "script" && result.target === "provider:external") {
     const script = MANAGED_SCRIPTS.find(item => item.owner === read(value, "scriptOwner"));
-    if (script) result.scriptOwner = script.owner;
+    if (script) {
+      result.scriptOwner = script.owner;
+      const consent = read(value, "scriptConsent");
+      if (consent === "allowed" || consent === "denied" || consent === "unavailable") result.scriptConsent = consent;
+    }
   }
   const status = read(value, "responseStatus");
   // 0 is an opaque/unavailable status, never evidence of an HTTP failure.
@@ -185,6 +191,15 @@ function matchingTiming(
   } catch { return {}; }
 }
 
+function scriptConsent(owner: NonNullable<ResourceDiagnostic["scriptOwner"]>) {
+  try {
+    const state = parseCookieConsent(localStorage.getItem(COOKIE_CONSENT_STORAGE_KEY));
+    if (!state) return "unavailable";
+    const allowed = owner === "site-analytics" ? isAnalyticsAllowed(state) : isMarketingAllowed(state);
+    return allowed ? "allowed" : "denied";
+  } catch { return "unavailable"; }
+}
+
 /** Reads existing browser timing only. Load observations prevent reusing an earlier request's entry. */
 export function createResourceDiagnostics(browser: ResourceBrowser): (event: Event) => ResourceDiagnostic {
   const performance = read(browser, "performance");
@@ -205,6 +220,7 @@ export function createResourceDiagnostics(browser: ResourceBrowser): (event: Eve
     const rendition = elementKind === "img" && safeTarget === "/api/media/listing-photo" && source
       && read(event, "type") !== "load" ? new URL(source).searchParams : undefined;
     const facts = {
+      scriptConsent: scriptOwner && read(event, "type") !== "load" ? scriptConsent(scriptOwner) : undefined,
       ...(rendition?.get("imageId") && {
         photoSource: rendition.get("source") ?? "listing", photoFrame: rendition.get("frame"),
         photoMode: rendition.get("mode"), photoWidth: Number(rendition.get("w")),

@@ -1,4 +1,5 @@
 "use server";
+import { createHash } from "node:crypto";
 import { hasPublicListingSellerAccess } from "@/lib/listings/dealer-visibility";
 import { markContactEvent } from "@/lib/analytics/contact-visit";
 import { revalidatePath } from "next/cache";
@@ -159,7 +160,24 @@ async function guardListingWrite<T>(
 // Create Listing
 // ---------------------------------------------------------------------------
 
-export async function createListing(input: CreateListingInput) {
+type DraftCreateInput = CreateListingInput & { attemptId?: string };
+
+// Use the existing primary key to arbitrate concurrent requests in the same transaction.
+function draftAttemptKey(owner: string, attempt: string) {
+  if (typeof attempt !== "string" || !/^(?:c[a-z0-9]{20,40}|[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.test(attempt)) return null;
+  return "c" + createHash("sha256").update(JSON.stringify(["listing-create", owner, attempt])).digest("hex").slice(0, 24);
+}
+
+export async function findListingAttempt(attempt: string) {
+  const actor = await requireListingActor({ action: "createListing", route: "/sell/private", fallbackMessage: LISTING_SAVE_UNKNOWN });
+  if ("body" in actor || isAdminSellerBlocked(actor.user.role)) return null;
+  const id = draftAttemptKey(actor.user.id, attempt);
+  if (!id) return null;
+  const row = await db.listing.findUnique({ where: { id }, select: { id: true, userId: true, status: true, photoRevision: true } });
+  return row?.userId === actor.user.id && row.status === "DRAFT" ? { id: row.id, photoRevision: row.photoRevision } : null;
+}
+
+export async function createListing(input: DraftCreateInput) {
   return guardListingWrite(
     { action: "createListing", route: "/sell/private" },
     "This listing changed in another session. Review the latest version before saving again.",
@@ -168,7 +186,7 @@ export async function createListing(input: CreateListingInput) {
   );
 }
 
-async function createListingBody(input: CreateListingInput) {
+async function createListingBody(input: DraftCreateInput) {
   const actor = await requireListingActor({
     action: "createListing",
     route: "/sell/private",
@@ -181,6 +199,8 @@ async function createListingBody(input: CreateListingInput) {
   }
 
   const parsed = createListingSchema.safeParse(input);
+  const attemptKey = input?.attemptId === undefined ? undefined : draftAttemptKey(user.id, input.attemptId);
+  if (attemptKey === null) return { error: "Invalid draft reference. Reload the form." };
   if (!parsed.success) {
     return { error: parsed.error.flatten().fieldErrors };
   }
@@ -297,6 +317,7 @@ async function createListingBody(input: CreateListingInput) {
       const created = await tx.listing.create({
         data: {
           ...data,
+          ...(attemptKey ? { id: attemptKey } : {}),
           userId: user.id,
           dealerId:
             listingFlow === "dealer" && hasDealerAccountAccess(user)
@@ -330,6 +351,12 @@ async function createListingBody(input: CreateListingInput) {
     revalidatePath("/");
     return { data: listing };
   } catch (err) {
+    if (attemptKey && err && typeof err === "object" && "code" in err && err.code === "P2002") {
+      const saved = await db.listing.findUnique({ where: { id: attemptKey }, select: { userId: true } });
+      if (saved?.userId === user.id) {
+        return { error: "Check your existing listing before continuing.", code: "unknown" as const, retryable: false };
+      }
+    }
     const expected = expectedListingActionError(
       err,
       "This listing changed in another session. Review the latest version before saving again.",

@@ -20,6 +20,11 @@ interface QueuedAdvertisingEvent {
 let queue: QueuedAdvertisingEvent[] = [];
 let flushing = false;
 
+function currentConsent() {
+  try { return parseCookieConsent(window.localStorage.getItem(COOKIE_CONSENT_STORAGE_KEY)); }
+  catch { return null; }
+}
+
 export function dropQueuedAdvertisingEvents() {
   queue = [];
 }
@@ -47,7 +52,7 @@ export function enqueueAdvertisingEvent(
   }
   if (!rememberEvent(event.eventId)) return;
   queue = [...queue, event];
-  void flushAdvertisingQueue(() => parseCookieConsent(window.localStorage.getItem(COOKIE_CONSENT_STORAGE_KEY)));
+  void flushAdvertisingQueue(currentConsent);
 }
 
 export async function flushAdvertisingQueue(readConsent: () => CookieConsentState | null) {
@@ -70,6 +75,8 @@ export async function flushAdvertisingQueue(readConsent: () => CookieConsentStat
           keepalive: true,
         });
       } catch {
+        // A lost response cannot be safely replayed. Recheck withdrawal even on failure.
+        if (!isMarketingAllowed(readConsent())) dropQueuedAdvertisingEvents();
         return;
       }
     }

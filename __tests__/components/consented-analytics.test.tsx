@@ -12,6 +12,30 @@ const { navigation } = vi.hoisted(() => ({ navigation: { pathname: "/" } }));
 vi.mock("next/navigation", () => ({ usePathname: () => navigation.pathname }));
 
 import { ConsentedAnalytics } from "@/components/layout/consented-analytics";
+import { enqueueAdvertisingEvent, flushAdvertisingQueue } from "@/lib/advertising/browser-queue";
+
+it("does not replay a lost event or send queued events after withdrawal", async () => {
+  const consent = buildCookieConsent(false, true);
+  localStorage.setItem(COOKIE_CONSENT_STORAGE_KEY, serializeCookieConsent(consent));
+  let fail!: () => void;
+  const send = vi.fn(() => new Promise<Response>((_, reject) => { fail = () => reject(new TypeError("offline")); }));
+  vi.stubGlobal("fetch", send);
+  try {
+    const event = { eventName: "Search" as const, eventId: "fixture-event-1" };
+    enqueueAdvertisingEvent(event, consent);
+    enqueueAdvertisingEvent({ ...event, eventId: "fixture-event-2" }, consent);
+    localStorage.setItem(COOKIE_CONSENT_STORAGE_KEY, serializeCookieConsent(buildCookieConsent(false, false)));
+    fail();
+    await Promise.resolve();
+    localStorage.setItem(COOKIE_CONSENT_STORAGE_KEY, serializeCookieConsent(consent));
+    enqueueAdvertisingEvent(event, consent);
+    await Promise.resolve();
+    expect(send).toHaveBeenCalledTimes(1);
+    send.mockResolvedValue(new Response());
+    await flushAdvertisingQueue(() => consent);
+    expect(send).toHaveBeenCalledTimes(1);
+  } finally { vi.unstubAllGlobals(); }
+});
 
 const MEASUREMENT_ID = "G-6PD78XKCZ6";
 

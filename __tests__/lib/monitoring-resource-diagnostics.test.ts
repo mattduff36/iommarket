@@ -30,6 +30,14 @@ function responsiveImage() {
 }
 
 describe("closed resource failure evidence", () => {
+  it("classifies managed script consent without storing cookie data", () => {
+    const { collect } = setup([]);
+    localStorage.removeItem("itrader-cookie-consent");
+    const script = { tagName: "SCRIPT", id: "itrader-google-analytics", src: "https://www.googletagmanager.com/gtag/js?id=secret" };
+    const evidence = safeEventEvidence({ resource: collect(failure(script)) });
+    expect(evidence).toMatchObject({ resourceScriptConsent: "unavailable" });
+    expect(JSON.stringify(evidence)).not.toContain("secret");
+  });
   it("exports only bounded rendition facts from the selected local photo", () => {
     const { collect } = setup([]);
     const resource = collect(failure({ tagName: "IMG",
@@ -62,7 +70,7 @@ describe("closed resource failure evidence", () => {
     const target = { tagName: "SCRIPT", id, src: url + "?id=private-id#private-fragment" };
     const resource = safeResourceDiagnostic(collect(failure(target)));
     const exported = safeEventEvidence({ resource });
-    expect(resource).toEqual({ elementKind: "script", target: "provider:external", scriptOwner: owner });
+    expect(resource).toEqual({ elementKind: "script", target: "provider:external", scriptOwner: owner, scriptConsent: "unavailable" });
     expect(exported.resourceScriptOwner).toBe(owner);
     expect(JSON.stringify(exported)).not.toMatch(/private|https:|itrader-ga4/);
     for (const different of [{ ...target, id: "unknown" }, { ...target, src: url + "/other" },

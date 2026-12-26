@@ -8,6 +8,8 @@ export interface RequestDiagnostic {
   durationMs: number;
   outcome: "ok" | "http-error" | "network-error" | "cancelled" | "opaque";
   requestId?: string;
+  operationRef?: string;
+  authOperation?: "password-sign-in" | "refresh" | "sign-up";
   errorCategory?: typeof EXCEPTION_CATEGORIES[number];
   signalAborted?: boolean;
   requestKind?: typeof REQUEST_KINDS[number];
@@ -111,6 +113,11 @@ export function safeRequestDiagnostic(value: unknown): RequestDiagnostic | undef
   return { at: row.at, target: row.target, method: row.method, status: opaque ? null : row.status,
     durationMs: row.durationMs, outcome: opaque ? "opaque" : row.outcome,
     ...(typeof row.requestId === "string" && /^[A-Za-z0-9:_-]{8,160}$/.test(row.requestId) ? { requestId: row.requestId } : {}),
+    ...(row.method === "POST" && row.target === "/api/vehicle-check" && isLookupRef(row.operationRef)
+      ? { operationRef: row.operationRef } : {}),
+    ...(row.method === "POST" && (row.target === "provider:supabase-signup" && row.authOperation === "sign-up"
+      || row.target === "provider:supabase-token" && (row.authOperation === "refresh" || row.authOperation === "password-sign-in"))
+      ? { authOperation: row.authOperation } : {}),
     ...(errorCategory ? { errorCategory } : {}),
     ...(typeof row.signalAborted === "boolean" ? { signalAborted: row.signalAborted } : {}),
     ...(requestKind ? { requestKind } : {}),
@@ -127,6 +134,26 @@ export function safeRequestDiagnostic(value: unknown): RequestDiagnostic | undef
 function exceptionCategory(error: unknown): NonNullable<RequestDiagnostic["errorCategory"]> {
   const name = error && typeof error === "object" && "name" in error ? error.name : undefined;
   return EXCEPTION_CATEGORIES.find(category => category === name) ?? "other";
+}
+
+export function isLookupRef(ref: unknown): ref is string {
+  return typeof ref === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(ref);
+}
+
+function operationDetails(route: string | null, url: string, init?: RequestInit): Partial<RequestDiagnostic> {
+  try {
+    if (route === "provider:supabase-signup") return { authOperation: "sign-up" };
+    if (route === "provider:supabase-token") {
+      const grants = new URL(url).searchParams.getAll("grant_type");
+      if (grants.length === 1 && grants[0] === "password") return { authOperation: "password-sign-in" };
+      if (grants.length === 1 && grants[0] === "refresh_token") return { authOperation: "refresh" };
+    }
+    if (route === "/api/vehicle-check" && init) {
+      const ref = diagnosticHeader(Object.getOwnPropertyDescriptor(init, "headers")?.value, "x-lookup-ref");
+      if (isLookupRef(ref)) return { operationRef: ref };
+    }
+  } catch { /* Diagnostics must leave native fetch behaviour unchanged. */ }
+  return {};
 }
 
 function diagnosticHeader(headers: HeadersInit | undefined, name: string): string | null {
@@ -248,6 +275,7 @@ export function installRequestDiagnostics(
     // An explicit null removes a Request's signal; undefined inherits it.
     const signal = initSignal !== undefined ? initSignal : typeof input === "object" && "signal" in input ? input.signal : undefined;
     const kind = requestKind(input, init);
+    const operation = method === "POST" ? operationDetails(route, url, init) : {};
     const started = Date.now();
     const startedOnActivePage = !leavingPage;
     const keepalive = requestKeepalive(input, init);
@@ -258,7 +286,7 @@ export function installRequestDiagnostics(
         const provenance = responseProvenance(response, origin);
         const opaque = hiddenResponseStatus(provenance.responseType, response.status);
         record({ at: Date.now(), target: route, method, status: opaque ? null : response.status,
-          requestKind: kind, ...provenance,
+          requestKind: kind, ...provenance, ...operation,
           durationMs: Math.max(0, Math.min(300_000, Date.now() - started)), outcome: opaque ? "opaque" : response.ok ? "ok" : "http-error",
           ...(correlation && /^[A-Za-z0-9:_-]{8,160}$/.test(correlation) ? { requestId: correlation } : {}),
         }, url);
@@ -272,7 +300,7 @@ export function installRequestDiagnostics(
         && (method === "GET" || method === "HEAD") && errorCategory === "TypeError";
       const cancelledByPagehide = leavingPage && eligibleRead;
       if (route) {
-        const item: RequestDiagnostic = { at: Date.now(), target: route, method, status: null, requestKind: kind,
+        const item: RequestDiagnostic = { at: Date.now(), target: route, method, status: null, requestKind: kind, ...operation,
         durationMs: Math.max(0, Math.min(300_000, Date.now() - started)),
         outcome: errorCategory === "AbortError" || cancelledByPagehide ? "cancelled" : "network-error",
         errorCategory, signalAborted: signal?.aborted === true };

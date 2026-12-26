@@ -31,6 +31,7 @@ import { GuidedListingStepPanels, scrollListingSection } from "./create-listing-
 import { validateListingDetailsStep } from "./create-listing-form.validation";
 import {
   collectListingAttributes,
+  discardListingAttempt,
   executeCreateListingSubmit,
   getHostedCheckoutHref,
   releaseSubmitFlight,
@@ -179,7 +180,17 @@ export function CreateListingForm({
     registration: [registrationInput, setRegistrationInput],
     selection: [vehicleCatalogueSelection, setVehicleCatalogueSelection],
     photos: [uploadedImages, setUploadedImages], step: [step, setStep],
-    onReset: () => { setFieldErrors({}); setError(null); setTrustConfirmed(false); setPrivateSellerTermsAccepted(false); },
+    onReset: () => {
+      if (userId) discardListingAttempt(userId, mode);
+      listingIdRef.current = null;
+      setPendingListingId(null);
+      photoRevisionRef.current = 0;
+      photoMutationRef.current = null;
+      setPhotoRevision(0);
+      setOutcomeReview(null);
+      releaseSubmitFlight(submitFlightRef);
+      setFieldErrors({}); setError(null); setTrustConfirmed(false); setPrivateSellerTermsAccepted(false);
+    },
   });
 
   const selectedCategory = categories.find((c) => c.id === selectedCategoryId);
@@ -596,6 +607,7 @@ export function CreateListingForm({
     startTransition(async () => {
       try {
         const navigation = await executeCreateListingSubmit({
+          ownerId: userId,
           form,
           attributes,
           mode,
@@ -703,7 +715,7 @@ export function CreateListingForm({
                 {localDraft.warning ? <p role="status">{localDraft.warning}</p> : null}
                 {localDraft.photosNeedAttention ? <button type="button" className="underline" disabled={localDraft.recovering} onClick={localDraft.retryPhotoRecovery}>Retry photo recovery</button> : null}
                 {localDraft.canDiscard ? (
-                  <button type="button" className="underline" onClick={localDraft.discard} disabled={localDraft.recovering}>
+                  <button type="button" className="underline" onClick={localDraft.discard} disabled={localDraft.recovering || isPending || Boolean(outcomeReview)}>
                     Discard unsaved draft
                   </button>
                 ) : null}

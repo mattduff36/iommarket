@@ -1,5 +1,6 @@
 import {
   createListing,
+  findListingAttempt,
   syncListingImages,
   submitListingForReview,
   updateListing,
@@ -250,7 +251,28 @@ function releaseUnlessUncertain(
   return navigation;
 }
 
+function attemptStorageKey(owner: string, mode: string) {
+  return `itrader:draft-attempt:${owner}:${mode}`;
+}
+
+export function discardListingAttempt(owner: string, mode: string, expected?: string) {
+  try {
+    const key = attemptStorageKey(owner, mode);
+    if (!expected || localStorage.getItem(key) === expected) localStorage.removeItem(key);
+  } catch { /* Storage may be disabled. Never retry a write because cleanup failed. */ }
+}
+
+function recoveredDraftNavigation(saved: { id: string } | null, mode: "private" | "dealer"): ListingSubmitNavigation {
+  return {
+    kind: "stay", uncertain: true,
+    error: saved ? "Your draft was saved. Open it to check the details and photos before continuing." : UNCERTAIN_LISTING_MESSAGE,
+    reviewHref: saved ? getDraftEditorNavigationHref({ listingId: saved.id, mode }) : "/account/listings",
+    reviewLabel: saved ? "Open saved draft" : "Check your listings",
+  };
+}
+
 export async function executeCreateListingSubmit(params: {
+  ownerId?: string;
   form: FormData;
   attributes: Array<{ attributeDefinitionId: string; value: string }>;
   mode: "private" | "dealer";
@@ -281,6 +303,19 @@ export async function executeCreateListingSubmit(params: {
   openCheckout: (url: string) => boolean | void;
 }): Promise<ListingSubmitNavigation> {
   let checkoutStarted = false;
+  let attempt: string | undefined;
+  let anchor: string | undefined;
+  async function recoverDraft(ref: string, match?: { id: string; photoRevision: number }): Promise<ListingSubmitNavigation> {
+    const saved = match ?? await findListingAttempt(ref).catch(() => null);
+    if (saved?.photoRevision === 0 && params.uploadedImages.length && ref === anchor) {
+      // Keep local photo intents and the current form until the seller explicitly continues.
+      params.listingIdRef.current = saved.id;
+      params.onListingId(saved.id);
+      releaseSubmitFlight(params.submitFlightRef);
+      return { kind: "stay", step: 2, error: "Your draft was saved. Check the photos here before continuing. No payment has been started." };
+    }
+    return recoveredDraftNavigation(saved, params.mode);
+  }
   try {
   const listingPayload = {
     title: params.form.get("title") as string,
@@ -300,6 +335,40 @@ export async function executeCreateListingSubmit(params: {
       : undefined,
   };
   const existingListingId = params.listingIdRef.current;
+  if (!existingListingId && params.ownerId) {
+    const key = attemptStorageKey(params.ownerId, params.mode);
+    // Tabs restoring the same uploaded photos share their stable server-issued identity.
+    anchor = params.uploadedImages.map(image => image.uploadIntentId)
+      .filter((id): id is string => !!id && /^c[a-z0-9]{20,40}$/.test(id)).sort()[0];
+    const reserve = () => {
+      try {
+        const prior = localStorage.getItem(key);
+        if (prior && (!anchor || prior === anchor)) return { id: prior, check: true };
+        if (prior && anchor) return { id: prior, check: true, changed: true };
+        const id = anchor ?? crypto.randomUUID();
+        localStorage.setItem(key, id);
+        return { id, check: !!anchor };
+      } catch {
+        if (anchor) return { id: anchor, check: true };
+        return null;
+      }
+    };
+    const reserved = typeof navigator !== "undefined" && navigator.locks
+      ? await navigator.locks.request(key, reserve) : reserve();
+    if (!reserved) {
+      releaseSubmitFlight(params.submitFlightRef);
+      return { kind: "stay", error: "Please allow draft storage or reselect your photos before saving." };
+    }
+    attempt = reserved.id;
+    if (reserved.check) {
+      const saved = await findListingAttempt(attempt);
+      if (saved && reserved.changed) {
+        releaseSubmitFlight(params.submitFlightRef);
+        return { kind: "stay", error: "Another draft has already been saved. Check your listings before discarding this local draft or starting again." };
+      }
+      if (saved) return recoverDraft(attempt, saved);
+    }
+  }
   const result =
     chooseListingWriteAction(existingListingId) === "update" && existingListingId
       ? await updateListing({
@@ -308,10 +377,12 @@ export async function executeCreateListingSubmit(params: {
         })
       : await createListing({
           ...listingPayload,
+          ...(attempt ? { attemptId: attempt } : {}),
           flow: params.mode,
         });
 
   if (result.error) {
+    if (attempt && isUncertainActionResult(result)) return recoverDraft(attempt);
     return releaseUnlessUncertain(
       params.submitFlightRef,
       stayForListingError(
@@ -324,6 +395,7 @@ export async function executeCreateListingSubmit(params: {
   }
 
   if (!result.data) {
+    if (attempt) return recoverDraft(attempt);
     const review = listingOutcomeReview(existingListingId);
     return {
       kind: "stay",
@@ -337,9 +409,6 @@ export async function executeCreateListingSubmit(params: {
   const listingId = existingListingId ?? result.data.id;
   params.listingIdRef.current = listingId;
   params.onListingId(listingId);
-  if (!existingListingId) {
-    params.onDraftUrl(getDraftEditorNavigationHref({ listingId, mode: params.mode }));
-  }
 
   const savedPhotoRevision = applyAuthoritativePhotoRevision(
     params.photoRevisionRef.current,
@@ -406,6 +475,10 @@ export async function executeCreateListingSubmit(params: {
     }
   }
 
+  if (!params.isEditingDraft) {
+    params.onDraftUrl(getDraftEditorNavigationHref({ listingId, mode: params.mode }));
+    if (params.ownerId) discardListingAttempt(params.ownerId, params.mode, attempt);
+  }
   checkoutStarted = !params.skipCheckout;
   const payResult = params.skipCheckout
     ? { data: { checkoutUrl: null, skippedPayment: true }, error: undefined }
@@ -488,6 +561,7 @@ export async function executeCreateListingSubmit(params: {
     }),
   };
   } catch {
+    if (attempt && !params.listingIdRef.current) return recoverDraft(attempt);
     const review = checkoutStarted ? paymentOutcomeReview(params.listingIdRef.current) : listingOutcomeReview(params.listingIdRef.current);
     return { kind: "stay", uncertain: true, error: checkoutStarted ? UNCERTAIN_CHECKOUT_MESSAGE : UNCERTAIN_LISTING_MESSAGE, reviewHref: review.href, reviewLabel: review.label };
   }
