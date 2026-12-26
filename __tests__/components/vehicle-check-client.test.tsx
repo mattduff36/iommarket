@@ -39,7 +39,7 @@ describe("VehicleCheckClient MD-VEH-003", () => {
   });
 
   it("requires acknowledgement before the first lookup and stores only disclosure metadata", async () => {
-    render(<VehicleCheckClient policyVersion="2026-08-17.1" />);
+    const { rerender } = render(<VehicleCheckClient policyVersion="2026-08-17.1" />);
 
     const submit = screen.getByRole("button", { name: "Run live check" });
     expect(submit).toBeDisabled();
@@ -55,10 +55,22 @@ describe("VehicleCheckClient MD-VEH-003", () => {
     fireEvent.click(submit);
 
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    rerender(<VehicleCheckClient initialRegistration="AB12 CDE" policyVersion="2026-08-17.1" />);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(new URLSearchParams(location.search).get("reg")).toBe("AB12 CDE");
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(new URLSearchParams(location.search).has("reg")).toBe(false);
     const stored = window.localStorage.getItem(
       "itrader-vehicle-check-terms-acknowledgement",
     );
     expect(stored).toContain("2026-08-17.1");
     expect(stored).not.toMatch(/AB12|registration|result/i);
+  });
+
+  it("still runs a direct registration link once after acknowledgement", async () => {
+    render(<VehicleCheckClient initialRegistration="AB12 CDE" policyVersion="2026-08-17.1" />);
+    expect(fetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("checkbox", { name: /I acknowledge the Vehicle Check Terms/i }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
   });
 });
