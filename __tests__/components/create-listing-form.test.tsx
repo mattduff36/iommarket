@@ -889,6 +889,7 @@ describe("CreateListingForm registration lookup", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          "x-lookup-ref": expect.stringMatching(/^[a-f0-9-]{36}$/),
         },
         body: JSON.stringify({ registration: "AB12 CDE" }),
       });

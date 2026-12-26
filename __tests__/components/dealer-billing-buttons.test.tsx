@@ -4,10 +4,34 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BillingButtons } from "@/app/(public)/dealer/billing-offer/billing-buttons";
 
 const { action, refresh } = vi.hoisted(() => ({ action: vi.fn(), refresh: vi.fn() }));
-vi.mock("@/actions/dealer-billing", () => ({ dealerBilling: action }));
+const check = vi.hoisted(() => vi.fn());
+vi.mock("@/actions/dealer-billing", () => ({ dealerBilling: action, checkDealerBilling: check }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
-beforeEach(() => { vi.resetAllMocks(); });
+beforeEach(() => { vi.resetAllMocks(); check.mockResolvedValue(false); });
 afterEach(cleanup);
+
+it("rechecks the exact cancellation when refresh fails after commit", async () => {
+  action.mockResolvedValueOnce({ pending: true });
+  check.mockResolvedValueOnce(true);
+  render(<BillingButtons offer={{ id: "exact", status: "ACTIVE" } as import("@/lib/dealers/billing/types").BillingOffer} />);
+  fireEvent.click(screen.getByRole("button"));
+  await waitFor(() => expect(check).toHaveBeenCalledWith("exact"));
+  expect(action).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button")).toBeDisabled();
+});
+
+it.each([true, false])("checks a lost offer response without replay, confirmed %s", async confirmed => {
+  action.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  if (confirmed) check.mockResolvedValueOnce(true);
+  else check.mockRejectedValueOnce(new Error("unavailable"));
+  render(<BillingButtons />);
+  const button = screen.getByRole("button");
+  fireEvent.click(button);
+  await waitFor(() => expect(check).toHaveBeenCalledWith(null));
+  expect(button).toBeDisabled();
+  expect(action).toHaveBeenCalledTimes(1);
+  expect(refresh).toHaveBeenCalledTimes(confirmed ? 1 : 0);
+});
 
 it.each(["Load failed", "NetworkError", "network error"])("requires a fresh status check after %s", async (message) => {
   action.mockRejectedValueOnce(new TypeError(message));

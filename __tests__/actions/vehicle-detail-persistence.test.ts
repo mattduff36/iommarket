@@ -143,6 +143,29 @@ describe("motorhome and van detail persistence", () => {
     updateDraftRevisionMock.mockResolvedValue({ id: listingId, version: 2 });
   });
 
+  it("scopes draft attempts to the owner and avoids creating a second draft after a lost response", async () => {
+    const { createListing, findListingAttempt } = await import("@/actions/listings");
+    const attemptId = crypto.randomUUID();
+    const input = { ...baseListing, flow: "private" as const, attributes: requiredVan, attemptId };
+    const saved = new Map<string, string>();
+    mockDb.listing.create.mockImplementation(async ({ data }) => {
+      if (saved.has(data.id)) throw Object.assign(new Error("duplicate"), { code: "P2002" });
+      saved.set(data.id, data.userId);
+      return { id: data.id };
+    });
+    mockDb.listing.findUnique.mockImplementation(async ({ where }) =>
+      saved.has(where.id) ? { id: where.id, userId: saved.get(where.id), status: "DRAFT" } : null);
+    await Promise.all([createListing(input), createListing(input)]);
+    expect(saved.size).toBe(1);
+    expect(mockDb.listingStatusEvent.create).toHaveBeenCalledTimes(1);
+    expect(await findListingAttempt(attemptId)).toEqual({ id: [...saved.keys()][0] });
+    requireAuthMock.mockResolvedValueOnce({ id: "other", role: "USER" });
+    expect(await findListingAttempt(attemptId)).toBeNull();
+    await createListing({ ...input, attemptId: crypto.randomUUID() });
+    expect(saved.size).toBe(2);
+    mockDb.listing.findUnique.mockReset();
+  });
+
   it("creates a van listing with a visible tail-lift capacity", async () => {
     const { createListing } = await import("@/actions/listings");
     const attributes = [

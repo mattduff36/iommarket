@@ -54,6 +54,7 @@ export async function runVehicleLookup(params: {
     const response = await fetch("/api/vehicle-check", {
       method: "POST",
       headers: {
+        "x-lookup-ref": crypto.randomUUID(),
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ registration: submittedRegistration }),

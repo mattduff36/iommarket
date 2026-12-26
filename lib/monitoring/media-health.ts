@@ -1,4 +1,5 @@
 import { checkRateLimit } from "@/lib/rate-limit";
+import { elapsedMs } from "./error-context";
 import { captureBusinessEvent } from "./capture";
 import { monitoringAppUrl } from "./alert-message";
 
@@ -143,7 +144,8 @@ export async function probePublicImage(origin: string, fetchImpl: typeof fetch =
   return (await probePublicImageResult(origin, fetchImpl)).available;
 }
 
-export async function runMediaHealthCheck() {
+export async function runMediaHealthCheck(operationRef = crypto.randomUUID()) {
+  const started = Date.now();
   // Vercel cron runs in production; never let a preview probe the production site.
   if (process.env.VERCEL_ENV !== "production") return { status: "skipped" as const };
   const [rate, imageProbe] = await Promise.all([
@@ -154,6 +156,7 @@ export async function runMediaHealthCheck() {
   if (rate.unavailable || !image) {
     await captureBusinessEvent({
       source: "BUSINESS", severity: "HIGH", title: "Website image service needs attention",
+      extra: { operationFacts: { operationRef, stage: "maintenance-media", durationMs: elapsedMs(started) } },
       message: "The scheduled image or rate-limit service check failed. Check image delivery and the Upstash quota or connection.",
       action: "mediaHealthCheck", dedupeKey: `media-health:${new Date().toISOString().slice(0, 10)}`, route: "/api/media/listing-photo",
       tags: {

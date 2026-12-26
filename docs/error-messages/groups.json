@@ -2,29 +2,29 @@
   "candidate_count": 3369,
   "file_count": 421,
   "csv_sha256": "067f8052f4a9601832f79a6b7762529f567a35995dfd76d9dad8ace07debfec7",
-  "semantic_display_verified_count": 471,
+  "semantic_display_verified_count": 473,
   "deferred_e_candidate_rows": 0,
   "classification_counts": {
     "displayed": 1124,
-    "internal-only": 1309,
+    "internal-only": 1311,
     "duplicate": 793,
-    "irrelevant": 143
+    "irrelevant": 141
   },
   "rule_counts": {
     "ast-public-return": 533,
-    "ast-no-public-sink": 871,
+    "ast-no-public-sink": 873,
     "exact-source-repeat": 793,
     "ast-value-reaches-return": 16,
     "ast-throw-forwarded": 51,
-    "ast-branch-condition": 8,
+    "ast-branch-condition": 7,
     "ast-throw-caller-sink": 100,
     "ast-binding": 20,
     "ast-throw-unrendered": 347,
     "ast-diagnostic-call": 71,
     "ast-signature": 6,
-    "ast-throw-replaced": 9,
+    "ast-throw-replaced": 10,
     "ast-enclosing-public-function": 65,
-    "ast-type-or-import": 104,
+    "ast-type-or-import": 102,
     "ast-public-sink": 231,
     "ast-jsx-consumer": 128,
     "ast-jsx-close": 10,
@@ -33,10 +33,10 @@
   },
   "exception_rows": 709,
   "implementation_status_counts": {
-    "journey-c-public-boundary": 145,
+    "journey-c-public-boundary": 144,
     "deferred-c": 2363,
     "journey-c-destructive-boundary": 110,
-    "listings-b-public-boundary": 198,
+    "listings-b-public-boundary": 199,
     "payments-b-public-boundary": 125,
     "deferred-c-payment-internals": 236,
     "boundary-d-public": 17,
@@ -77,12 +77,12 @@
   "family_counts": {
     "public-sink": 1221,
     "raw-message": 170,
-    "fragment": 588,
-    "static-literal": 303,
+    "fragment": 587,
+    "static-literal": 305,
     "thrown": 891,
     "monitoring": 81,
     "rate-limit": 14,
-    "field-errors": 101
+    "field-errors": 100
   },
   "groups": [
     {
@@ -268,16 +268,23 @@
       "classification": "duplicate"
     },
     {
-      "id": "duplicate:exact-source-repeat:journey-c-public-boundary:public-sink",
+      "id": "internal-only:ast-no-public-sink:uploads-b-mapped-if-surfaced:thrown",
       "count": 26,
+      "example": "lib/listings/photo-upload.ts:24",
+      "rule_id": "ast-no-public-sink",
+      "classification": "internal-only"
+    },
+    {
+      "id": "duplicate:exact-source-repeat:journey-c-public-boundary:public-sink",
+      "count": 25,
       "example": "actions/account.ts:81",
       "rule_id": "exact-source-repeat",
       "classification": "duplicate"
     },
     {
-      "id": "internal-only:ast-no-public-sink:uploads-b-mapped-if-surfaced:thrown",
-      "count": 26,
-      "example": "lib/listings/photo-upload.ts:24",
+      "id": "internal-only:ast-no-public-sink:listings-b-public-boundary:fragment",
+      "count": 25,
+      "example": "app/(public)/sell/create-listing-form.demo.ts:13",
       "rule_id": "ast-no-public-sink",
       "classification": "internal-only"
     },
@@ -287,13 +294,6 @@
       "example": "actions/payments.ts:140",
       "rule_id": "exact-source-repeat",
       "classification": "duplicate"
-    },
-    {
-      "id": "internal-only:ast-no-public-sink:listings-b-public-boundary:fragment",
-      "count": 24,
-      "example": "app/(public)/sell/create-listing-form.demo.ts:13",
-      "rule_id": "ast-no-public-sink",
-      "classification": "internal-only"
     },
     {
       "id": "displayed:ast-public-return:payments-b-public-boundary:public-sink",
@@ -306,6 +306,13 @@
       "id": "duplicate:exact-source-repeat:deferred-c:raw-message",
       "count": 21,
       "example": "actions/dealer-reviews.ts:347",
+      "rule_id": "exact-source-repeat",
+      "classification": "duplicate"
+    },
+    {
+      "id": "duplicate:exact-source-repeat:listings-b-public-boundary:public-sink",
+      "count": 21,
+      "example": "actions/listings.ts:139",
       "rule_id": "exact-source-repeat",
       "classification": "duplicate"
     },
@@ -329,13 +336,6 @@
       "example": "app/api/listing-images/finalize/route.ts:54",
       "rule_id": "ast-public-return",
       "classification": "displayed"
-    },
-    {
-      "id": "duplicate:exact-source-repeat:listings-b-public-boundary:public-sink",
-      "count": 20,
-      "example": "actions/listings.ts:139",
-      "rule_id": "exact-source-repeat",
-      "classification": "duplicate"
     },
     {
       "id": "internal-only:ast-no-public-sink:journey-c-public-boundary:raw-message",
@@ -366,17 +366,17 @@
       "classification": "displayed"
     },
     {
+      "id": "internal-only:ast-no-public-sink:listings-b-public-boundary:static-literal",
+      "count": 17,
+      "example": "actions/listings.ts:326",
+      "rule_id": "ast-no-public-sink",
+      "classification": "internal-only"
+    },
+    {
       "id": "internal-only:ast-throw-unrendered:uploads-b-mapped-if-surfaced:thrown",
       "count": 17,
       "example": "lib/listings/photo-upload.ts:28",
       "rule_id": "ast-throw-unrendered",
-      "classification": "internal-only"
-    },
-    {
-      "id": "internal-only:ast-no-public-sink:listings-b-public-boundary:static-literal",
-      "count": 16,
-      "example": "actions/listings.ts:326",
-      "rule_id": "ast-no-public-sink",
       "classification": "internal-only"
     },
     {
@@ -443,13 +443,6 @@
       "classification": "displayed"
     },
     {
-      "id": "duplicate:exact-source-repeat:listings-b-public-boundary:fragment",
-      "count": 10,
-      "example": "actions/listings.ts:297",
-      "rule_id": "exact-source-repeat",
-      "classification": "duplicate"
-    },
-    {
       "id": "internal-only:ast-no-public-sink:uploads-b-public-boundary:static-literal",
       "count": 10,
       "example": "app/api/listing-images/finalize/route.ts:46",
@@ -464,18 +457,18 @@
       "classification": "duplicate"
     },
     {
+      "id": "duplicate:exact-source-repeat:listings-b-public-boundary:fragment",
+      "count": 9,
+      "example": "actions/listings.ts:297",
+      "rule_id": "exact-source-repeat",
+      "classification": "duplicate"
+    },
+    {
       "id": "internal-only:ast-no-public-sink:payments-b-public-boundary:fragment",
       "count": 9,
       "example": "actions/payments.ts:427",
       "rule_id": "ast-no-public-sink",
       "classification": "internal-only"
-    },
-    {
-      "id": "irrelevant:ast-type-or-import:listings-b-public-boundary:fragment",
-      "count": 9,
-      "example": "app/(public)/sell/create-listing-form.lookup.ts:42",
-      "rule_id": "ast-type-or-import",
-      "classification": "irrelevant"
     },
     {
       "id": "displayed:ast-jsx-consumer:payments-b-public-boundary:public-sink",
@@ -510,6 +503,13 @@
       "count": 8,
       "example": "app/uidemo/page.tsx:513",
       "rule_id": "ast-jsx-close",
+      "classification": "irrelevant"
+    },
+    {
+      "id": "irrelevant:ast-type-or-import:listings-b-public-boundary:fragment",
+      "count": 8,
+      "example": "app/(public)/sell/create-listing-form.lookup.ts:42",
+      "rule_id": "ast-type-or-import",
       "classification": "irrelevant"
     },
     {
@@ -646,6 +646,13 @@
       "classification": "displayed"
     },
     {
+      "id": "duplicate:exact-source-repeat:listings-b-public-boundary:static-literal",
+      "count": 4,
+      "example": "actions/listings.ts:853",
+      "rule_id": "exact-source-repeat",
+      "classification": "duplicate"
+    },
+    {
       "id": "duplicate:exact-source-repeat:uploads-b-mapped-if-surfaced:thrown",
       "count": 4,
       "example": "lib/media/managed-io.ts:62",
@@ -737,13 +744,6 @@
       "classification": "duplicate"
     },
     {
-      "id": "duplicate:exact-source-repeat:listings-b-public-boundary:static-literal",
-      "count": 3,
-      "example": "actions/listings.ts:853",
-      "rule_id": "exact-source-repeat",
-      "classification": "duplicate"
-    },
-    {
       "id": "duplicate:exact-source-repeat:payments-b-public-boundary:field-errors",
       "count": 3,
       "example": "app/(public)/dealer/subscribe/subscribe-form.tsx:63",
@@ -797,6 +797,13 @@
       "count": 3,
       "example": "app/api/listing-images/imagekit-finalize/route.ts:31",
       "rule_id": "ast-no-public-sink",
+      "classification": "internal-only"
+    },
+    {
+      "id": "internal-only:ast-throw-replaced:listings-b-public-boundary:static-literal",
+      "count": 3,
+      "example": "actions/listings.ts:736",
+      "rule_id": "ast-throw-replaced",
       "classification": "internal-only"
     },
     {
@@ -898,13 +905,6 @@
       "classification": "internal-only"
     },
     {
-      "id": "internal-only:ast-throw-replaced:listings-b-public-boundary:static-literal",
-      "count": 2,
-      "example": "actions/listings.ts:736",
-      "rule_id": "ast-throw-replaced",
-      "classification": "internal-only"
-    },
-    {
       "id": "internal-only:ast-throw-replaced:listings-b-public-boundary:thrown",
       "count": 2,
       "example": "actions/listings.ts:735",
@@ -937,13 +937,6 @@
       "count": 2,
       "example": "app/(admin)/admin/dealers/dealer-actions.tsx:58",
       "rule_id": "ast-signature",
-      "classification": "irrelevant"
-    },
-    {
-      "id": "irrelevant:ast-type-or-import:listings-b-public-boundary:field-errors",
-      "count": 2,
-      "example": "app/(public)/sell/create-listing-submit.ts:198",
-      "rule_id": "ast-type-or-import",
       "classification": "irrelevant"
     },
     {
@@ -1073,13 +1066,6 @@
       "classification": "internal-only"
     },
     {
-      "id": "internal-only:ast-branch-condition:listings-b-public-boundary:static-literal",
-      "count": 1,
-      "example": "actions/listings.ts:818",
-      "rule_id": "ast-branch-condition",
-      "classification": "internal-only"
-    },
-    {
       "id": "internal-only:ast-diagnostic-call:journey-c-destructive-boundary:monitoring",
       "count": 1,
       "example": "actions/admin/payments.ts:401",
@@ -1180,7 +1166,7 @@
     {
       "id": "irrelevant:ast-signature:listings-b-public-boundary:static-literal",
       "count": 1,
-      "example": "actions/listings.ts:566",
+      "example": "actions/listings.ts:593",
       "rule_id": "ast-signature",
       "classification": "irrelevant"
     },
@@ -1195,6 +1181,13 @@
       "id": "irrelevant:ast-type-or-import:boundary-d-public:static-literal",
       "count": 1,
       "example": "components/admin/monitoring-readable-error.tsx:2",
+      "rule_id": "ast-type-or-import",
+      "classification": "irrelevant"
+    },
+    {
+      "id": "irrelevant:ast-type-or-import:listings-b-public-boundary:field-errors",
+      "count": 1,
+      "example": "app/(public)/sell/create-listing-submit.ts:198",
       "rule_id": "ast-type-or-import",
       "classification": "irrelevant"
     },

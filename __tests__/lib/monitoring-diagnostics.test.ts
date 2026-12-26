@@ -1,10 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { signInDiagnostics } from "@/lib/monitoring/client-diagnostics";
+import { observeMaintenanceStage, readErrorFacts } from "@/lib/monitoring/error-context";
 import { safeEventEvidence } from "@/scripts/fixerrors/evidence";
 import { acknowledgedBacklogReport } from "@/scripts/fixerrors/backlog";
 import type { PgClientLike } from "@/scripts/fixerrors/types";
 
 describe("actionable monitoring evidence", () => {
+  it("links a failed maintenance stage without replacing the error or leaking query details", async () => {
+    const error = new Error("private query");
+    const operationRef = "9cb28bde-cade-44ab-9012-60ee94932552";
+    await expect(observeMaintenanceStage(operationRef, "maintenance-outbox", async () => {
+      throw error;
+    })).rejects.toBe(error);
+    const event = safeEventEvidence({ operationFacts: readErrorFacts(error) });
+    expect(event).toMatchObject({ operationRef, stage: "maintenance-outbox", durationMs: expect.any(Number) });
+    expect(JSON.stringify(event)).not.toContain("private");
+    expect(safeEventEvidence({ operationFacts: { operationRef: "invalid", imageProbePhase: "secret" } }))
+      .not.toHaveProperty("operationRef");
+    expect(safeEventEvidence({ operationFacts: { imageProbePhase: "secret" } })).not.toHaveProperty("imageProbePhase");
+  });
   it("exports only the database probe's bounded readings and recognised gap", () => {
     const row = { component: "database-health", databaseGap: "missing or invalid: supavisor_connections_active", databasePercent: 103 };
     expect(safeEventEvidence(row)).toMatchObject({ databaseGap: "pooler-clients-missing", databasePercent: 103 });

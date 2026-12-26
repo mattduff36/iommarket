@@ -16,7 +16,9 @@ const {
   upgradeFeatured: vi.fn(),
 }));
 
+const findListingAttempt = vi.hoisted(() => vi.fn());
 vi.mock("@/actions/listings", () => ({
+  findListingAttempt,
   createListing,
   updateListing,
   syncListingImages,
@@ -156,6 +158,51 @@ describe("entitled dealer listing submit", () => {
     if (checkout.kind !== "stay") throw new Error("expected to stay");
     expect(checkout.error).toBe("We couldn't confirm that this request finished. Check the result before trying again.");
     expect(checkout.error).not.toMatch(/tok_secret|https:|not charged/i);
+  });
+
+  it("keeps photos on a recovered empty draft with two tabs and unavailable storage", async () => {
+    vi.stubGlobal("localStorage", { getItem() { throw new Error("disabled"); } });
+    try {
+      const anchor = "c" + "a".repeat(24);
+      findListingAttempt.mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+        .mockResolvedValue({ id: "saved", photoRevision: 0 });
+      createListing.mockRejectedValue(new TypeError("lost"));
+      const submit = () => executeCreateListingSubmit({
+        ownerId: "seller", form: listingForm(), attributes: [], mode: "private", skipCheckout: false, isEditingDraft: false,
+        uploadedImages: [{ uploadIntentId: anchor }], listingIdRef: { current: null }, photoRevisionRef: { current: 0 },
+        photoMutationRef: { current: null }, submitFlightRef: { current: true },
+        vehicleCatalogueSelection: { makeMode: "manual", modelMode: "manual" }, isVehicleCatalogueCategory: false,
+        selectedCategoryAttributes: [], createMutationId: () => "test", onListingId: vi.fn(), onDraftUrl: vi.fn(),
+        onPhotoRevision: vi.fn(), openCheckout: vi.fn(),
+      });
+      const results = await Promise.all([submit(), submit()]);
+      for (const result of results) expect(result).toMatchObject({ kind: "stay", step: 2 });
+      expect(createListing.mock.calls.map(([v]) => v.attemptId)).toEqual([anchor, anchor]);
+      expect(payForListing).not.toHaveBeenCalled();
+      expect(syncListingImages).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("rechecks a lost creation across remount without repeating checkout or overwriting the draft", async () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (key: string) => stored.get(key), setItem: (key: string, value: string) => stored.set(key, value) });
+    try {
+      createListing.mockRejectedValueOnce(new TypeError("offline"));
+      findListingAttempt.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "saved" });
+      const submit = () => executeCreateListingSubmit({
+        ownerId: "seller", form: listingForm(), attributes: [], mode: "private", skipCheckout: false, isEditingDraft: false,
+        uploadedImages: [], listingIdRef: { current: null }, photoRevisionRef: { current: 0 }, photoMutationRef: { current: null },
+        submitFlightRef: { current: true }, vehicleCatalogueSelection: { makeMode: "manual", modelMode: "manual" },
+        isVehicleCatalogueCategory: false, selectedCategoryAttributes: [], createMutationId: () => "test",
+        onListingId: vi.fn(), onDraftUrl: vi.fn(), onPhotoRevision: vi.fn(), openCheckout: vi.fn(),
+      });
+      expect(await submit()).toMatchObject({ uncertain: true, reviewHref: "/account/listings" });
+      expect(await submit()).toMatchObject({ uncertain: true, reviewHref: "/sell/private?draft=saved" });
+      expect(createListing).toHaveBeenCalledTimes(1);
+      expect(findListingAttempt.mock.calls[1][0]).toEqual(createListing.mock.calls[0][0].attemptId);
+      expect(payForListing).not.toHaveBeenCalled();
+      expect(updateListing).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it.each(["response", "transport"])("locks an uncertain new listing %s without losing form values", async (kind) => {

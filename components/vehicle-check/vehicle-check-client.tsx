@@ -3,7 +3,6 @@
 import { ReportableError } from "@/components/monitoring/reportable-error";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "@/components/navigation/link";
-import { useNavigationRouter as useRouter } from "@/components/navigation/navigation-pending";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -92,7 +91,6 @@ export function VehicleCheckClient({
   initialRegistration,
   policyVersion,
 }: VehicleCheckClientProps) {
-  const router = useRouter();
   const [registration, setRegistration] = useState(
     initialRegistration ? formatRegistrationForDisplay(initialRegistration) : ""
   );
@@ -125,11 +123,10 @@ export function VehicleCheckClient({
       }
 
       const query = params.toString();
-      router.replace(query ? `/vehicle-check?${query}` : "/vehicle-check", {
-        scroll: false,
-      });
+      // A server navigation would feed our own submission back as a new initial lookup.
+      window.history.replaceState(null, "", query ? `/vehicle-check?${query}` : "/vehicle-check");
     },
-    [router]
+    []
   );
 
   const runLookup = useCallback(
@@ -157,6 +154,7 @@ export function VehicleCheckClient({
         const response = await fetch("/api/vehicle-check", {
           method: "POST",
           headers: {
+            "x-lookup-ref": crypto.randomUUID(),
             "Content-Type": "application/json",
           },
           body: JSON.stringify({ registration: trimmed }),
@@ -191,9 +189,7 @@ export function VehicleCheckClient({
     }
 
     autoLookupTriggeredRef.current = true;
-    startTransition(() => {
-      void runLookup(initialRegistration, false);
-    });
+    startTransition(() => runLookup(initialRegistration, false));
   }, [initialRegistration, runLookup, termsAcknowledged]);
 
   const handleTermsAcknowledgement = (checked: boolean) => {
@@ -218,9 +214,9 @@ export function VehicleCheckClient({
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    startTransition(() => {
-      void runLookup(registration, true);
-    });
+    if (isPending) return;
+    autoLookupTriggeredRef.current = true;
+    startTransition(() => runLookup(registration, true));
   };
 
   const handleClear = () => {

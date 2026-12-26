@@ -2,7 +2,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { dealerBilling } from "@/actions/dealer-billing";
+import { checkDealerBilling, dealerBilling } from "@/actions/dealer-billing";
 import type { BillingOffer } from "@/lib/dealers/billing/types";
 export function BillingButtons({ offer }: { offer?: BillingOffer }) {
   const [busy, start] = useTransition(),
@@ -16,8 +16,20 @@ export function BillingButtons({ offer }: { offer?: BillingOffer }) {
       action={(data) =>
         start(async () => {
           if (needsStatusCheck) return;
+          async function reconcile() {
+            setNeedsStatusCheck(true);
+            setError("Checking your billing status. Please do not submit again.");
+            const confirmed = await checkDealerBilling(offer?.id ?? null).catch(() => false);
+            if (confirmed) {
+              setError(offer ? "Future billing is cancelled." : "Your offer is available. Refreshing your billing details.");
+              router.refresh();
+              return;
+            }
+            setError("We could not confirm the result. Check your billing status before trying again.");
+          }
           try {
             const result = await dealerBilling(data);
+            if (result.pending) return reconcile();
             setError(result.error ?? "");
             if (!result.error) router.refresh();
           } catch (cause) {
@@ -25,8 +37,7 @@ export function BillingButtons({ offer }: { offer?: BillingOffer }) {
             if (!(cause instanceof TypeError) || !/failed to fetch|load failed|network ?error|network request failed/i.test(cause.message)) {
               throw cause;
             }
-            setNeedsStatusCheck(true);
-            setError("We could not confirm the result. Check your billing status before trying again.");
+            return reconcile();
           }
         })
       }
