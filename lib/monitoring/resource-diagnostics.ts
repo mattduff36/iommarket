@@ -1,4 +1,5 @@
 import { diagnosticTarget } from "./request-diagnostics";
+import { isListingPhotoDeliveryWidth } from "@/lib/images/delivery-widths";
 import { MEDIA_DENIAL_SOURCES, MEDIA_RATE_LIMIT_TIMING, type MediaDenialSource } from "@/lib/media/denial-sources";
 
 const ELEMENT_KINDS = ["img", "script", "link", "video", "audio", "source", "other", "window"] as const;
@@ -13,6 +14,9 @@ const MAX_TIMING_AGE_MS = 1_000;
 const MAX_DURATION_MS = 300_000;
 const MAX_RESOURCE_BYTES = 1_073_741_824;
 const MAX_TRACKED_RESOURCES = 100;
+const PHOTO_SOURCES = ["listing", "revision", "upload"] as const;
+const PHOTO_FRAMES = ["card", "gallery", "thumb", "admin", "preview", "social"] as const;
+const PHOTO_MODES = ["fill", "fit", "blur", "social"] as const;
 
 export interface ResourceDiagnostic {
   elementKind: typeof ELEMENT_KINDS[number];
@@ -24,6 +28,10 @@ export interface ResourceDiagnostic {
   responseStatus?: number;
   mediaDenialSource?: MediaDenialSource;
   decorativePhoto?: true;
+  photoSource?: typeof PHOTO_SOURCES[number];
+  photoFrame?: typeof PHOTO_FRAMES[number];
+  photoMode?: typeof PHOTO_MODES[number];
+  photoWidth?: number;
   photoObservation?: import("./failure-observation").PhotoObservation;
   denialTrace?: string;
   durationMs?: number;
@@ -78,6 +86,16 @@ export function safeResourceDiagnostic(value: unknown): ResourceDiagnostic | und
   // 0 is an opaque/unavailable status, never evidence of an HTTP failure.
   if (status === 0 || boundedNumber(status, 599, true) && status >= 100) result.responseStatus = status;
   if (result.target === "/api/media/listing-photo") {
+    if (elementKind === "img") {
+      const source = PHOTO_SOURCES.find(item => item === read(value, "photoSource"));
+      const frame = PHOTO_FRAMES.find(item => item === read(value, "photoFrame"));
+      const mode = PHOTO_MODES.find(item => item === read(value, "photoMode"));
+      const width = read(value, "photoWidth");
+      if (source) result.photoSource = source;
+      if (frame) result.photoFrame = frame;
+      if (mode) result.photoMode = mode;
+      if (typeof width === "number" && isListingPhotoDeliveryWidth(width)) result.photoWidth = width;
+    }
     if (elementKind === "img" && read(value, "decorativePhoto") === true) result.decorativePhoto = true;
     const observation = read(value, "photoObservation");
     if (elementKind === "img" && (observation === "visible-retry-loaded" || observation === "visible-thumbnail-loaded"
@@ -183,7 +201,14 @@ export function createResourceDiagnostics(browser: ResourceBrowser): (event: Eve
     const scriptOwner = elementKind === "script" && safeTarget === "provider:external"
       ? MANAGED_SCRIPTS.find(item => item.id === read(target, "id") && item.url === source?.split(/[?#]/, 1)[0])?.owner
       : undefined;
+    // The selected URL is already normalised by selectedSource. Never export IDs or raw query strings.
+    const rendition = elementKind === "img" && safeTarget === "/api/media/listing-photo" && source
+      && read(event, "type") !== "load" ? new URL(source).searchParams : undefined;
     const facts = {
+      ...(rendition?.get("imageId") && {
+        photoSource: rendition.get("source") ?? "listing", photoFrame: rendition.get("frame"),
+        photoMode: rendition.get("mode"), photoWidth: Number(rendition.get("w")),
+      }),
       elementKind, target: safeTarget, scriptOwner, linkRel: read(target, "rel"), linkAs: read(target, "as"),
       mediaErrorCode: read(read(target, "error"), "code"),
       decorativePhoto: read(read(target, "dataset"), "decorativePhoto") === "true",

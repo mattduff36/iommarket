@@ -30,6 +30,29 @@ function responsiveImage() {
 }
 
 describe("closed resource failure evidence", () => {
+  it("exports only bounded rendition facts from the selected local photo", () => {
+    const { collect } = setup([]);
+    const resource = collect(failure({ tagName: "IMG",
+      currentSrc: "/api/media/listing-photo?imageId=private&frame=gallery&mode=fit&w=960&token=secret",
+      src: "/api/media/listing-photo?source=upload&w=320" }));
+    expect(safeEventEvidence({ resource })).toMatchObject({
+      resourcePhotoSource: "listing", resourcePhotoFrame: "gallery",
+      resourcePhotoMode: "fit", resourcePhotoWidth: 960,
+    });
+    expect(JSON.stringify(resource)).not.toMatch(/private|secret|upload|320/);
+  });
+
+  it("rejects forged rendition facts and ignores other origins and elements", () => {
+    const { collect } = setup([]);
+    const target = "/api/media/listing-photo";
+    const fields = { photoSource: "upload", photoFrame: "thumb", photoWidth: 640, photoMode: "fill" };
+    expect(safeResourceDiagnostic({ ...fields, target, elementKind: "script" })).not.toHaveProperty("photoSource");
+    expect(safeResourceDiagnostic({ ...fields, target: "/search", elementKind: "img" })).not.toHaveProperty("photoFrame");
+    expect(safeResourceDiagnostic({ target, elementKind: "img", photoSource: "secret", photoFrame: "secret",
+      photoMode: "secret", photoWidth: 123 })).toEqual({ target, elementKind: "img" });
+    expect(collect(failure({ tagName: "IMG", src: "https://example.org" + target + "?w=640" })))
+      .not.toHaveProperty("photoWidth");
+  });
   it.each([
     ["itrader-google-analytics", "https://www.googletagmanager.com/gtag/js", "site-analytics"],
     ["itrader-ga4", "https://www.googletagmanager.com/gtag/js", "marketing-google"],
